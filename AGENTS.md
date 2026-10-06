@@ -1,24 +1,112 @@
-# AGENTS.md
+# Next Hire — AI agents guide
 
-Entry point for AI coding agents (Codex, Cursor, Zed, Aider, etc.) that honor the `AGENTS.md` convention.
+Entry point for AI coding agents (Claude Code, Copilot, Cursor, Codex, Zed, Aider, etc.). `CLAUDE.md` is a symlink to this file.
 
-**All project context, repo layout, dev commands, skills, and conventions live in [`CLAUDE.md`](./CLAUDE.md).** Read that first.
+Opensource recruitment / ATS built on top of **Frappe HRMS** and **ERPNext**. Backend is a Frappe app (`next_hire`); frontend is a Vue 3 + frappe-ui SPA mounted at `/next-hire`.
 
-## Quick orientation
+---
 
-- **What this is**: `next_hire` — an opensource ATS built on Frappe HRMS + ERPNext. Backend = Frappe app in `next_hire/`. Frontend = Vue 3 + frappe-ui SPA in `frontend/`, mounted at `/next-hire`.
-- **Required apps**: `frappe`, `erpnext`, `hrms`.
-- **Dev loop**: `yarn dev` (frontend) + `bench start` (backend). `bench --site <site> migrate` after schema changes.
-- **Tests**: `bench run-tests --app next_hire`, `cd frontend && yarn type-check`.
-- **Lint / format**: `ruff check next_hire`, `yarn lint`. pre-commit runs both.
+## 1. Repo layout
 
-## Hard rules
+```
+next_hire/
+├── next_hire/              # Frappe app (Python)
+│   ├── hooks.py            # app registration, overrides, scheduler, routes
+│   ├── config/             # desk workspace / module config
+│   ├── patches/            # DB migration patches
+│   ├── public/             # static assets served by Frappe
+│   ├── templates/          # Jinja (website)
+│   └── www/                # website pages
+├── frontend/               # Vue 3 SPA (frappe-ui, Vite, TS)
+│   ├── src/
+│   │   ├── main.ts
+│   │   ├── router.ts       # web history base '/next-hire'
+│   │   ├── pages/          # route components
+│   │   └── App.vue
+│   └── vite.config.ts
+├── .claude/skills/         # symlinks to .agents/skills (Frappe skills)
+├── .agents/skills/         # Frappe/skills + anything else we install
+├── skills-lock.json        # pinned skill versions
+└── pyproject.toml          # Python/ruff config (Python 3.14, Frappe 16)
+```
 
-- Install cleanly on bare `erpnext` + `hrms`. No hard dependency on any other app.
-- Interview pipeline stages are **dynamic per Job Opening** — never hardcode.
-- Candidate activity attribution must resolve the Website User's real identity, not "Guest".
-- One source of truth for evaluation scores (compute, don't double-enter).
+Required apps (declared in `next_hire/hooks.py`): `frappe/erpnext`, `frappe/hrms`.
 
-## Skills
+## 2. Dev commands
 
-Project-scoped Frappe skills live in `.claude/skills/` (symlinks into `.agents/skills/`). The one you want for 90% of backend work is **`frappe-app-dev`**. See `CLAUDE.md` for the full list.
+Backend (Python, from a `frappe-bench`):
+```
+bench --site <site> install-app next_hire
+bench --site <site> migrate
+bench --site <site> console
+bench run-tests --app next_hire
+```
+
+Frontend (from the repo root):
+```
+yarn dev              # Vite dev server
+yarn build            # production build
+yarn lint             # ESLint
+cd frontend && yarn type-check
+```
+
+Lint / format Python:
+```
+ruff check next_hire
+ruff format next_hire
+```
+
+Pre-commit is wired up (`.pre-commit-config.yaml`): ruff, eslint, prettier, pyupgrade. Install once with `pre-commit install`.
+
+## 3. Skills available in this repo
+
+Installed via `npx skills add frappe/skills` (see `skills-lock.json`). All symlinked under `.claude/skills/`:
+
+| Skill | When to use |
+|---|---|
+| `frappe-app-dev` | **Default for all backend work** — DocTypes, controllers, APIs, hooks, permissions, background jobs, caching, testing, Vue/frappe-ui frontend. |
+| `code-style` | Any code edit — baseline conventions (prefer `frappe-app-dev` for Frappe-specific). |
+| `frappe-code-review` | Before opening a PR; also runs on `/code-review`. |
+| `ui-design` | Vue component layout, visual polish, spacing/typography. |
+| `technical-writing` | Commit messages, PR descriptions, release notes, docs edits. |
+| `fix-issue` | Takes a GitHub issue number / URL / markdown path and drives a reproduce → root-cause → fix loop. |
+| `deep-app-audit` | User-invoked (`/deep-app-audit`). Multi-agent security + correctness pass. Run once per milestone. |
+| `draft-security-advisory` | User-invoked. Turn a vulnerability report into a GitHub Security Advisory. |
+| `resolve-backport-conflicts` | Only if the project adopts Mergify backports. |
+
+Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
+
+## 4. Do
+
+- **Use the installed skills.** `frappe-app-dev` for backend, `ui-design` for frontend polish, `frappe-code-review` before PRs, `technical-writing` for prose.
+- **Reuse before building.** Check stock ERPNext/HRMS first — consulting-driven, not development-driven.
+- **Install cleanly on bare HRMS.** The app must work on any `erpnext` + `hrms` bench.
+- **Permission-check every whitelisted API.** `@frappe.whitelist()` + `frappe.has_permission(...)` — don't bypass with raw SQL.
+- **Run tests before finishing a change.** `bench run-tests --app next_hire` and `cd frontend && yarn type-check`.
+- **Keep pipeline stages dynamic per Job Opening.**
+- **Attribute candidate activity to the real Website User**, not "Guest" / "Administrator".
+- **Compute derived scores**, don't let users enter both overall and per-question.
+- **Use frappe-ui components and design tokens.** No hardcoded colors/spacing in Vue.
+
+## 5. Don't
+
+- Don't edit **Frappe / ERPNext / HRMS core** files — override via hooks / doctype customization.
+- Don't commit `site_config.json`, `.env`, API keys, or any secrets.
+- Don't change **migrations or fixtures** without review.
+- Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`.
+- Don't short-circuit permissions with raw SQL or `ignore_permissions=True` without justification.
+- Don't hardcode interview stages, roles, or workflow states anywhere in UI or API.
+
+## 6. Conventions
+
+- Python 3.14, Frappe 16, tabs for Python indentation (ruff format), double quotes.
+- Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
+- Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
+
+## 7. API conventions
+
+- One file per functional area in `next_hire/api/`. Not one file per doctype.
+- Decorate with `@frappe.whitelist()`. Use `allow_guest=False` by default — guest access must be a conscious choice.
+- Permissions: let Frappe's doctype permissions enforce access. Don't short-circuit with raw SQL unless you've validated access via `frappe.has_permission(...)`.
+- Return plain dicts/lists. Keep response shape stable; version via a new endpoint, not a breaking change.
+- Translate user-facing strings with `_("…")`.
