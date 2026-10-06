@@ -53,3 +53,10 @@ jspm_packages/
 
 # Aider AI Chat
 .aider*
+
+# Built by the frontend
+next_hire/public/frontend
+next_hire/www/next_hire.html
+next_hire/www/next-hire.html
+next_hire/www/next-hire/index.html
+next_hire/public/frontend/

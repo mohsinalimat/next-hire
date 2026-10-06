@@ -10,16 +10,14 @@ app_license = "agpl-3.0"
 
 required_apps = ["frappe/erpnext", "frappe/hrms"]
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "next_hire",
-# 		"logo": "/assets/next_hire/logo.png",
-# 		"title": "Next Hire",
-# 		"route": "/next_hire",
-# 		"has_permission": "next_hire.api.permission.has_app_permission"
-# 	}
-# ]
+add_to_apps_screen = [
+	{
+		"name": "next_hire",
+		"logo": "/assets/next_hire/frontend/favicon-32x32.png",
+		"title": "Next Hire",
+		"route": "/next-hire",
+	}
+]
 
 # Includes in <head>
 # ------------------
@@ -261,3 +259,8 @@ required_apps = ["frappe/erpnext", "frappe/hrms"]
 # ------------
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
+
+# Load the frontend on every path under /next-hire
+website_route_rules = [
+	{"from_route": "/next-hire/<path:app_path>", "to_route": "next-hire"},
+]
