@@ -34,7 +34,7 @@ repos:
     rev: v2.7.1
     hooks:
       - id: prettier
-        types_or: [javascript, vue, scss]
+        types_or: [javascript, ts, vue, scss]
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
@@ -46,22 +46,14 @@ repos:
             )$
 
 
-  - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: v8.44.0
+  - repo: local
     hooks:
-      - id: eslint
-        types_or: [javascript]
-        args: ['--quiet']
-        # Ignore any files that might contain jinja / bundles
-        exclude: |
-            (?x)^(
-                next_hire/public/dist/.*|
-                cypress/.*|
-                .*node_modules.*|
-                .*boilerplate.*|
-                next_hire/templates/includes/.*|
-                next_hire/public/js/lib/.*
-            )$
+      - id: eslint-frontend
+        name: "Run ESLint on frontend"
+        entry: yarn --cwd frontend lint --quiet
+        language: system
+        files: 'frontend/src/.*\.(ts|vue)$'
+        pass_filenames: false
 
 ci:
     autoupdate_schedule: weekly
