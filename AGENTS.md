@@ -103,7 +103,33 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
 - Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
 
-## 7. API conventions
+## 7. Git & PR rules
+
+**Before starting work**
+- Run `git status` first — never discard uncommitted changes without stashing (`git stash -u`).
+- `git fetch upstream` and branch off the latest `main` (or the active feature trunk, e.g. `feat/redesign`).
+
+**Branches**
+- `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`. Keep slugs short and kebab-case.
+
+**Commits — Conventional Commits (enforced on PR title via [.github/workflows/pr-title.yml](.github/workflows/pr-title.yml))**
+- Format: `<type>(<scope>)?: <description>` — scope optional.
+- Types: `feat`, `fix`, `docs`, `refactor`, `style`, `perf`, `test`, `build`, `ci`, `chore`.
+- Breaking change: append `!` after type/scope and/or add a `BREAKING CHANGE:` footer.
+- Sign commits: `git commit -S` (set once: `git config commit.gpgsign true`).
+- Never `--no-verify` or `--amend` published commits.
+
+**Pull Requests**
+- Fill in every section of [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md): Description, Relevant Technical Choices, Testing Instructions, Screenshot/Screencast (for UI), Checklist.
+- Link the issue: `Fixes #<n>` / `Partially addresses #<n>`.
+- Keep PRs focused — one concern per PR.
+- Run `/code-review` (invokes `frappe-code-review`) before requesting review.
+
+**Hygiene**
+- Don't commit stray lockfiles. This repo uses `yarn` at the root; a stray `package-lock.json` or `pnpm-lock.yaml` is not part of the build.
+- Don't commit `site_config.json`, `.env`, API keys, or build artifacts.
+
+## 8. API conventions
 
 - One file per functional area in `next_hire/api/`. Not one file per doctype.
 - Decorate with `@frappe.whitelist()`. Use `allow_guest=False` by default — guest access must be a conscious choice.
