@@ -26,6 +26,7 @@ packages = []
 [tool.ruff]
 line-length = 110
 target-version = "py314"
+extend-exclude = [".agents", ".claude"]
 
 [tool.ruff.lint]
 select = [
