@@ -69,10 +69,6 @@ Installed via `npx skills add frappe/skills` (see `skills-lock.json`). All symli
 | `frappe-code-review` | Before opening a PR; also runs on `/code-review`. |
 | `ui-design` | Vue component layout, visual polish, spacing/typography. |
 | `technical-writing` | Commit messages, PR descriptions, release notes, docs edits. |
-| `fix-issue` | Takes a GitHub issue number / URL / markdown path and drives a reproduce → root-cause → fix loop. |
-| `deep-app-audit` | User-invoked (`/deep-app-audit`). Multi-agent security + correctness pass. Run once per milestone. |
-| `draft-security-advisory` | User-invoked. Turn a vulnerability report into a GitHub Security Advisory. |
-| `resolve-backport-conflicts` | Only if the project adopts Mergify backports. |
 
 Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 
