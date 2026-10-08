@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "skills": {
+    "code-style": {
+      "source": "frappe/skills",
+      "sourceType": "github",
+      "skillPath": "skills/code-style/SKILL.md",
+      "computedHash": "158e8cc8fa680cd8650e11f42cb940757d70353a607cd3144e6158d8add91e66"
+    },
+    "frappe-app-dev": {
+      "source": "frappe/skills",
+      "sourceType": "github",
+      "skillPath": "skills/frappe-app-dev/SKILL.md",
+      "computedHash": "53fc33422fc32f67527bc98af3f5d2e09c51e5b969f7114deefbb3c0bd6eb49f"
+    },
+    "frappe-code-review": {
+      "source": "frappe/skills",
+      "sourceType": "github",
+      "skillPath": "skills/frappe-code-review/SKILL.md",
+      "computedHash": "76db60c6865eba3a7c2f3ff079f3904db753a7b1bd16e4f24ace75e10351be0f"
+    },
+    "technical-writing": {
+      "source": "frappe/skills",
+      "sourceType": "github",
+      "skillPath": "skills/technical-writing/SKILL.md",
+      "computedHash": "08470ffb6aa0878e95a06e540a8ded61c122db0450c6f3991d7b56477a202faa"
+    },
+    "ui-design": {
+      "source": "frappe/skills",
+      "sourceType": "github",
+      "skillPath": "skills/ui-design/SKILL.md",
+      "computedHash": "c3dec2ce532f6f99bcf827030430dc4bb1528f3d654f2736a3612f85e4afcf28"
+    }
+  }
+}
