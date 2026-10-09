@@ -15,7 +15,7 @@ Next Hire uses the standard Frappe doctype permissions. It has no role map of it
 
 `frappe.has_permission` builds both lists, so they follow the role permissions, user permissions and permission hooks on each doctype.
 
-The dev server serves the page without Frappe. `main.ts` gets the same data from `get_context_for_dev`, which works only in developer mode.
+The dev server serves the page without Frappe. `main.ts` gets the same data from `get_context_for_dev`. It works only in developer mode, and it applies the same app access check as the page. A guest gets the guest boot data, so the app can send them to login.
 
 The frontend reads the boot data through `frontend/src/data/boot.ts`: `canRead(doctype)` and `canCreate(doctype)`.
 
@@ -51,7 +51,7 @@ With the stock HRMS permissions, an Interviewer sees Home (Interviews, Calendar,
 
 Job Opening is not an entry doctype. Many sites give it public (Guest) read for a job board, and every logged-in user has the Guest role. Website users never get in, whatever the doctype permissions say.
 
-The tests in `next_hire/tests/test_boot.py` compare the boot lists with `frappe.has_permission`. They do not assume the stock role permissions, so they pass on a site that changes them.
+`TestPageEntry` in `next_hire/tests/test_boot.py` covers the gates: the guest redirect, a denied user on the page and on `get_context_for_dev`, and the developer mode check. The other tests compare the boot lists with `frappe.has_permission`. They do not assume the stock role permissions, so they pass on a site that changes them.
 
 ## How a page load is checked
 

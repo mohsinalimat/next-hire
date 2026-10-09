@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, call, debounce } from "frappe-ui";
+import { Badge, call, debounce, toast } from "frappe-ui";
 import {
 	CommandPalette,
 	CommandPaletteEmpty,
@@ -53,6 +53,7 @@ function getList<T>(
 
 let latest = 0;
 const runSearch = debounce(async (text: string) => {
+	if (text !== query.value.trim()) return;
 	const run = ++latest;
 	const pattern = `%${text}%`;
 	loading.value = true;
@@ -78,6 +79,11 @@ const runSearch = debounce(async (text: string) => {
 		if (run !== latest) return;
 		candidates.value = candidateRows;
 		jobs.value = jobRows;
+	} catch {
+		if (run !== latest) return;
+		candidates.value = [];
+		jobs.value = [];
+		toast.error("Search failed. Try again.");
 	} finally {
 		if (run === latest) loading.value = false;
 	}

@@ -44,7 +44,7 @@ const rangeOptions = [
 		</DataState>
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
-			<SectionCard title="Total application">
+			<SectionCard title="Total applications">
 				<DataState
 					:loading="loading"
 					:empty="empty"
@@ -126,29 +126,16 @@ const rangeOptions = [
 			</DataState>
 		</SectionCard>
 
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
-			<SectionCard title="Time to fill by role type">
-				<DataState
-					:loading="loading"
-					:empty="empty"
-					title="No filled jobs"
-					description="Weekly time to fill per job will show here."
-				>
-					<template #skeleton><SkeletonLineChart :lines="3" /></template>
-				</DataState>
-			</SectionCard>
-
-			<SectionCard title="Time to fill by role type">
-				<DataState
-					:loading="loading"
-					:empty="empty"
-					title="No filled jobs"
-					description="Weekly time to fill per job will show here."
-				>
-					<template #skeleton><SkeletonLineChart :lines="3" /></template>
-				</DataState>
-			</SectionCard>
-		</div>
+		<SectionCard title="Time to fill by role type">
+			<DataState
+				:loading="loading"
+				:empty="empty"
+				title="No filled jobs"
+				description="Weekly time to fill per job will show here."
+			>
+				<template #skeleton><SkeletonLineChart :lines="3" /></template>
+			</DataState>
+		</SectionCard>
 
 		<SectionCard title="Job pipeline">
 			<DataState

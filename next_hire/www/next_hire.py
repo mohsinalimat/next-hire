@@ -23,9 +23,7 @@ def get_context(context):
 		redirect.http_status_code = REDIRECT_STATUS
 		raise redirect
 
-	if not has_app_access():
-		frappe.throw(_("You do not have permission to access Next Hire"), frappe.PermissionError)
-
+	check_app_access()
 	context.boot = get_boot()
 	return context
 
@@ -35,8 +33,16 @@ def get_context(context):
 @frappe.whitelist(methods=["POST"], allow_guest=True)
 def get_context_for_dev() -> dict:
 	if not frappe.conf.developer_mode:
-		frappe.throw(_("This method is only meant for developer mode"))
+		frappe.throw(_("This method is only meant for developer mode"), frappe.PermissionError)
+
+	if frappe.session.user != GUEST:
+		check_app_access()
 	return get_boot()
+
+
+def check_app_access() -> None:
+	if not has_app_access():
+		frappe.throw(_("You do not have permission to access"), frappe.PermissionError)
 
 
 def has_app_access() -> bool:
