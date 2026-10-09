@@ -30,7 +30,8 @@ def get_context(context):
 
 # The Vite dev server serves the page without Frappe, so it fetches the boot
 # data here instead.
-@frappe.whitelist(methods=["POST"], allow_guest=True)
+# GET, because the dev page has no CSRF token until this call returns.
+@frappe.whitelist(methods=["GET"], allow_guest=True)
 def get_context_for_dev() -> dict:
 	if not frappe.conf.developer_mode:
 		frappe.throw(_("This method is only meant for developer mode"), frappe.PermissionError)

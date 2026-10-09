@@ -95,7 +95,7 @@ Rules:
 ## Security rules
 
 - Every API uses `@frappe.whitelist()`. Reads accept GET only. Actions accept POST only.
-- `get_context_for_dev` allows guests, works only in developer mode, and returns no permissions to a guest. No other API allows guests.
+- `get_context_for_dev` allows guests, accepts GET only, works only in developer mode, and returns no permissions to a guest. It is GET because the dev page has no CSRF token until it returns. No other API allows guests.
 - `frappe.qb` counts and group-by queries skip doctype permissions. Check `frappe.has_permission` and add the permission query conditions to each such query.
 - Do not send candidate email, phone or salary to a user who has only the Interviewer role.
 - Rate-limit actions that send email (nudge, reminder).
