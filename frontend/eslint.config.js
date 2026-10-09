@@ -12,6 +12,10 @@ export default [
 			parserOptions: {
 				parser: tseslint.parser,
 			},
+			globals: {
+				window: "readonly",
+				document: "readonly",
+			},
 		},
 		rules: {
 			"vue/html-indent": ["warn", "tab"],

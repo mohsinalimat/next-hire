@@ -4,6 +4,8 @@ Entry point for AI coding agents (Claude Code, Copilot, Cursor, Codex, Zed, Aide
 
 Opensource recruitment / ATS built on top of **Frappe HRMS** and **ERPNext**. Backend is a Frappe app (`next_hire`); frontend is a Vue 3 + frappe-ui SPA mounted at `/next-hire`.
 
+**Read [docs/](docs/README.md) before you start.** It records the architecture, access control, frontend status and local setup. Update it in the same PR when you change any of those.
+
 ---
 
 ## 1. Repo layout
@@ -24,6 +26,7 @@ next_hire/
 │   │   ├── pages/          # route components
 │   │   └── App.vue
 │   └── vite.config.ts
+├── docs/                   # architecture, access control, frontend, setup — read first
 ├── .claude/skills/         # symlinks to .agents/skills (Frappe skills)
 ├── .agents/skills/         # Frappe/skills + anything else we install
 ├── skills-lock.json        # pinned skill versions
@@ -90,6 +93,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Don't commit `site_config.json`, `.env`, API keys, or any secrets.
 - Don't change **migrations or fixtures** without review.
 - Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`.
+- Don't depend on private or company-specific apps. Optional integrations use open-source apps only (for example `frappe_appointment`), behind a `frappe.get_installed_apps()` check.
 - Don't short-circuit permissions with raw SQL or `ignore_permissions=True` without justification.
 - Don't hardcode interview stages, roles, or workflow states anywhere in UI or API.
 
@@ -97,6 +101,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 
 - Python 3.14, Frappe 16, tabs for Python indentation (ruff format), double quotes.
 - Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
+- Constants (doctype names, routes, fixed values) live in `next_hire/constants.py` and `frontend/src/constants.ts`. Import them; do not repeat the literal string. See [docs/architecture.md](docs/architecture.md#constants).
 - Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
 
 ## 7. Git & PR rules

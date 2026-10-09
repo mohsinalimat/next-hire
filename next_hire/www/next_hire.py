@@ -1,0 +1,69 @@
+import frappe
+from frappe import _
+from frappe.sessions import get_csrf_token
+
+from next_hire.constants import (
+	APP_DOCTYPES,
+	ENTRY_DOCTYPES,
+	GUEST,
+	LOGIN_ROUTE,
+	REDIRECT_STATUS,
+	SYSTEM_USER,
+	USER,
+)
+
+no_cache = 1
+
+
+def get_context(context):
+	if frappe.session.user == GUEST:
+		path = frappe.local.request.path.lstrip("/")
+		frappe.local.flags.redirect_location = f"{LOGIN_ROUTE}?redirect-to=/{path}"
+		redirect = frappe.Redirect()
+		redirect.http_status_code = REDIRECT_STATUS
+		raise redirect
+
+	if not has_app_access():
+		frappe.throw(_("You do not have permission to access Next Hire"), frappe.PermissionError)
+
+	context.boot = get_boot()
+	return context
+
+
+# The Vite dev server serves the page without Frappe, so it fetches the boot
+# data here instead.
+@frappe.whitelist(methods=["POST"], allow_guest=True)
+def get_context_for_dev() -> dict:
+	if not frappe.conf.developer_mode:
+		frappe.throw(_("This method is only meant for developer mode"))
+	return get_boot()
+
+
+def has_app_access() -> bool:
+	"""Desk users only, like Frappe CRM and Helpdesk. Website users never get in."""
+	if frappe.get_cached_value(USER, frappe.session.user, "user_type") != SYSTEM_USER:
+		return False
+	return any(frappe.has_permission(doctype, "read") for doctype in ENTRY_DOCTYPES)
+
+
+def get_boot() -> dict:
+	user = frappe.session.user
+	boot = {"csrf_token": get_csrf_token(), "user": user}
+	if user == GUEST:
+		return boot
+
+	user_doc = frappe.get_cached_value(USER, user, ["full_name", "first_name", "user_image"], as_dict=True)
+	boot.update(
+		{
+			"full_name": user_doc.full_name or user,
+			"first_name": user_doc.first_name or user_doc.full_name or user,
+			"user_image": user_doc.user_image,
+			"can_read": _permitted("read"),
+			"can_create": _permitted("create"),
+		}
+	)
+	return boot
+
+
+def _permitted(ptype: str) -> list[str]:
+	return [doctype for doctype in APP_DOCTYPES if frappe.has_permission(doctype, ptype)]

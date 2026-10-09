@@ -1,0 +1,58 @@
+# Development
+
+## Local bench
+
+These steps use Frappe Manager, which runs the bench in Docker containers. The example site is `erp.localhost`. Any bench with Frappe, ERPNext and HRMS works. The app folder is mounted into the container, so an edit on the host is the same file in the bench.
+
+Start and stop the site:
+
+```
+fm start erp.localhost
+fm stop erp.localhost
+```
+
+Run a bench command in the container:
+
+```
+docker exec -u frappe <frappe-container-id> bash -lc 'cd /workspace/frappe-bench && bench --site erp.localhost <command>'
+```
+
+The web server does not reload Python files. Restart the site after a Python change.
+
+## Frontend dev server
+
+1. Copy `frontend/.env.example` to `frontend/.env`.
+2. Set `VITE_SITE_NAME` and `VITE_SITE_PORT` to your site. For Frappe Manager, use `erp.localhost` and `80`.
+3. From the repo root, run `yarn dev`.
+4. Open `http://erp.localhost:5173/next-hire`.
+
+The dev server sends `/api`, `/login`, `/app`, `/desk`, `/assets`, `/files` and `/private` to Frappe. Without `.env` it sends nothing, and every API call fails.
+
+## Checks before a commit
+
+```
+uvx ruff check next_hire
+uvx ruff format next_hire
+cd frontend && yarn lint && yarn type-check
+cd frontend && npx vite build
+```
+
+## Tests
+
+```
+bench --site <test-site> run-tests --app next_hire
+```
+
+Run tests on a separate test site. The tests create users. `erp.localhost` holds real data.
+
+## Known problems
+
+| Problem | Cause | Fix |
+|---|---|---|
+| The page loops through `/login?redirect-to=...` | Dev server had no API proxy, and the old route guard sent every failed call to login | Fixed in the route guard. Also make sure `frontend/.env` exists. |
+| A guest still sees the app after a change to `www/next_hire.py` | The web server still runs the old Python | Restart the site |
+| The page hook does not run: no guest redirect, no CSRF token | The file was named `www/next-hire.py`. Frappe looks for `next_hire.py`. | Fixed. Keep the underscore. |
+| Dev server: `Could not resolve "#utils/dayjs"` during dependency optimization | Vite pre-bundles `frappe-ui/experimental` with esbuild, which cannot read frappe-ui's `#utils/*` import map | `vite.config.ts` excludes `frappe-ui/experimental` from `optimizeDeps`. Do not remove it. |
+| Dev server prints `Could not run 'bench list-app-sites'` | frappe-ui tries to list sites for its start banner. bench runs in Docker, not on the host. | Ignore it. It is a warning and the dev server works. |
+| The app shows "Next Hire cannot reach the server" and the API returns `App next_hire is not installed` (HTTP 417) | The site database was restored or replaced, and the new copy does not have the app installed | `bench --site <site> install-app next_hire` |
+| A sidebar icon does not show | Its `lucide-*` class was not generated | See Icons in [frontend.md](frontend.md) |
