@@ -6,14 +6,15 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, cint, getdate, today
 
-from next_hire.constants import DOCSTATUS_CANCELLED
+from next_hire.constants import DOCSTATUS_CANCELLED, DOCSTATUS_SUBMITTED
 
-DEFAULT_PERIOD_DAYS = 90
+DEFAULT_PERIOD_DAYS = 30
 MAX_PERIOD_DAYS = 366
 
 # A `frappe.get_list` field that counts rows. It keeps the doctype permissions.
 COUNT = {"COUNT": "*", "as": "count"}
 NOT_CANCELLED = ["docstatus", "!=", DOCSTATUS_CANCELLED]
+SUBMITTED = ["docstatus", "=", DOCSTATUS_SUBMITTED]
 
 
 @dataclass(frozen=True)

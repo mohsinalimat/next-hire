@@ -23,7 +23,8 @@ const all = computed(() =>
 		applicants: row.applicants,
 		share: share(row.hires, total.value),
 		applicantShare: share(row.applicants, sources.data?.applicants ?? 0),
-		rate: row.applicants ? Math.round((row.hires / row.applicants) * 100) : null,
+		// Of the applicants from this source in the period, the share with an accepted offer.
+		rate: row.applicants ? Math.round((row.hired_applicants / row.applicants) * 100) : null,
 		color: seriesColor(index, row.source),
 	}))
 );

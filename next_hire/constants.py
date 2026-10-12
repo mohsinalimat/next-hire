@@ -41,4 +41,5 @@ JOB_APPLICANT_OPEN = "Open"
 # HRMS sets the applicant to the offer status when the offer is accepted or rejected.
 JOB_APPLICANT_HIRED = "Accepted"
 JOB_APPLICANT_CLOSED = ("Accepted", "Rejected")
+DOCSTATUS_SUBMITTED = 1
 DOCSTATUS_CANCELLED = 2

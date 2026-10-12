@@ -105,7 +105,7 @@ The Dashboard reads `Job Opening`, `Job Applicant`, `Interview` (with `Interview
 
 Filters:
 
-- The period cards take `from_date` and `to_date`. The default is the last 90 days. The range can be at most 366 days. The change figures compare with the period of the same length just before it.
+- The period cards take `from_date` and `to_date`. The default is the last 30 days. The range can be at most 366 days. The change figures compare with the period of the same length just before it.
 - `get_time_to_fill` also takes `department`. Without it, the server picks the department with the most jobs.
 - The two job tables take `search` (job title), `department`, `limit` (at most 100) and `offset`. They show open jobs now and do not use the date range.
 
@@ -115,15 +115,18 @@ How each number is calculated:
 
 | Number | Calculation |
 |---|---|
-| Hire | A Job Offer with status Accepted, dated by `offer_date` |
+| Hire | A submitted Job Offer with status Accepted, dated by `offer_date`. Draft offers do not count |
 | Time to hire | Days from the Job Applicant `creation` to the accepted offer `offer_date` |
 | Posted date of a job | `posted_on`, or `creation` when `posted_on` is empty. Filters use `posted_filters` (`next_hire/utils.py`), because Frappe compares an empty `posted_on` as the earliest date |
 | Open jobs on a day | Posted on or before the day, with status Open or `closed_on` after the day |
-| Funnel | Applicants created in the period, then distinct applicants with an Interview, a Cleared Interview, a Job Offer and an Accepted Job Offer in the period |
+| Funnel | One cohort: the applicants created in the period. Each later stage counts those applicants with an Interview, a Cleared Interview, a submitted Job Offer and an accepted submitted Job Offer, at any time. No stage can pass Applied |
+| Hire rate (Sources of hire) | Of the applicants from a source created in the period, the share with an accepted submitted Job Offer. The hires and share columns count offers accepted in the period |
 | Job pipeline stage columns | The Interview Types of the listed jobs' Interviews: the 5 most used, the rest in "Other interviews" |
 | Active candidate | Every Job Applicant status except Accepted and Rejected |
 | Hiring plan | `vacancies` of the jobs posted in each month |
 | Time to fill | Days each job is open at the end of each week, for one department |
+| Open positions | `vacancies` of open jobs whose posted date is not in the future |
+| Job tables order | Job Opening: oldest posted date first. Job Pipeline: newest first. Both sort by the posted date above, then page |
 | Hires by department | At most 7 rows, ordered by open positions. The rest, and hires with no department, go into a last "Others" row |
 | Empty source or department | Shows as "Not set" |
 

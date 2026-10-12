@@ -97,12 +97,12 @@ Rules:
 - `pages/dashboard/index.vue` imports `frappe-ui/charts` only for the `--chart-*` color tokens. No chart component is used. Without the import, the funnel and the violet bars have no color. `vite.config.ts` excludes `frappe-ui/charts` from `optimizeDeps`, the same as `frappe-ui/experimental`.
 - The KPI tiles are plain HTML, the same as the board. They do not use `NumberCard`.
 - The card title is semibold and the info icon shows a pointer, on Home and Dashboard (`SectionCard`). Both boards use a 600 weight title.
-- The change line (`ChangeNote`) always shows. "—" means there is no number for the previous period. The caption is the board's copy: "vs last 90 days".
+- The change line (`ChangeNote`) always shows. "—" means there is no number for the previous period. The caption is the board's copy: "vs last 30 days" (it follows the date range).
 
 ## Dashboard cards
 
 - Each card is a component in `pages/dashboard/components/` and calls its API with `useDashboardCall`. The call starts when the card mounts. Put `v-if` on the card, not inside it, so a card the user cannot read makes no request.
-- `useDashboardCall` uses `refetch: true`, so a card reloads when the date range or its own filter changes.
+- `useDashboardCall` creates `useCall` with `immediate: false`. Its own watcher on the endpoint and params calls `submit` when they change, so a card reloads when the date range, its filter or its search changes. Do not set `refetch: true` on that `useCall`: it would send a second request for every change.
 - `useDashboardCall` (`pages/dashboard/utils/api.ts`) is stale while revalidate. Every change of the date range, a filter or a search sends a request. When the same params were loaded before, the card shows that answer at once and the fresh answer replaces it quietly, with no dimming. The cache is in memory only (at most 50 answers), because it holds HR numbers. Do not use `useCall`'s `cacheKey`: that writes to IndexedDB and does not key by params.
 - Bind `DataState :loading` to `pending` (no data yet: the skeleton pulses) and `:refreshing` to `refreshing` (new params load while the old data shows: the content dims under a spinner and the card keeps its height). An empty or failed card pulses its skeleton while it refreshes.
 - Do not bind `loading && !data` from `useCall`. `loading` is false for the tick before the first request, which flashes the empty state, and `useFetch` keeps the old `data` while a new request runs.

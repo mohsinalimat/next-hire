@@ -10,7 +10,7 @@ from datetime import date
 
 import frappe
 from frappe import _
-from frappe.utils import cint, getdate, today
+from frappe.utils import cint, getdate, now_datetime, today
 
 from next_hire.constants import (
 	INTERVIEW,
@@ -29,6 +29,7 @@ from next_hire.constants import (
 from next_hire.utils import (
 	COUNT,
 	NOT_CANCELLED,
+	SUBMITTED,
 	Period,
 	bucket,
 	buckets,
@@ -46,6 +47,8 @@ MAX_DEPARTMENT_ROWS = 7
 # Interview types past this many share one "Other interviews" column.
 MAX_PIPELINE_STAGES = 5
 MAX_TABLE_ROWS = 100
+# Applicant names per `in` filter, so a large cohort stays a reasonable query.
+IN_FILTER_CHUNK = 1000
 
 
 @frappe.whitelist(methods=["GET"])
@@ -94,24 +97,28 @@ def get_applications(from_date: str | None = None, to_date: str | None = None) -
 
 @frappe.whitelist(methods=["GET"])
 def get_funnel(from_date: str | None = None, to_date: str | None = None) -> list[dict]:
-	"""How many candidates reached each stock HRMS step in the period."""
+	"""Of the candidates who applied in the period, how many reached each stock HRMS step.
+
+	Every stage counts the same applicants, so no stage can pass Applied. A later
+	step counts whenever it happened, also after the period.
+	"""
 	_check_read(JOB_APPLICANT, INTERVIEW, JOB_OFFER)
 	period = Period.from_args(from_date, to_date)
-	interviews = frappe.get_list(
-		INTERVIEW,
-		fields=["job_applicant", "status"],
-		filters=[period.date_filter("scheduled_on"), ["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
-		order_by=None,
+	cohort = frappe.get_list(
+		JOB_APPLICANT, filters=[period.datetime_filter("creation")], pluck="name", order_by=None
 	)
-	offers = frappe.get_list(
-		JOB_OFFER,
-		fields=["job_applicant", "status"],
-		filters=[period.date_filter("offer_date"), ["status", "!=", JOB_OFFER_CANCELLED], NOT_CANCELLED],
-		order_by=None,
+	interviews = _rows_for_applicants(
+		INTERVIEW,
+		["job_applicant", "status"],
+		cohort,
+		[["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
+	)
+	offers = _rows_for_applicants(
+		JOB_OFFER, ["job_applicant", "status"], cohort, [["status", "!=", JOB_OFFER_CANCELLED], SUBMITTED]
 	)
 
 	stages = (
-		("applied", _("Applied"), _count_applications(period)),
+		("applied", _("Applied"), len(cohort)),
 		("interviewed", _("Interviewed"), len({row.job_applicant for row in interviews})),
 		(
 			"cleared",
@@ -136,15 +143,38 @@ def get_applicant_sources(from_date: str | None = None, to_date: str | None = No
 def get_hire_sources(from_date: str | None = None, to_date: str | None = None) -> dict:
 	"""Hires and applicants per source, for the share and the hire rate.
 
+	- `hires`: offers accepted in the period, for the share of hires.
+	- `applicants`: applications created in the period.
+	- `hired_applicants`: of those applicants, how many have an accepted offer.
+	  The hire rate is `hired_applicants / applicants`, one cohort, so it cannot pass 100%.
+
 	Sources with applicants and no hires are included, so the page can compare
 	a source's share of applicants with its share of hires.
 	"""
 	_check_read(JOB_APPLICANT, JOB_OFFER)
 	period = Period.from_args(from_date, to_date)
 	hires = Counter(hire.source for hire in _get_hires(period))
-	applicants = count_by(JOB_APPLICANT, "source", [period.datetime_filter("creation")])
+	cohort = frappe.get_list(
+		JOB_APPLICANT, fields=["name", "source"], filters=[period.datetime_filter("creation")], order_by=None
+	)
+	applicants = Counter(row.source or None for row in cohort)
+	accepted = {
+		row.job_applicant
+		for row in _rows_for_applicants(
+			JOB_OFFER,
+			["job_applicant"],
+			[row.name for row in cohort],
+			[["status", "=", JOB_OFFER_ACCEPTED], SUBMITTED],
+		)
+	}
+	hired_applicants = Counter(row.source or None for row in cohort if row.name in accepted)
 	rows = [
-		{"source": source, "hires": hires.get(source, 0), "applicants": applicants.get(source, 0)}
+		{
+			"source": source,
+			"hires": hires.get(source, 0),
+			"applicants": applicants.get(source, 0),
+			"hired_applicants": hired_applicants.get(source, 0),
+		}
 		for source in set(hires) | set(applicants)
 	]
 	rows.sort(key=lambda row: (-row["hires"], -row["applicants"]))
@@ -309,15 +339,10 @@ def get_job_pipeline(
 	gets its own stages.
 	"""
 	_check_read(JOB_APPLICANT, JOB_OPENING, INTERVIEW)
-	filters = _open_job_filters(search, department)
-	jobs = frappe.get_list(
-		JOB_OPENING,
-		fields=["name", "job_title", "department", "location", "vacancies"],
-		filters=filters,
-		order_by="creation desc",
-		limit=_page_size(limit),
-		offset=max(cint(offset), 0),
+	open_jobs = _open_jobs_by_posted_date(
+		search, department, ["name", "job_title", "department", "location", "vacancies"], newest_first=True
 	)
+	jobs = _page(open_jobs, limit, offset)
 	names = [job.name for job in jobs]
 	statuses = _applicant_statuses(names)
 
@@ -341,7 +366,7 @@ def get_job_pipeline(
 		)
 
 	return {
-		"total": count(JOB_OPENING, filters),
+		"total": len(open_jobs),
 		"stages": _stage_columns(reached),
 		"rows": rows,
 		"departments": _open_job_departments(),
@@ -356,15 +381,10 @@ def get_job_openings(
 	_check_read(JOB_APPLICANT, JOB_OPENING)
 	# TODO: return priority, recruiter and hiring manager once Job Opening has those
 	# fields. Read them behind `frappe.get_meta(JOB_OPENING).has_field(...)`.
-	filters = _open_job_filters(search, department)
-	jobs = frappe.get_list(
-		JOB_OPENING,
-		fields=["name", "job_title", "department", "vacancies", "posted_on", "creation"],
-		filters=filters,
-		order_by="creation asc",
-		limit=_page_size(limit),
-		offset=max(cint(offset), 0),
+	open_jobs = _open_jobs_by_posted_date(
+		search, department, ["name", "job_title", "department", "vacancies"]
 	)
+	jobs = _page(open_jobs, limit, offset)
 	statuses = _applicant_statuses([job.name for job in jobs])
 	current = getdate(today())
 
@@ -375,13 +395,13 @@ def get_job_openings(
 			"department": job.department,
 			"vacancies": cint(job.vacancies),
 			"filled": statuses.get(job.name, Counter()).get(JOB_APPLICANT_HIRED, 0),
-			"days_open": (current - getdate(job.posted_on or job.creation)).days,
+			"days_open": (current - getdate(_posted_on(job))).days,
 		}
 		for job in jobs
 	]
 
 	return {
-		"total": count(JOB_OPENING, filters),
+		"total": len(open_jobs),
 		"rows": rows,
 		"departments": _open_job_departments(),
 	}
@@ -392,7 +412,7 @@ def _get_hires(period: Period) -> list[frappe._dict]:
 	offers = frappe.get_list(
 		JOB_OFFER,
 		fields=["job_applicant", "offer_date"],
-		filters=[["status", "=", JOB_OFFER_ACCEPTED], period.date_filter("offer_date"), NOT_CANCELLED],
+		filters=[["status", "=", JOB_OFFER_ACCEPTED], period.date_filter("offer_date"), SUBMITTED],
 		order_by=None,
 	)
 	applicants = (
@@ -447,7 +467,7 @@ def _acceptance_rate(period: Period) -> float | None:
 		[
 			["status", "in", [JOB_OFFER_ACCEPTED, JOB_OFFER_REJECTED]],
 			period.date_filter("offer_date"),
-			NOT_CANCELLED,
+			SUBMITTED,
 		],
 	)
 	answered = sum(counts.values())
@@ -525,17 +545,55 @@ def _job_departments(job_names: set[str | None]) -> dict[str, str | None]:
 
 
 def _open_positions() -> Counter:
-	"""Vacancies of the open jobs, per department."""
+	"""Vacancies of the open jobs posted by now, per department. A job posted in the
+	future is not an open position yet."""
 	positions = Counter()
-	for job in frappe.get_list(
-		JOB_OPENING,
-		fields=["department", "vacancies"],
-		filters=[["status", "=", JOB_OPENING_OPEN]],
-		order_by=None,
-	):
-		if cint(job.vacancies):
-			positions[job.department or None] += cint(job.vacancies)
+	for filters in posted_filters("<=", now_datetime()):
+		for job in frappe.get_list(
+			JOB_OPENING,
+			fields=["department", "vacancies"],
+			filters=[["status", "=", JOB_OPENING_OPEN], *filters],
+			order_by=None,
+		):
+			if cint(job.vacancies):
+				positions[job.department or None] += cint(job.vacancies)
 	return positions
+
+
+def _open_jobs_by_posted_date(
+	search: str | None, department: str | None, fields: list[str], newest_first: bool = False
+) -> list[frappe._dict]:
+	"""Every open job that matches, sorted by its posted date (Posted On, or the created
+	date when it is empty). Sorted here because a list query can sort by one column only.
+	Open jobs are few, so all of them are read and the page is cut in Python."""
+	jobs = frappe.get_list(
+		JOB_OPENING,
+		fields=[*fields, "posted_on", "creation"],
+		filters=_open_job_filters(search, department),
+		order_by=None,
+	)
+	jobs.sort(key=lambda job: (_posted_on(job), job.name), reverse=newest_first)
+	return jobs
+
+
+def _page(rows: list, limit, offset) -> list:
+	start = max(cint(offset), 0)
+	return rows[start : start + _page_size(limit)]
+
+
+def _posted_on(job: frappe._dict):
+	return job.posted_on or job.creation
+
+
+def _rows_for_applicants(doctype: str, fields: list[str], applicants: list[str], filters: list) -> list:
+	"""Rows of `doctype` for these applicants, in chunks of IN_FILTER_CHUNK names."""
+	rows = []
+	for start in range(0, len(applicants), IN_FILTER_CHUNK):
+		chunk = applicants[start : start + IN_FILTER_CHUNK]
+		rows += frappe.get_list(
+			doctype, fields=fields, filters=[["job_applicant", "in", chunk], *filters], order_by=None
+		)
+	return rows
 
 
 def _open_job_filters(search: str | None, department: str | None) -> list:
@@ -579,7 +637,7 @@ def _mean(values: list[int]) -> float | None:
 
 
 def _days_open(job: frappe._dict, day: date) -> int | None:
-	posted_on = getdate(job.posted_on or job.creation)
+	posted_on = getdate(_posted_on(job))
 	if posted_on > day:
 		return None
 	closed_on = getdate(job.closed_on) if job.closed_on else None

@@ -87,6 +87,7 @@ const focus = ref<string | null>(null);
 						:labels="labels"
 						:series="series"
 						:focus="focus"
+						caption="Days each job has been open, at the end of each week"
 						unit=" days"
 						dots
 					/>

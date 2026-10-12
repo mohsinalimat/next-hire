@@ -88,7 +88,7 @@ function text(row: Row, key: ColumnKey): string {
 			:description="
 				search || department
 					? 'No open job matches these filters.'
-					: 'Open jobs, days open and owners will show here.'
+					: 'Open jobs, filled positions and days open will show here.'
 			"
 		>
 			<template #skeleton>

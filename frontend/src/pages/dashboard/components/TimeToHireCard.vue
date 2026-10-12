@@ -71,69 +71,102 @@ function capitalize(text: string): string {
 				}}</span>
 				<ChangeNote :change="change" :caption="compareLabel" negative-is-better />
 				<div class="mt-2 overflow-x-auto">
-					<div class="tth-table">
-						<div class="tth-grid h-8 items-center px-2 text-xs text-ink-gray-5">
-							<span>Department</span>
-							<span />
-							<span class="text-right">Hires</span>
-							<span class="text-right">No. of openings</span>
-							<span class="text-right">Avg. TTH</span>
-						</div>
-						<div
-							v-for="row in rows"
-							:key="row.department ?? ''"
-							class="tth-grid h-13.5 items-center rounded-4 px-2 text-xs tabular-nums"
-							:class="row.department === slowest ? 'bg-surface-gray-1' : ''"
-						>
-							<span class="truncate text-right text-ink-gray-7">{{
-								labelOf(row.department)
-							}}</span>
-							<span class="flex flex-col gap-1">
-								<span
-									v-if="row.avg_days != null"
-									class="h-2 rounded-r-1"
-									:style="{
-										width: `${(row.avg_days / top) * 100}%`,
-										background: ACTUAL_COLOR,
-									}"
-								/>
-							</span>
-							<span class="text-right text-ink-gray-8">{{ row.hires }}</span>
-							<span class="text-right text-ink-gray-8">{{
-								row.open_positions
-							}}</span>
-							<span class="text-right text-ink-gray-9">{{
-								formatDays(row.avg_days)
-							}}</span>
-						</div>
-						<div class="tth-grid items-center px-2">
-							<span />
-							<span class="flex justify-between pt-1.5 text-2xs text-ink-gray-5">
-								<span v-for="tick in ticks" :key="tick">{{ tick }} days</span>
-							</span>
-							<span /><span /><span />
-						</div>
-						<div
-							class="tth-grid mt-3 h-8.5 items-center rounded-4 bg-surface-gray-1 px-2 text-xs tabular-nums"
-						>
-							<span class="text-ink-gray-6">All department</span>
-							<span class="truncate text-ink-gray-5">
-								{{ capitalize(periodLabel) }} · weighted by hires ({{
-									number.format(tth.data?.total_days ?? 0)
-								}}
-								days ÷ {{ tth.data?.hires }} hires)
-							</span>
-							<span class="text-right font-medium text-ink-gray-9">{{
-								tth.data?.hires
-							}}</span>
-							<span class="text-right font-medium text-ink-gray-9">{{
-								openPositions
-							}}</span>
-							<span class="text-right font-medium text-ink-gray-9">
-								{{ formatDays(tth.data?.avg_days) }}
-							</span>
-						</div>
-					</div>
+					<table class="tth-table w-full text-xs tabular-nums">
+						<caption class="sr-only">
+							Average time to hire by department
+						</caption>
+						<colgroup>
+							<col class="w-34" />
+							<col />
+							<col class="w-22" />
+							<col class="w-30" />
+							<col class="w-32" />
+						</colgroup>
+						<thead>
+							<tr class="h-8 text-ink-gray-5">
+								<th scope="col" class="text-left font-normal">Department</th>
+								<th scope="col" class="font-normal">
+									<span class="sr-only">Bar</span>
+								</th>
+								<th scope="col" class="text-right font-normal">Hires</th>
+								<th scope="col" class="text-right font-normal">No. of openings</th>
+								<th scope="col" class="text-right font-normal">Avg. TTH</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr
+								v-for="row in rows"
+								:key="row.department ?? ''"
+								class="h-13.5"
+								:class="row.department === slowest ? 'shaded' : ''"
+							>
+								<th
+									scope="row"
+									class="truncate text-right font-normal text-ink-gray-7"
+								>
+									{{ labelOf(row.department) }}
+								</th>
+								<td aria-hidden="true">
+									<span
+										v-if="row.avg_days != null"
+										class="block h-2 rounded-r-1"
+										:style="{
+											width: `${(row.avg_days / top) * 100}%`,
+											background: ACTUAL_COLOR,
+										}"
+									/>
+								</td>
+								<td class="text-right text-ink-gray-8">{{ row.hires }}</td>
+								<td class="text-right text-ink-gray-8">
+									{{ row.open_positions }}
+								</td>
+								<td class="text-right text-ink-gray-9">
+									{{ formatDays(row.avg_days) }}
+								</td>
+							</tr>
+						</tbody>
+						<tfoot>
+							<!-- The scale under the bars. Screen readers get the days in the Avg. TTH column. -->
+							<tr aria-hidden="true">
+								<td />
+								<td>
+									<span
+										class="flex justify-between pt-1.5 text-2xs text-ink-gray-5"
+									>
+										<span v-for="tick in ticks" :key="tick"
+											>{{ tick }} days</span
+										>
+									</span>
+								</td>
+								<td />
+								<td />
+								<td />
+							</tr>
+							<tr aria-hidden="true" class="h-3">
+								<td colspan="5" />
+							</tr>
+							<tr class="shaded h-8.5">
+								<th scope="row" class="text-left font-normal text-ink-gray-6">
+									All department
+								</th>
+								<td class="truncate text-ink-gray-5">
+									{{ capitalize(periodLabel) }} · weighted by hires ({{
+										number.format(tth.data?.total_days ?? 0)
+									}}
+									days ÷ {{ tth.data?.hires }} hires)
+								</td>
+								<td class="text-right font-medium text-ink-gray-9">
+									{{ tth.data?.hires }}
+								</td>
+								<td class="text-right font-medium text-ink-gray-9">
+									{{ openPositions }}
+								</td>
+								<td class="text-right font-medium text-ink-gray-9">
+									{{ formatDays(tth.data?.avg_days) }}
+								</td>
+							</tr>
+						</tfoot>
+					</table>
 				</div>
 			</div>
 		</DataState>
@@ -143,13 +176,34 @@ function capitalize(text: string): string {
 <style scoped>
 .tth-table {
 	min-width: 51.25rem;
+	table-layout: fixed;
+	border-collapse: separate;
+	border-spacing: 0;
 }
 
-.tth-grid {
-	display: grid;
-	grid-template-columns:
-		theme("spacing.30") minmax(0, 1fr) theme("spacing.22") theme("spacing.30")
-		theme("spacing.32");
-	gap: theme("spacing.3");
+.tth-table th,
+.tth-table td {
+	padding: 0 theme("spacing[1.5]");
+	vertical-align: middle;
+}
+
+.tth-table tr > :first-child {
+	padding-left: theme("spacing.2");
+}
+
+.tth-table tr > :last-child {
+	padding-right: theme("spacing.2");
+}
+
+.tth-table tr.shaded > * {
+	background: var(--surface-gray-1);
+}
+
+.tth-table tr.shaded > :first-child {
+	border-radius: theme("borderRadius.4") 0 0 theme("borderRadius.4");
+}
+
+.tth-table tr.shaded > :last-child {
+	border-radius: 0 theme("borderRadius.4") theme("borderRadius.4") 0;
 }
 </style>

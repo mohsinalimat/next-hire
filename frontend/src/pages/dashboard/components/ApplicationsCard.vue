@@ -43,7 +43,7 @@ const change = computed(() =>
 </script>
 
 <template>
-	<SectionCard title="Total application">
+	<SectionCard title="Total applications">
 		<DataState
 			:loading="applications.pending"
 			:refreshing="applications.refreshing"
@@ -62,6 +62,7 @@ const change = computed(() =>
 					<TrendChart
 						:labels="labels"
 						:series="series"
+						:caption="weekly ? 'Applications per week' : 'Applications per month'"
 						:tooltip-title="tooltipTitle"
 						area
 					/>

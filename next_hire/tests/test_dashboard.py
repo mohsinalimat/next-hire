@@ -62,7 +62,7 @@ class TestPeriod(IntegrationTestCase):
 	def test_default_period_ends_today(self):
 		period = Period.from_args()
 		self.assertEqual(str(period.end), today())
-		self.assertEqual(period.days, 90)
+		self.assertEqual(period.days, 30)
 
 	def test_rejects_reversed_and_long_ranges(self):
 		with self.assertRaises(frappe.ValidationError):

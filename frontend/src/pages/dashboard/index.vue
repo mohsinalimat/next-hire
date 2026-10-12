@@ -17,7 +17,7 @@ import { DocType } from "../../constants";
 import { canReadAll, fetchedAt, periodFromDays } from "./utils/api";
 
 // One date range for the whole page. The job tables show open jobs now, whatever the range.
-const range = ref("90");
+const range = ref("30");
 const rangeOptions = [
 	{ label: "Last 30 days", value: "30", span: "30 days", compare: "vs last 30 days" },
 	{ label: "Last 90 days", value: "90", span: "90 days", compare: "vs last 90 days" },

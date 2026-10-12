@@ -13,6 +13,8 @@ const props = withDefaults(
 	defineProps<{
 		labels: string[];
 		series: TrendSeries[];
+		/** What the chart shows, for screen readers. For example "Applications per month". */
+		caption: string;
 		/** Fill the area under each line. */
 		area?: boolean;
 		/** Draw a dot on every point. */
@@ -85,6 +87,33 @@ function opacity(key: string): number {
 }
 
 const percent = (value: number, total: number) => `${(value / total) * 100}%`;
+
+function onKey(event: { key: string; preventDefault: () => void }) {
+	const last = props.labels.length - 1;
+	if (last < 0) return;
+	const current = hovered.value ?? last;
+	const next = {
+		ArrowLeft: Math.max(current - 1, 0),
+		ArrowRight: Math.min(current + 1, last),
+		Home: 0,
+		End: last,
+	}[event.key];
+	if (next === undefined) return;
+	event.preventDefault();
+	hovered.value = next;
+}
+
+function title(index: number): string {
+	return props.tooltipTitle ? props.tooltipTitle(index) : props.labels[index];
+}
+
+const reading = computed(() =>
+	hovered.value == null
+		? ""
+		: `${title(hovered.value)}: ${hoverItems.value
+				.map((item) => `${item.label} ${item.value}${props.unit}`)
+				.join(", ")}`
+);
 </script>
 
 <template>
@@ -98,20 +127,26 @@ const percent = (value: number, total: number) => `${(value / total) * 100}%`;
 		<div class="flex min-w-0 flex-1 flex-col">
 			<div
 				ref="plot"
-				class="relative flex-1 border-b border-outline-gray-2"
+				class="relative flex-1 rounded-1 border-b border-outline-gray-2 outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+				tabindex="0"
+				role="group"
+				:aria-label="`${caption}. Use the left and right arrow keys to read each point.`"
 				:style="{
 					backgroundImage: 'linear-gradient(var(--outline-gray-1) 1px, transparent 1px)',
 					backgroundSize: `100% ${100 / (ticks.length - 1)}%`,
 				}"
 				@pointermove="onMove"
 				@pointerleave="hovered = null"
+				@keydown="onKey"
+				@focus="hovered = hovered ?? labels.length - 1"
+				@blur="hovered = null"
 			>
+				<span class="sr-only" aria-live="polite">{{ reading }}</span>
 				<svg
 					:viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
 					preserveAspectRatio="none"
 					class="absolute inset-0 size-full overflow-visible"
-					role="img"
-					:aria-label="series.map((s) => s.label).join(', ')"
+					aria-hidden="true"
 				>
 					<g v-for="s in series" :key="s.key" :opacity="opacity(s.key)">
 						<template v-for="segment in segments(s.values)" :key="segment">
@@ -167,7 +202,7 @@ const percent = (value: number, total: number) => `${(value / total) * 100}%`;
 					"
 				>
 					<span class="font-medium text-ink-gray-9">
-						{{ tooltipTitle ? tooltipTitle(hovered) : labels[hovered] }}
+						{{ title(hovered) }}
 					</span>
 					<span
 						v-for="item in hoverItems"
@@ -192,6 +227,29 @@ const percent = (value: number, total: number) => `${(value / total) * 100}%`;
 			>
 				<span v-for="(label, index) in labels" :key="index">{{ label }}</span>
 			</div>
+		</div>
+		<div class="sr-only">
+			<table>
+				<caption>
+					{{
+						caption
+					}}
+				</caption>
+				<thead>
+					<tr>
+						<th scope="col">Period</th>
+						<th v-for="s in series" :key="s.key" scope="col">{{ s.label }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr v-for="(label, index) in labels" :key="index">
+						<th scope="row">{{ title(index) }}</th>
+						<td v-for="s in series" :key="s.key">
+							{{ s.values[index] == null ? "–" : `${s.values[index]}${unit}` }}
+						</td>
+					</tr>
+				</tbody>
+			</table>
 		</div>
 	</div>
 </template>

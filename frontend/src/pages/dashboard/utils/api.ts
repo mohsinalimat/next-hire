@@ -43,7 +43,13 @@ export type HireSources = {
   total: number;
   /** Applicants from every source in the period. */
   applicants: number;
-  rows: { source: string | null; hires: number; applicants: number }[];
+  /** `hires`: offers accepted in the period. `hired_applicants`: of `applicants`, those with an accepted offer. */
+  rows: {
+    source: string | null;
+    hires: number;
+    applicants: number;
+    hired_applicants: number;
+  }[];
 };
 
 export type HiresByDepartment = {
