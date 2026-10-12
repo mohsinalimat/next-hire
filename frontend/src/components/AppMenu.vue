@@ -3,10 +3,6 @@ import { computed, inject } from "vue";
 import { Dropdown, sidebarCollapsedKey, type DropdownOptions } from "frappe-ui";
 import { LOGO_PATH } from "../constants";
 
-// The app menu at the top of the sidebar. Same markup as `UserDropdown` in
-// Frappe CRM (Helpdesk matches it): 48px trigger, 32px logo, app name over the
-// user name. frappe-ui `SidebarHeader` is smaller (28px logo, 40px trigger), so
-// it does not line up with those apps.
 defineProps<{
 	userName?: string;
 	options: DropdownOptions;

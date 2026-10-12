@@ -47,6 +47,17 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | Evaluations | Interview Feedback |
 | Your time-off balances | Leave Application |
 
+| Dashboard card | Doctypes |
+|---|---|
+| KPI tiles, Total applications, Applicants by source | Job Applicant. The open jobs tile also needs Job Opening, and the hires, time to hire and acceptance tiles need Job Offer |
+| Recruitment funnel | Job Applicant, Interview, Job Offer |
+| Sources of hire | Job Applicant, Job Offer |
+| Hires by department, Hiring plan vs actual, Average time to hire | Job Applicant, Job Offer, Job Opening |
+| Time to fill, Job opening | Job Applicant, Job Opening |
+| Job pipeline | Job Applicant, Job Opening, Interview |
+
+`pages/dashboard/index.vue` uses `canReadAll(...)` with the same doctypes as the API check, so a card that the API would refuse is not rendered.
+
 With the stock HRMS permissions, an Interviewer sees Home (Interviews, Calendar, Tasks, Evaluations, Time off), Calendar and Tasks. HR User and HR Manager see everything. A site that changes the role permissions gets a different result, and that is correct: the app follows the site.
 
 Job Opening is not an entry doctype. Many sites give it public (Guest) read for a job board, and every logged-in user has the Guest role. Website users never get in, whatever the doctype permissions say.

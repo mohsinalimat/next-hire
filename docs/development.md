@@ -43,7 +43,15 @@ cd frontend && npx vite build
 bench --site <test-site> run-tests --app next_hire
 ```
 
-Run tests on a separate test site. The tests create users. `erp.localhost` holds real data.
+Run one test file:
+
+```
+bench --site <test-site> run-tests --module next_hire.tests.test_dashboard
+```
+
+Each test file has this command in a comment on its first lines. Start a new test file with the same comment.
+
+Run tests on a separate test site. The tests create users and records, so do not run them on a site with real data.
 
 ## Known problems
 
@@ -52,7 +60,7 @@ Run tests on a separate test site. The tests create users. `erp.localhost` holds
 | The page loops through `/login?redirect-to=...` | Dev server had no API proxy, and the old route guard sent every failed call to login | Fixed in the route guard. Also make sure `frontend/.env` exists. |
 | A guest still sees the app after a change to `www/next_hire.py` | The web server still runs the old Python | Restart the site |
 | The page hook does not run: no guest redirect, no CSRF token | The file was named `www/next-hire.py`. Frappe looks for `next_hire.py`. | Fixed. Keep the underscore. |
-| Dev server: `Could not resolve "#utils/dayjs"` during dependency optimization | Vite pre-bundles `frappe-ui/experimental` with esbuild, which cannot read frappe-ui's `#utils/*` import map | `vite.config.ts` excludes `frappe-ui/experimental` from `optimizeDeps`. Do not remove it. |
+| Dev server: `Could not resolve "#utils/dayjs"` or `"#utils/debounce"` during dependency optimization | Vite pre-bundles `frappe-ui/experimental` and `frappe-ui/charts` with esbuild, which cannot read frappe-ui's `#utils/*` import map | `vite.config.ts` excludes both subpaths from `optimizeDeps`. Do not remove them. Add any other frappe-ui subpath that fails the same way. |
 | Dev server prints `Could not run 'bench list-app-sites'` | frappe-ui tries to list sites for its start banner. bench runs in Docker, not on the host. | Ignore it. It is a warning and the dev server works. |
 | The app shows "Next Hire cannot reach the server" and the API returns `App next_hire is not installed` (HTTP 417) | The site database was restored or replaced, and the new copy does not have the app installed | `bench --site <site> install-app next_hire` |
 | A sidebar icon does not show | Its `lucide-*` class was not generated | See Icons in [frontend.md](frontend.md) |

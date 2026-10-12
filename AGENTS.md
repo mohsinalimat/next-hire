@@ -101,6 +101,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 
 - Python 3.14, Frappe 16, tabs for Python indentation (ruff format), double quotes.
 - Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
+- Frontend folders: `src/components/` holds only components that more than one page uses. A page with its own parts is a folder, `src/pages/<page>/index.vue`, with its `components/` and `utils/` beside it (see `src/pages/dashboard/`). Move code to the shared folders only when a second page needs it. See [docs/architecture.md](docs/architecture.md#where-frontend-code-goes).
 - Constants (doctype names, routes, fixed values) live in `next_hire/constants.py` and `frontend/src/constants.ts`. Import them; do not repeat the literal string. See [docs/architecture.md](docs/architecture.md#constants).
 - Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
 

@@ -6,7 +6,7 @@
 Vue app (/next-hire, frappe-ui)
   -> standard Frappe APIs       frappe.client.get_list, /api/resource (documents and lists)
   -> next_hire.api.*            custom APIs only where needed: dashboard.py (aggregates)
-    -> services                  stages adapter, metrics (planned)
+    -> next_hire.utils           helpers more than one API uses: Period, counts, posted dates
       -> doctypes                Frappe, ERPNext, HRMS, next_hire
 ```
 
@@ -19,15 +19,24 @@ The Vue app reads documents and lists through the standard Frappe APIs, which ap
 
 See [access-control.md](access-control.md).
 
+Put an endpoint's queries and calculations in its own API file, below the endpoints. Move a helper to `next_hire/utils.py` only when a second API file needs it.
+
 ## Folders
 
 | Path | Purpose |
 |---|---|
 | `next_hire/constants.py` | Shared constants: doctype names, `APP_DOCTYPES`, `ENTRY_DOCTYPES`, routes, the redirect status |
 | `next_hire/www/next_hire.py` | Frappe page hook for `/next-hire`. Sends guests to login, checks app access, adds the boot data |
+| `next_hire/api/dashboard.py` | Dashboard endpoints, one per card, with their queries. Each checks read permission on the doctypes its card counts. Helpers only the Dashboard uses are at the bottom |
+| `next_hire/utils.py` | Helpers more than one API uses: `Period` (the date range), `count`, `count_by`, `posted_filters` and the date buckets |
 | `next_hire/tests/` | Integration tests |
 | `frontend/src/constants.ts` | Frontend copy of the constants: `DocType`, `APP_ROUTE`, `LOGIN_ROUTE`, `GUEST` |
 | `frontend/src/data/boot.ts` | Reads the boot data: user, `canRead`, `canCreate` |
+| `frontend/src/pages/dashboard/index.vue` | Dashboard page: date range, card layout, which cards the user can see |
+| `frontend/src/pages/dashboard/components/` | One component per Dashboard card, plus the parts only the Dashboard uses (`TrendChart`, `ChangeNote`, `JobTableToolbar`). Each card owns its API call |
+| `frontend/src/pages/dashboard/utils/` | Dashboard-only helpers: `api.ts` (response types, `useDashboardCall`, `canReadAll`, `periodFromDays`), `format.ts` (labels, days, months), `chart.ts` (colors, axis ticks) |
+| `frontend/src/data/status.ts` | `statusTheme(doctype, status)`: the badge color for each stock HRMS status |
+| `frontend/src/components/StatusBadge.vue` | Status badge with the shared colors. Use it wherever a status shows |
 | `frontend/src/data/error.ts` | Global error handler and the error state |
 | `frontend/src/router.ts` | Routes, sidebar items (`meta.nav`) and the route guard |
 | `frontend/src/pages/ErrorPage.vue` | "Something went wrong" page |
@@ -40,6 +49,12 @@ See [access-control.md](access-control.md).
 | `frontend/src/components/PageMessage.vue` | Full-page message for Coming soon, No access, the error page |
 
 `www/next_hire.py` must keep the name `get_context`, and the file name must use an underscore. Frappe maps the page `next-hire` to the module `next_hire.py` and calls `get_context` by name. A file called `next-hire.py` never runs. The dev server gets the boot data from `get_context_for_dev` in the same file.
+
+## Where frontend code goes
+
+- `src/components/` holds only components that more than one page uses, for example `SectionCard`, `DataState` and the skeletons.
+- A page with its own parts is a folder: `src/pages/<page>/index.vue`, with `components/` and `utils/` next to it. Code that only that page uses stays in that folder.
+- Move a component or helper to `src/components/` or `src/data/` only when a second page needs it.
 
 ## Constants
 
@@ -57,7 +72,6 @@ Next Hire is open source. It uses only open-source apps.
 | App | Kind |
 |---|---|
 | `frappe`, `erpnext`, `hrms` | Required. Declared in `required_apps` in `hooks.py`. |
-| `frappe_appointment` | Optional. Use it for interview scheduling where it helps. |
 
 Rules:
 
@@ -68,29 +82,52 @@ Rules:
 - Read a field that Next Hire does not own only after `frappe.get_meta(doctype).has_field(fieldname)` returns true.
 - Name new custom fields with the `nh_` prefix, in module Next Hire.
 
-## Data sources for Home and Dashboard
+## Dashboard
 
-| Data | Source |
-|---|---|
-| Jobs, open jobs, days open | `Job Opening` |
-| Applications, sources, pipeline counts | `Job Applicant`, `Job Applicant Source` |
-| Interviews, calendar, panel size | `Interview`, `Interview Detail` |
-| Feedback received | `Interview Feedback` |
-| Offers, hires, acceptance rate | `Job Offer` |
-| Hiring plan | `Staffing Plan`, `Staffing Plan Detail` |
-| Time off, out of office | HRMS `get_leave_details`, `Leave Application` |
-| Tasks | Frappe `ToDo` |
-| Notifications | Frappe `Notification Log` |
+The Dashboard reads `Job Opening`, `Job Applicant`, `Interview` (with `Interview Type`) and `Job Offer`, all stock HRMS.
 
-## Planned additions
 
-| Change | Kind | Why |
+`next_hire/api/dashboard.py` has one GET endpoint per card. A card loads, fails and refreshes on its own.
+
+| Endpoint | Card | Read permission it checks |
 |---|---|---|
-| Next Hire Settings | Single doctype | Department hiring targets, days-open limits, offer validity, email templates |
-| NH Applicant Stage Log | Doctype | Stage history for the funnel, stage breakdown and SLA |
-| `Job Offer.nh_accepted_on`, `nh_valid_till`, `nh_offered_ctc` | Custom fields | Time to hire, hires in a date range, offer expiry |
-| `Job Opening.nh_priority`, `nh_recruiter`, `nh_hiring_manager` | Custom fields | Job opening table columns, hiring manager scope |
-| Hiring Manager | Role | Scoped access to own jobs |
+| `get_summary` | KPI tiles | Job Applicant. A tile is `null` when the user cannot read Job Opening (open jobs) or Job Offer (hires, time to hire, acceptance rate) |
+| `get_applications` | Total applications | Job Applicant |
+| `get_funnel` | Recruitment funnel | Job Applicant, Interview, Job Offer |
+| `get_applicant_sources` | Applicants by source | Job Applicant |
+| `get_hire_sources` | Sources of hire | Job Applicant, Job Offer |
+| `get_hires_by_department` | Hires by department | Job Applicant, Job Offer, Job Opening |
+| `get_hiring_plan` | Hiring plan vs actual | Job Applicant, Job Offer, Job Opening |
+| `get_time_to_hire` | Average time to hire by department | Job Applicant, Job Offer, Job Opening |
+| `get_time_to_fill` | Time to fill by role type | Job Applicant, Job Opening |
+| `get_job_pipeline` | Job pipeline | Job Applicant, Job Opening, Interview |
+| `get_job_openings` | Job opening | Job Applicant, Job Opening |
+
+Filters:
+
+- The period cards take `from_date` and `to_date`. The default is the last 90 days. The range can be at most 366 days. The change figures compare with the period of the same length just before it.
+- `get_time_to_fill` also takes `department`. Without it, the server picks the department with the most jobs.
+- The two job tables take `search` (job title), `department`, `limit` (at most 100) and `offset`. They show open jobs now and do not use the date range.
+
+Every query goes through `frappe.get_list`, with `{"COUNT": "*"}` and `group_by` for counts. So the role permissions, user permissions and permission query conditions apply to each row. Do not change a query to `frappe.get_all` or `frappe.qb`.
+
+How each number is calculated:
+
+| Number | Calculation |
+|---|---|
+| Hire | A Job Offer with status Accepted, dated by `offer_date` |
+| Time to hire | Days from the Job Applicant `creation` to the accepted offer `offer_date` |
+| Posted date of a job | `posted_on`, or `creation` when `posted_on` is empty. Filters use `posted_filters` (`next_hire/utils.py`), because Frappe compares an empty `posted_on` as the earliest date |
+| Open jobs on a day | Posted on or before the day, with status Open or `closed_on` after the day |
+| Funnel | Applicants created in the period, then distinct applicants with an Interview, a Cleared Interview, a Job Offer and an Accepted Job Offer in the period |
+| Job pipeline stage columns | The Interview Types of the listed jobs' Interviews: the 5 most used, the rest in "Other interviews" |
+| Active candidate | Every Job Applicant status except Accepted and Rejected |
+| Hiring plan | `vacancies` of the jobs posted in each month |
+| Time to fill | Days each job is open at the end of each week, for one department |
+| Hires by department | At most 7 rows, ordered by open positions. The rest, and hires with no department, go into a last "Others" row |
+| Empty source or department | Shows as "Not set" |
+
+Every field the Dashboard reads is a stock HRMS field or a standard Frappe column. Read a field that Next Hire does not own only when it is stock, or behind `has_field`.
 
 ## Security rules
 
@@ -98,4 +135,3 @@ Rules:
 - `get_context_for_dev` allows guests, accepts GET only, works only in developer mode, and returns no permissions to a guest. It is GET because the dev page has no CSRF token until it returns. No other API allows guests.
 - `frappe.qb` counts and group-by queries skip doctype permissions. Check `frappe.has_permission` and add the permission query conditions to each such query.
 - Do not send candidate email, phone or salary to a user who has only the Interviewer role.
-- Rate-limit actions that send email (nudge, reminder).

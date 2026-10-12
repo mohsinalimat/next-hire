@@ -26,7 +26,7 @@ const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");
 		<div class="h-screen bg-surface-base text-ink-gray-8">
 			<ErrorPage v-if="appError" :error="appError" />
 			<PageLoading v-else-if="!ready" />
-			<DesktopShell v-else>
+			<DesktopShell v-else :scroll="!routeLoading">
 				<template v-if="showSidebar" #sidebar>
 					<AppSidebar />
 				</template>

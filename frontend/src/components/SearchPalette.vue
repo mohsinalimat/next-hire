@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, call, debounce, toast } from "frappe-ui";
+import { Avatar, call, debounce, Spinner, toast } from "frappe-ui";
 import {
 	CommandPalette,
 	CommandPaletteEmpty,
@@ -11,6 +11,7 @@ import {
 } from "frappe-ui/experimental";
 import { DocType, type DocTypeName } from "../constants";
 import { canRead } from "../data/boot";
+import StatusBadge from "./StatusBadge.vue";
 
 interface CandidateResult {
 	name: string;
@@ -107,6 +108,10 @@ function onQuery(text: string) {
 
 const searching = computed(() => loading.value && !candidates.value.length && !jobs.value.length);
 
+function candidateMeta(candidate: CandidateResult): string {
+	return [candidate.email_id, candidate.designation].filter(Boolean).join(" · ");
+}
+
 function deskUrl(doctype: string, name: string) {
 	return `/desk/${doctype}/${encodeURIComponent(name)}`;
 }
@@ -120,7 +125,16 @@ function deskUrl(doctype: string, name: string) {
 		:query="query"
 		@update:query="onQuery"
 	>
-		<CommandPaletteInput placeholder="Search candidates by name or email, or jobs by title" />
+		<CommandPaletteInput placeholder="Search candidates by name or email, or jobs by title">
+			<template #suffix>
+				<Spinner
+					v-if="loading && !searching"
+					size="sm"
+					class="text-ink-gray-5"
+					aria-label="Searching"
+				/>
+			</template>
+		</CommandPaletteInput>
 
 		<CommandPaletteList>
 			<CommandPaletteGroup v-if="candidates.length" label="Candidates">
@@ -133,25 +147,25 @@ function deskUrl(doctype: string, name: string) {
 					:href="deskUrl('job-applicant', candidate.name)"
 				>
 					<template #prefix>
-						<span
-							class="lucide-user-round size-4 text-ink-gray-6"
-							aria-hidden="true"
+						<Avatar
+							class="mr-2.5 shrink-0"
+							size="lg"
+							:label="candidate.applicant_name"
 						/>
 					</template>
-					<span class="flex min-w-0 flex-col">
-						<span class="truncate text-ink-gray-8">{{
-							candidate.applicant_name
-						}}</span>
-						<span class="truncate text-sm text-ink-gray-5">
-							{{
-								[candidate.email_id, candidate.designation]
-									.filter(Boolean)
-									.join(" · ")
-							}}
+					<span class="flex min-w-0 flex-col gap-0.5">
+						<span class="truncate text-base font-medium text-ink-gray-8">
+							{{ candidate.applicant_name }}
+						</span>
+						<span
+							v-if="candidateMeta(candidate)"
+							class="truncate text-xs font-normal text-ink-gray-5"
+						>
+							{{ candidateMeta(candidate) }}
 						</span>
 					</span>
 					<template #suffix>
-						<Badge :label="candidate.status" />
+						<StatusBadge :doctype="DocType.JOB_APPLICANT" :status="candidate.status" />
 					</template>
 				</CommandPaletteItem>
 			</CommandPaletteGroup>
@@ -166,26 +180,43 @@ function deskUrl(doctype: string, name: string) {
 					:href="deskUrl('job-opening', job.name)"
 				>
 					<template #prefix>
-						<span class="lucide-inbox size-4 text-ink-gray-6" aria-hidden="true" />
+						<span
+							class="mr-2.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-gray-2"
+							aria-hidden="true"
+						>
+							<span class="lucide-briefcase size-4 text-ink-gray-6" />
+						</span>
 					</template>
-					<span class="flex min-w-0 flex-col">
-						<span class="truncate text-ink-gray-8">{{ job.job_title }}</span>
-						<span v-if="job.department" class="truncate text-sm text-ink-gray-5">{{
-							job.department
+					<span class="flex min-w-0 flex-col gap-0.5">
+						<span class="truncate text-base font-medium text-ink-gray-8">{{
+							job.job_title
 						}}</span>
+						<span
+							v-if="job.department"
+							class="truncate text-xs font-normal text-ink-gray-5"
+						>
+							{{ job.department }}
+						</span>
 					</span>
 					<template #suffix>
-						<Badge :label="job.status" />
+						<StatusBadge :doctype="DocType.JOB_OPENING" :status="job.status" />
 					</template>
 				</CommandPaletteItem>
 			</CommandPaletteGroup>
 		</CommandPaletteList>
 
 		<CommandPaletteEmpty>
-			<template v-if="query.trim().length < MIN_QUERY_LENGTH"
-				>Type at least 2 letters to search.</template
+			<template v-if="query.trim().length < MIN_QUERY_LENGTH">
+				Type at least 2 letters to search.
+			</template>
+			<span
+				v-else-if="searching"
+				class="flex items-center justify-center gap-2 text-ink-gray-5"
+				role="status"
 			>
-			<template v-else-if="searching">Searching…</template>
+				<Spinner size="sm" />
+				Searching…
+			</span>
 			<template v-else>No candidates or jobs match "{{ query.trim() }}".</template>
 		</CommandPaletteEmpty>
 	</CommandPalette>

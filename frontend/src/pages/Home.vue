@@ -102,9 +102,9 @@ const evaluationTabs = [
 				title="No jobs yet"
 				description="Jobs you recruit for will show here."
 			>
-				<template #skeleton
-					><SkeletonTable :columns="[4, 1.2, 1.2, 1.2, 1.6]" :rows="4"
-				/></template>
+				<template #skeleton>
+					<SkeletonTable :columns="[4, 1.2, 1.2, 1.2, 1.6]" :rows="4" />
+				</template>
 			</DataState>
 		</SectionCard>
 

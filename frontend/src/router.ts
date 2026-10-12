@@ -31,7 +31,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/dashboard",
     name: "Dashboard",
-    component: () => import("./pages/Dashboard.vue"),
+    component: () => import("./pages/dashboard/index.vue"),
     meta: {
       doctype: DocType.JOB_APPLICANT,
       nav: { label: "Dashboard", icon: "lucide-layout-grid" },

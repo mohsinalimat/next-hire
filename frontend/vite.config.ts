@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
       vue(),
     ],
     optimizeDeps: {
-      exclude: ["frappe-ui/experimental"],
+      exclude: ["frappe-ui/experimental", "frappe-ui/charts"],
     },
     server: {
       port: 5173,

@@ -14,6 +14,6 @@ const route = useRoute();
 	<PageMessage
 		icon="lucide-construction"
 		:title="`${route.meta.title} is coming soon`"
-		description="This page is not built yet. Check back after the next release."
+		description="This page is not built yet."
 	/>
 </template>
