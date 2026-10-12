@@ -109,7 +109,9 @@ Filters:
 - `get_time_to_fill` also takes `department`. Without it, the server picks the department with the most jobs.
 - The two job tables take `search` (job title), `department`, `limit` (at most 100) and `offset`. They show open jobs now and do not use the date range.
 
-Every query goes through `frappe.get_list`, with `{"COUNT": "*"}` and `group_by` for counts. So the role permissions, user permissions and permission query conditions apply to each row. Do not change a query to `frappe.get_all` or `frappe.qb`.
+Queries go through `frappe.get_list`, with `{"COUNT": "*"}` and `group_by` for counts, so the role permissions, user permissions and permission query conditions apply to each row. Do not use `frappe.get_all`, or `frappe.qb.from_`, which skip them.
+
+When `get_list` cannot express a query (for example GROUP BY on DATE(creation)), build it with `frappe.qb.get_query(doctype, ..., ignore_permissions=False)` and extend it. That function adds the same permission conditions as `get_list`. Build every subquery the same way. The applications chart does this in `_applications_per_day`.
 
 How each number is calculated:
 
@@ -126,9 +128,14 @@ How each number is calculated:
 | Hiring plan | `vacancies` of the jobs posted in each month |
 | Time to fill | Days each job is open at the end of each week, for one department |
 | Open positions | `vacancies` of open jobs whose posted date is not in the future |
-| Job tables order | Job Opening: oldest posted date first. Job Pipeline: newest first. Both sort by the posted date above, then page |
+| Job tables order | Job Opening: oldest posted date first. Job Pipeline: newest first. Both sort by the posted date above. A page reads two bounded lists (jobs with and without `posted_on`, each limited to `offset + limit`), merges them and cuts the page. The total comes from two counts |
 | Hires by department | At most 7 rows, ordered by open positions. The rest, and hires with no department, go into a last "Others" row |
 | Empty source or department | Shows as "Not set" |
+
+No endpoint reads every applicant in a range: there can be hundreds of thousands.
+- Applications per week or month are one query grouped by day, covering this period and the previous one.
+- The funnel and the hire rate start from the interviews and offers created since the period start, then keep the applicants who applied in the period. A step for such an applicant is always created after the period start.
+- The job tables read two bounded lists per page (see above).
 
 Every field the Dashboard reads is a stock HRMS field or a standard Frappe column. Read a field that Next Hire does not own only when it is stock, or behind `has_field`.
 

@@ -6,10 +6,11 @@ permissions and permission query conditions apply: a row the user cannot read is
 """
 
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 import frappe
 from frappe import _
+from frappe.query_builder import functions as fn
 from frappe.utils import cint, getdate, now_datetime, today
 
 from next_hire.constants import (
@@ -82,16 +83,21 @@ def get_applications(from_date: str | None = None, to_date: str | None = None) -
 	"""Applications per week (short periods) or per month."""
 	_check_read(JOB_APPLICANT)
 	period = Period.from_args(from_date, to_date)
-	created = frappe.get_list(
-		JOB_APPLICANT, filters=[period.datetime_filter("creation")], pluck="creation", order_by=None
-	)
 	grain = "week" if period.days <= WEEK_GRAIN_MAX_DAYS else "month"
-	counts = Counter(bucket(getdate(value), period, grain) for value in created)
+	previous_period = period.previous
+	counts, previous = Counter(), 0
+	for row in _applications_per_day(Period(previous_period.start, period.end)):
+		day = getdate(row.day)
+		if day < period.start:
+			previous += cint(row.count)
+		else:
+			counts[bucket(day, period, grain)] += cint(row.count)
+	rows = [{"period": str(start), "count": counts[start]} for start in buckets(period, grain)]
 	return {
 		"grain": grain,
-		"total": len(created),
-		"previous": _count_applications(period.previous),
-		"rows": [{"period": str(start), "count": counts[start]} for start in buckets(period, grain)],
+		"total": sum(row["count"] for row in rows),
+		"previous": previous,
+		"rows": rows,
 	}
 
 
@@ -101,24 +107,32 @@ def get_funnel(from_date: str | None = None, to_date: str | None = None) -> list
 
 	Every stage counts the same applicants, so no stage can pass Applied. A later
 	step counts whenever it happened, also after the period.
+
+	The reads start from interviews and offers, not applicants: a step for an
+	applicant who applied in the period is created after the period start. So the
+	cost follows the interviews and offers, which are far fewer than applicants.
 	"""
 	_check_read(JOB_APPLICANT, INTERVIEW, JOB_OFFER)
 	period = Period.from_args(from_date, to_date)
-	cohort = frappe.get_list(
-		JOB_APPLICANT, filters=[period.datetime_filter("creation")], pluck="name", order_by=None
-	)
-	interviews = _rows_for_applicants(
+	since = [["creation", ">=", f"{period.start} 00:00:00"]]
+	interviews = frappe.get_list(
 		INTERVIEW,
-		["job_applicant", "status"],
-		cohort,
-		[["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
+		fields=["job_applicant", "status"],
+		filters=[*since, ["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
+		order_by=None,
 	)
-	offers = _rows_for_applicants(
-		JOB_OFFER, ["job_applicant", "status"], cohort, [["status", "!=", JOB_OFFER_CANCELLED], SUBMITTED]
+	offers = frappe.get_list(
+		JOB_OFFER,
+		fields=["job_applicant", "status"],
+		filters=[*since, ["status", "!=", JOB_OFFER_CANCELLED], SUBMITTED],
+		order_by=None,
 	)
+	cohort = _applied_in(period, {row.job_applicant for row in [*interviews, *offers]})
+	interviews = [row for row in interviews if row.job_applicant in cohort]
+	offers = [row for row in offers if row.job_applicant in cohort]
 
 	stages = (
-		("applied", _("Applied"), len(cohort)),
+		("applied", _("Applied"), _count_applications(period)),
 		("interviewed", _("Interviewed"), len({row.job_applicant for row in interviews})),
 		(
 			"cleared",
@@ -154,20 +168,20 @@ def get_hire_sources(from_date: str | None = None, to_date: str | None = None) -
 	_check_read(JOB_APPLICANT, JOB_OFFER)
 	period = Period.from_args(from_date, to_date)
 	hires = Counter(hire.source for hire in _get_hires(period))
-	cohort = frappe.get_list(
-		JOB_APPLICANT, fields=["name", "source"], filters=[period.datetime_filter("creation")], order_by=None
+	applicants = count_by(JOB_APPLICANT, "source", [period.datetime_filter("creation")])
+	# Accepted offers made after the period start, then those whose applicant applied in it.
+	accepted = frappe.get_list(
+		JOB_OFFER,
+		filters=[
+			["creation", ">=", f"{period.start} 00:00:00"],
+			["status", "=", JOB_OFFER_ACCEPTED],
+			SUBMITTED,
+		],
+		pluck="job_applicant",
+		order_by=None,
 	)
-	applicants = Counter(row.source or None for row in cohort)
-	accepted = {
-		row.job_applicant
-		for row in _rows_for_applicants(
-			JOB_OFFER,
-			["job_applicant"],
-			[row.name for row in cohort],
-			[["status", "=", JOB_OFFER_ACCEPTED], SUBMITTED],
-		)
-	}
-	hired_applicants = Counter(row.source or None for row in cohort if row.name in accepted)
+	hired = _applied_in(period, set(accepted), fields=["name", "source"])
+	hired_applicants = Counter(row.source or None for row in hired.values())
 	rows = [
 		{
 			"source": source,
@@ -339,10 +353,14 @@ def get_job_pipeline(
 	gets its own stages.
 	"""
 	_check_read(JOB_APPLICANT, JOB_OPENING, INTERVIEW)
-	open_jobs = _open_jobs_by_posted_date(
-		search, department, ["name", "job_title", "department", "location", "vacancies"], newest_first=True
+	jobs, total = _open_jobs_page(
+		search,
+		department,
+		["name", "job_title", "department", "location", "vacancies"],
+		limit,
+		offset,
+		newest_first=True,
 	)
-	jobs = _page(open_jobs, limit, offset)
 	names = [job.name for job in jobs]
 	statuses = _applicant_statuses(names)
 
@@ -366,7 +384,7 @@ def get_job_pipeline(
 		)
 
 	return {
-		"total": len(open_jobs),
+		"total": total,
 		"stages": _stage_columns(reached),
 		"rows": rows,
 		"departments": _open_job_departments(),
@@ -381,10 +399,9 @@ def get_job_openings(
 	_check_read(JOB_APPLICANT, JOB_OPENING)
 	# TODO: return priority, recruiter and hiring manager once Job Opening has those
 	# fields. Read them behind `frappe.get_meta(JOB_OPENING).has_field(...)`.
-	open_jobs = _open_jobs_by_posted_date(
-		search, department, ["name", "job_title", "department", "vacancies"]
+	jobs, total = _open_jobs_page(
+		search, department, ["name", "job_title", "department", "vacancies"], limit, offset
 	)
-	jobs = _page(open_jobs, limit, offset)
 	statuses = _applicant_statuses([job.name for job in jobs])
 	current = getdate(today())
 
@@ -401,7 +418,7 @@ def get_job_openings(
 	]
 
 	return {
-		"total": len(open_jobs),
+		"total": total,
 		"rows": rows,
 		"departments": _open_job_departments(),
 	}
@@ -445,6 +462,26 @@ def _get_hires(period: Period) -> list[frappe._dict]:
 			)
 		)
 	return hires
+
+
+def _applications_per_day(period: Period) -> list[frappe._dict]:
+	"""Applications per day in the period, in one grouped query.
+
+	`frappe.get_list` cannot group by an expression such as DATE(creation), so this
+	uses the query builder. It starts from `frappe.qb.get_query(..., ignore_permissions=False)`,
+	which adds the same role, user permission and permission query conditions as
+	`frappe.get_list`. One scan replaces a COUNT per week or month: with user
+	permissions the database cannot use the creation index, so each COUNT was a scan.
+	"""
+	applicant = frappe.qb.DocType(JOB_APPLICANT)
+	day = fn.Date(applicant.creation)
+	query = frappe.qb.get_query(
+		JOB_APPLICANT,
+		fields=[COUNT],
+		filters=[period.datetime_filter("creation")],
+		ignore_permissions=False,
+	)
+	return query.select(day.as_("day")).groupby(day).run(as_dict=True)
 
 
 def _count_applications(period: Period) -> int:
@@ -560,40 +597,66 @@ def _open_positions() -> Counter:
 	return positions
 
 
-def _open_jobs_by_posted_date(
-	search: str | None, department: str | None, fields: list[str], newest_first: bool = False
-) -> list[frappe._dict]:
-	"""Every open job that matches, sorted by its posted date (Posted On, or the created
-	date when it is empty). Sorted here because a list query can sort by one column only.
-	Open jobs are few, so all of them are read and the page is cut in Python."""
-	jobs = frappe.get_list(
-		JOB_OPENING,
-		fields=[*fields, "posted_on", "creation"],
-		filters=_open_job_filters(search, department),
-		order_by=None,
+def _open_jobs_page(
+	search: str | None,
+	department: str | None,
+	fields: list[str],
+	limit,
+	offset,
+	newest_first: bool = False,
+) -> tuple[list[frappe._dict], int]:
+	"""One page of matching open jobs, sorted by posted date (Posted On, or the created
+	date when it is empty), and the number of matching jobs.
+
+	A list query sorts by plain columns only, so the jobs are read as two groups that
+	each sort by one column: with a Posted On (by `posted_on`) and without (by
+	`creation`). The first `offset + limit` jobs overall are among the first
+	`offset + limit` of each group, so each query reads at most that many rows. The
+	two sorted lists are merged and the page is cut from the result.
+	"""
+	start, size = max(cint(offset), 0), _page_size(limit)
+	direction = "desc" if newest_first else "asc"
+	base = _open_job_filters(search, department)
+	groups = (
+		([["posted_on", "is", "set"]], f"posted_on {direction}, name {direction}"),
+		([["posted_on", "is", "not set"]], f"creation {direction}, name {direction}"),
 	)
+	jobs, total = [], 0
+	for extra, order_by in groups:
+		filters = [*base, *extra]
+		jobs += frappe.get_list(
+			JOB_OPENING,
+			fields=[*fields, "posted_on", "creation"],
+			filters=filters,
+			order_by=order_by,
+			limit=start + size,
+		)
+		total += count(JOB_OPENING, filters)
 	jobs.sort(key=lambda job: (_posted_on(job), job.name), reverse=newest_first)
-	return jobs
-
-
-def _page(rows: list, limit, offset) -> list:
-	start = max(cint(offset), 0)
-	return rows[start : start + _page_size(limit)]
+	return jobs[start : start + size], total
 
 
 def _posted_on(job: frappe._dict):
 	return job.posted_on or job.creation
 
 
-def _rows_for_applicants(doctype: str, fields: list[str], applicants: list[str], filters: list) -> list:
-	"""Rows of `doctype` for these applicants, in chunks of IN_FILTER_CHUNK names."""
-	rows = []
-	for start in range(0, len(applicants), IN_FILTER_CHUNK):
-		chunk = applicants[start : start + IN_FILTER_CHUNK]
-		rows += frappe.get_list(
-			doctype, fields=fields, filters=[["job_applicant", "in", chunk], *filters], order_by=None
-		)
-	return rows
+def _applied_in(period: Period, names: set[str], fields: list[str] | None = None) -> dict:
+	"""Of these applicants, the ones created in the period, by name. Read in chunks of
+	IN_FILTER_CHUNK names, so the cost follows the names passed in."""
+	names = sorted(name for name in names if name)
+	found = {}
+	for start in range(0, len(names), IN_FILTER_CHUNK):
+		for row in frappe.get_list(
+			JOB_APPLICANT,
+			fields=fields or ["name"],
+			filters=[
+				["name", "in", names[start : start + IN_FILTER_CHUNK]],
+				period.datetime_filter("creation"),
+			],
+			order_by=None,
+		):
+			found[row.name] = row
+	return found
 
 
 def _open_job_filters(search: str | None, department: str | None) -> list:
