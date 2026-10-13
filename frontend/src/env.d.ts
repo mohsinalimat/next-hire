@@ -5,5 +5,6 @@ interface Window {
   first_name?: string;
   user_image?: string | null;
   can_read?: string[];
+  can_write?: string[];
   can_create?: string[];
 }

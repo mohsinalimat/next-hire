@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import DataState from "../../../components/state/DataState.vue";
-import SkeletonStats from "../../../components/skeleton/SkeletonStats.vue";
-import ChangeNote from "./ChangeNote.vue";
+import { NumberCard } from "frappe-ui/charts";
 import { useDashboardCall, type Metric, type Period, type Summary } from "../utils/api";
 import { formatDays, percentChange } from "../utils/format";
 
@@ -37,14 +35,18 @@ const tiles: Tile[] = [
 	},
 ];
 
-// A tile is null when the user cannot read its doctype, so it is left out.
+// A tile is null when the user cannot read its doctype, so it is left out. Until
+// the first answer comes, every tile shows its loading (or error) state.
 const shown = computed(() =>
-	tiles
-		.map((tile) => ({ ...tile, metric: summary.data?.[tile.key] as Metric | null }))
-		.filter((tile) => tile.metric)
+	summary.data
+		? tiles
+				.map((tile) => ({ ...tile, metric: summary.data?.[tile.key] as Metric | null }))
+				.filter((tile) => tile.metric)
+		: tiles.map((tile) => ({ ...tile, metric: null as Metric | null }))
 );
 
-function change(tile: Tile, metric: Metric): number | null {
+function change(tile: Tile, metric: Metric | null): number | null {
+	if (!metric) return null;
 	if (!tile.points) return percentChange(metric);
 	if (metric.value == null || metric.previous == null) return null;
 	return Math.round((metric.value - metric.previous) * 10) / 10;
@@ -52,36 +54,23 @@ function change(tile: Tile, metric: Metric): number | null {
 </script>
 
 <template>
-	<DataState
-		:loading="summary.pending"
-		:refreshing="summary.refreshing"
-		:error="summary.error?.message"
-		:empty="false"
-		title="No hiring numbers for this period"
+	<div
+		class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-4 transition-opacity"
+		:class="summary.refreshing ? 'opacity-50' : ''"
+		:aria-busy="summary.pending || summary.refreshing"
 	>
-		<template #skeleton><SkeletonStats :count="5" tiles /></template>
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-4">
-			<div
-				v-for="tile in shown"
-				:key="tile.key"
-				class="flex flex-col rounded-6 border border-outline-gray-1 px-4 py-3.5"
-			>
-				<span class="truncate text-sm leading-tight text-ink-gray-6">{{
-					tile.label
-				}}</span>
-				<span
-					class="mt-3 text-4xl font-semibold leading-none tabular-nums text-ink-gray-9"
-				>
-					{{ tile.metric!.value == null ? "—" : tile.format(tile.metric!.value) }}
-				</span>
-				<ChangeNote
-					class="mt-2"
-					:change="change(tile, tile.metric!)"
-					:caption="compareLabel"
-					:negative-is-better="tile.negativeIsBetter"
-					:unit="tile.points ? ' pts' : '%'"
-				/>
-			</div>
-		</div>
-	</DataState>
+		<NumberCard
+			v-for="tile in shown"
+			:key="tile.key"
+			:title="tile.label"
+			:value="summary.pending ? 0 : tile.metric?.value ?? null"
+			:format="tile.format"
+			:delta="change(tile, tile.metric)"
+			:delta-suffix="tile.points ? ' pts' : '%'"
+			:delta-caption="compareLabel"
+			:negative-is-better="tile.negativeIsBetter"
+			:loading="summary.pending"
+			:error="summary.error?.message"
+		/>
+	</div>
 </template>

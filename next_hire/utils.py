@@ -1,4 +1,4 @@
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -6,10 +6,17 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, cint, getdate, today
 
-from next_hire.constants import DOCSTATUS_CANCELLED, DOCSTATUS_SUBMITTED
+from next_hire.constants import (
+	DOCSTATUS_CANCELLED,
+	DOCSTATUS_SUBMITTED,
+	JOB_APPLICANT,
+	JOB_APPLICANT_CLOSED,
+	USER,
+)
 
 DEFAULT_PERIOD_DAYS = 30
 MAX_PERIOD_DAYS = 366
+MAX_PAGE_ROWS = 100
 
 # A `frappe.get_list` field that counts rows. It keeps the doctype permissions.
 COUNT = {"COUNT": "*", "as": "count"}
@@ -94,3 +101,62 @@ def buckets(period: Period, grain: str) -> list[date]:
 
 def week_ends(period: Period) -> list[date]:
 	return [min(start + timedelta(days=6), period.end) for start in buckets(period, "week")]
+
+
+def check_read(*doctypes: str) -> None:
+	for doctype in doctypes:
+		frappe.has_permission(doctype, "read", throw=True)
+
+
+def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:
+	return min(max(cint(limit), 1), maximum)
+
+
+def posted_on(job: frappe._dict):
+	"""The posted date of a job: Posted On, or the created date when it is empty."""
+	return job.posted_on or job.creation
+
+
+def applicant_statuses(job_names: list[str]) -> dict[str, Counter]:
+	"""Applicants per job and status, in one grouped query."""
+	if not job_names:
+		return {}
+	statuses = defaultdict(Counter)
+	for row in frappe.get_list(
+		JOB_APPLICANT,
+		fields=["job_title", "status", COUNT],
+		filters=[["job_title", "in", job_names]],
+		group_by="job_title, status",
+		order_by=None,
+	):
+		statuses[row.job_title][row.status] = row.count
+	return statuses
+
+
+def applicant_status_options() -> list[str]:
+	"""Job Applicant statuses in the order of the field options. A status that a site
+	adds is included, so lists and boards follow the site."""
+	options = frappe.get_meta(JOB_APPLICANT).get_options("status") or ""
+	return [option for option in options.split("\n") if option]
+
+
+def active_statuses() -> list[str]:
+	"""Statuses of a candidate still in the process: every status except Accepted and Rejected."""
+	return [status for status in applicant_status_options() if status not in JOB_APPLICANT_CLOSED]
+
+
+def user_info(users) -> dict[str, dict]:
+	"""Full name and image of each user, for avatars.
+
+	Reads User without the doctype permissions: Desk shows the name and image of
+	any user to every desk user, and this returns nothing more.
+	"""
+	names = sorted({user for user in users if user})
+	if not names:
+		return {}
+	return {
+		row.name: {"user": row.name, "full_name": row.full_name or row.name, "image": row.user_image}
+		for row in frappe.get_all(
+			USER, fields=["name", "full_name", "user_image"], filters={"name": ["in", names]}
+		)
+	}

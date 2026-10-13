@@ -14,10 +14,11 @@ import KpiTiles from "./components/KpiTiles.vue";
 import TimeToFillCard from "./components/TimeToFillCard.vue";
 import TimeToHireCard from "./components/TimeToHireCard.vue";
 import { DocType } from "../../constants";
-import { canReadAll, fetchedAt, periodFromDays } from "./utils/api";
+import { canReadAll } from "../../data/boot";
+import { fetchedAt, periodFromDays } from "./utils/api";
+import { useQueryState } from "../../data/query";
 
-// One date range for the whole page. The job tables show open jobs now, whatever the range.
-const range = ref("30");
+const range = useQueryState<string>("range", "30");
 const rangeOptions = [
 	{ label: "Last 30 days", value: "30", span: "30 days", compare: "vs last 30 days" },
 	{ label: "Last 90 days", value: "90", span: "90 days", compare: "vs last 90 days" },

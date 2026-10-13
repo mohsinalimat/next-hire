@@ -4,7 +4,7 @@ Entry point for AI coding agents (Claude Code, Copilot, Cursor, Codex, Zed, Aide
 
 Opensource recruitment / ATS built on top of **Frappe HRMS** and **ERPNext**. Backend is a Frappe app (`next_hire`); frontend is a Vue 3 + frappe-ui SPA mounted at `/next-hire`.
 
-**Read [docs/](docs/README.md) before you start.** It records the architecture, access control, frontend status and local setup. Update it in the same PR when you change any of those.
+**Read [docs/](docs/README.md) before you start.** It records the architecture, access control, frontend status and local setup. Update it in the same PR when you change any of those. Each page also has a `README.md` in its folder (`frontend/src/pages/<page>/`) with its endpoints and calculations; put page details there, not in `docs/architecture.md`.
 
 ---
 
@@ -86,6 +86,9 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - **Attribute candidate activity to the real Website User**, not "Guest" / "Administrator".
 - **Compute derived scores**, don't let users enter both overall and per-question.
 - **Use frappe-ui components and design tokens.** No hardcoded colors/spacing in Vue.
+- **Keep page state in the URL.** Tabs, filters, search, sort, date ranges and views use `useQueryState` / `useQueryJson`, so every view can be shared. See [docs/frontend.md](docs/frontend.md#page-state-in-the-url).
+- **Keep every list bounded.** Paged lists, menus that load the top 10 and search the rest, grouped queries. See [docs/performance.md](docs/performance.md).
+- **Show every wait and every error.** A loading state gets a skeleton, a spinner or a button's `loading`. A failed request shows a toast through `showError`. See [docs/frontend.md](docs/frontend.md#wait-states-and-errors).
 
 ## 5. Don't
 

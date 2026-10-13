@@ -47,7 +47,7 @@ def check_app_access() -> None:
 
 
 def has_app_access() -> bool:
-	"""Desk users only, like Frappe CRM and Helpdesk. Website users never get in."""
+	"""Desk users only, website users never get in."""
 	if frappe.get_cached_value(USER, frappe.session.user, "user_type") != SYSTEM_USER:
 		return False
 	return any(frappe.has_permission(doctype, "read") for doctype in ENTRY_DOCTYPES)
@@ -66,6 +66,7 @@ def get_boot() -> dict:
 			"first_name": user_doc.first_name or user_doc.full_name or user,
 			"user_image": user_doc.user_image,
 			"can_read": _permitted("read"),
+			"can_write": _permitted("write"),
 			"can_create": _permitted("create"),
 		}
 	)

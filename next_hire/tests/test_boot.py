@@ -48,6 +48,7 @@ class TestBoot(IntegrationTestCase):
 			with set_user(user):
 				boot = get_boot()
 			self.assertEqual(boot["can_read"], permitted(user, "read"), email)
+			self.assertEqual(boot["can_write"], permitted(user, "write"), email)
 			self.assertEqual(boot["can_create"], permitted(user, "create"), email)
 
 	def test_interviewer_has_app_access(self):

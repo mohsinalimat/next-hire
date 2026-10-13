@@ -2,10 +2,11 @@ import { ref } from "vue";
 import {
   createRouter,
   createWebHistory,
+  type RouteLocationNormalizedLoaded,
   type RouteRecordRaw,
 } from "vue-router";
 import { APP_ROUTE, DocType, LOGIN_ROUTE, type DocTypeName } from "./constants";
-import { canRead, isGuest, isLoaded } from "./data/boot";
+import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
 import { showErrorPage } from "./data/error";
 
 declare module "vue-router" {
@@ -14,6 +15,10 @@ declare module "vue-router" {
     title?: string;
     /** "blank" renders the page without the sidebar. */
     layout?: "blank";
+    /**
+     * The page fills the content area and scrolls its own sections.
+     */
+    fill?: boolean;
     /** Show the route in the sidebar. */
     nav?: { label: string; icon: string; section?: string };
   }
@@ -25,7 +30,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "Home",
-    component: () => import("./pages/Home.vue"),
+    component: () => import("./pages/home/index.vue"),
     meta: { nav: { label: "Home", icon: "lucide-house" } },
   },
   {
@@ -40,20 +45,22 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/jobs",
     name: "Jobs",
-    component: ComingSoon,
+    component: () => import("./pages/jobs/index.vue"),
     meta: {
       doctype: DocType.JOB_OPENING,
       title: "Jobs",
+      fill: true,
       nav: { label: "Jobs", icon: "lucide-inbox" },
     },
   },
   {
     path: "/candidates",
     name: "Candidates",
-    component: ComingSoon,
+    component: () => import("./pages/candidates/index.vue"),
     meta: {
       doctype: DocType.JOB_APPLICANT,
       title: "Candidates",
+      fill: true,
       nav: { label: "Candidates", icon: "lucide-user-round" },
     },
   },
@@ -103,11 +110,6 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
-    path: "/no-access",
-    name: "NoAccess",
-    component: () => import("./pages/NoAccess.vue"),
-  },
-  {
     path: "/:path(.*)*",
     name: "NotFound",
     component: () => import("./pages/NotFound.vue"),
@@ -155,7 +157,10 @@ router.onError((error) => {
   showErrorPage(error);
 });
 
-router.beforeEach((to) => {
+router.beforeEach(() => {
+  // The server refused the boot data: App.vue shows No access on every route.
+  if (!hasAppAccess()) return true;
+
   // Only the dev server can get here without boot data: the site is down or
   // the API proxy is missing. Never redirect to login here, that loops.
   if (!isLoaded()) {
@@ -167,12 +172,13 @@ router.beforeEach((to) => {
     return false;
   }
 
-  const doctype = to.meta.doctype;
-  if (!doctype || canRead(doctype)) {
-    return true;
-  }
-  return { name: "NoAccess" };
+  return true;
 });
+
+export function canOpen(route: RouteLocationNormalizedLoaded): boolean {
+  const doctype = route.meta.doctype;
+  return !doctype || canRead(doctype);
+}
 
 function goToLogin() {
   // Use the browser URL, not the route, so the target is never nested twice.

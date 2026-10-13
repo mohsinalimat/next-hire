@@ -18,6 +18,7 @@ export default [
 			},
 		},
 		rules: {
+			"no-undef": "off",
 			"vue/html-indent": ["warn", "tab"],
 			"vue/multi-word-component-names": "off",
 			"vue/max-attributes-per-line": "off",

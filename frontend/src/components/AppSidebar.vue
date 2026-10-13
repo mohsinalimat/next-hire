@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import {
 	KeyboardShortcut,
 	ScrollArea,
@@ -14,25 +14,48 @@ import {
 } from "frappe-ui";
 import AppMenu from "./AppMenu.vue";
 import SearchPalette from "./SearchPalette.vue";
-import { LOGIN_ROUTE } from "../constants";
+import { DESK_ROUTE, LOGIN_ROUTE } from "../constants";
 import { boot } from "../data/boot";
 import { navRoutes } from "../router";
 
 const { resolvedColorScheme, toggleColorScheme } = useColorScheme();
 
 const searchOpen = ref(false);
+// How long after the palette closes its dialog may still move focus back.
+const FOCUS_RESTORE_MS = 1000;
+let openedWithKeyboard = false;
+
+function openSearch(event: MouseEvent) {
+	// A click has detail 0 when Enter or Space activated the item.
+	openedWithKeyboard = event.detail === 0;
+	searchOpen.value = true;
+}
+
 useKeyboardShortcut({
 	combo: "Mod+K",
 	description: "Search candidates and jobs",
 	allowInInput: true,
-	handler: () => (searchOpen.value = true),
+	handler: () => {
+		openedWithKeyboard = false;
+		searchOpen.value = true;
+	},
+});
+
+watch(searchOpen, (open) => {
+	if (open || openedWithKeyboard) return;
+	const onFocus = (event: FocusEvent) => {
+		const target = event.target as HTMLElement | null;
+		if (target?.closest("[data-search-trigger]")) target.blur();
+	};
+	document.addEventListener("focusin", onFocus);
+	setTimeout(() => document.removeEventListener("focusin", onFocus), FOCUS_RESTORE_MS);
 });
 
 const menuItems = computed(() => [
 	{
 		label: "Open Desk",
 		icon: "lucide-app-window",
-		onClick: () => (window.location.href = "/desk"),
+		onClick: () => window.open(DESK_ROUTE, "_blank", "noopener"),
 	},
 	{
 		label: resolvedColorScheme.value === "dark" ? "Light mode" : "Dark mode",
@@ -82,7 +105,12 @@ async function logout() {
 
 			<ScrollArea class="-mx-2 mt-2 min-h-0 flex-1" viewport-class="px-2">
 				<div class="flex flex-col gap-0.5">
-					<SidebarItem label="Search" icon="lucide-search" @click="searchOpen = true">
+					<SidebarItem
+						label="Search"
+						icon="lucide-search"
+						data-search-trigger
+						@click="openSearch"
+					>
 						<template #suffix>
 							<KeyboardShortcut combo="Mod+K" class="me-2 text-ink-gray-5" />
 						</template>

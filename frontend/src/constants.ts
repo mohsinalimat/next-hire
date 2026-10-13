@@ -37,3 +37,21 @@ export const JobOfferStatus = {
   REJECTED: "Rejected",
   CANCELLED: "Cancelled",
 } as const;
+
+export const CAREERS_ROUTE = "/jobs";
+
+export const TodoStatus = {
+  OPEN: "Open",
+  CLOSED: "Closed",
+} as const;
+
+export const JobState = {
+  PUBLISHED: "published",
+  NOT_PUBLISHED: "not_published",
+  CLOSED: "closed",
+} as const;
+
+export type JobStateName = typeof JobState[keyof typeof JobState];
+
+/** Read only to fill the Source filter. Not an app doctype. */
+export const JOB_APPLICANT_SOURCE = "Job Applicant Source";

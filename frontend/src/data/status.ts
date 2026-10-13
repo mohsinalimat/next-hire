@@ -1,6 +1,8 @@
 import type { BadgeProps } from "frappe-ui";
 import {
   DocType,
+  JobState,
+  type JobStateName,
   JobApplicantStatus,
   JobOfferStatus,
   JobOpeningStatus,
@@ -36,3 +38,12 @@ export function statusTheme(
 ): StatusTheme {
   return (status && THEMES[doctype]?.[status]) || "gray";
 }
+
+export const JOB_STATES: Record<
+  JobStateName,
+  { label: string; theme: StatusTheme }
+> = {
+  [JobState.PUBLISHED]: { label: "Published", theme: "green" },
+  [JobState.NOT_PUBLISHED]: { label: "Not published", theme: "gray" },
+  [JobState.CLOSED]: { label: "Closed", theme: "gray" },
+};

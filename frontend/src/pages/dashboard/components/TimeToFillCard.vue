@@ -6,6 +6,7 @@ import DataState from "../../../components/state/DataState.vue";
 import SkeletonLineChart from "../../../components/skeleton/SkeletonLineChart.vue";
 import TrendChart from "./TrendChart.vue";
 import { useDashboardCall, type Period, type TimeToFill } from "../utils/api";
+import { useQueryState } from "../../../data/query";
 
 const props = defineProps<{ period: Period; periodLabel: string }>();
 
@@ -18,8 +19,8 @@ const COLORS = [
 	"var(--chart-categorical-6)",
 ];
 
-// Empty: the server picks the department with the most jobs in the period.
-const department = ref("");
+// Empty: the server picks the department with the most jobs in the period. In the URL.
+const department = useQueryState("time_to_fill_department");
 
 const fill = useDashboardCall<TimeToFill>("get_time_to_fill", () => ({
 	...props.period,

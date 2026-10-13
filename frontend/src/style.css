@@ -1,17 +1,26 @@
-@import 'frappe-ui/style.css';
-
+@import "frappe-ui/style.css";
 
 @layer base {
-  .lucide {
-    stroke-width: 1.5;
-    width: 1rem;
-    height: 1rem;
-  }
+	.lucide {
+		stroke-width: 1.5;
+		width: 1rem;
+		height: 1rem;
+	}
 
-  [role="option"]:not([data-disabled]),
-  [role="menuitem"]:not([data-disabled]),
-  [role="menuitemcheckbox"]:not([data-disabled]),
-  [role="menuitemradio"]:not([data-disabled]) {
-    cursor: pointer;
-  }
+	[role="option"]:not([data-disabled]),
+	[role="menuitem"]:not([data-disabled]),
+	[role="menuitemcheckbox"]:not([data-disabled]),
+	[role="menuitemradio"]:not([data-disabled]) {
+		cursor: pointer;
+	}
+}
+
+/*
+ * frappe-ui Rating draws each star as two halves clipped at exactly 50%, and the
+ * browser leaves a hairline gap where they meet. The left half reaches half a
+ * pixel past the middle, so the halves overlap and the line is gone. The selector
+ * outranks the component's scoped `.rating-half-left[data-v-…]`.
+ */
+[data-slot="star"] > .rating-half.rating-half-left {
+	clip-path: inset(0 calc(50% - 0.5px) 0 0);
 }

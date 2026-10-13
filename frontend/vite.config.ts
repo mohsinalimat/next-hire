@@ -24,11 +24,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
-      frappeui({
+      ...frappeui({
         frontendRoute: APP_ROUTE,
         frappeProxy: false,
         jinjaBootData: true,
-      }),
+      }).filter((plugin) => plugin?.name !== "frappeui-site-banner-plugin"),
       vue(),
     ],
     optimizeDeps: {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Avatar, call, debounce, Spinner, toast } from "frappe-ui";
+import { Avatar, call, debounce, Spinner } from "frappe-ui";
 import {
 	CommandPalette,
 	CommandPaletteEmpty,
@@ -11,6 +11,8 @@ import {
 } from "frappe-ui/experimental";
 import { DocType, type DocTypeName } from "../constants";
 import { canRead } from "../data/boot";
+import { showError } from "../data/notify";
+import { deskUrl } from "../data/desk";
 import StatusBadge from "./StatusBadge.vue";
 
 interface CandidateResult {
@@ -80,11 +82,11 @@ const runSearch = debounce(async (text: string) => {
 		if (run !== latest) return;
 		candidates.value = candidateRows;
 		jobs.value = jobRows;
-	} catch {
+	} catch (error) {
 		if (run !== latest) return;
 		candidates.value = [];
 		jobs.value = [];
-		toast.error("Search failed. Try again.");
+		showError(error, "Search failed. Try again.");
 	} finally {
 		if (run === latest) loading.value = false;
 	}
@@ -112,8 +114,12 @@ function candidateMeta(candidate: CandidateResult): string {
 	return [candidate.email_id, candidate.designation].filter(Boolean).join(" · ");
 }
 
-function deskUrl(doctype: string, name: string) {
-	return `/desk/${doctype}/${encodeURIComponent(name)}`;
+// A click follows the row's link, which opens Desk in a new tab. A pick with the
+// keyboard (Enter) does the same here. Values are "<doctype>|<name>".
+function openPicked(value: unknown, event: { detail?: { originalEvent?: Event } }) {
+	if (event.detail?.originalEvent instanceof MouseEvent) return;
+	const [doctype, ...name] = String(value).split("|");
+	window.open(deskUrl(doctype, name.join("|")), "_blank", "noopener");
 }
 </script>
 
@@ -123,6 +129,7 @@ function deskUrl(doctype: string, name: string) {
 		title="Search candidates and jobs"
 		:filterable="false"
 		:query="query"
+		@select="openPicked"
 		@update:query="onQuery"
 	>
 		<CommandPaletteInput placeholder="Search candidates by name or email, or jobs by title">
@@ -141,10 +148,12 @@ function deskUrl(doctype: string, name: string) {
 				<CommandPaletteItem
 					v-for="candidate in candidates"
 					:key="candidate.name"
-					:value="candidate.name"
+					:value="`${DocType.JOB_APPLICANT}|${candidate.name}`"
 					:label="candidate.applicant_name"
 					as="a"
-					:href="deskUrl('job-applicant', candidate.name)"
+					:href="deskUrl(DocType.JOB_APPLICANT, candidate.name)"
+					target="_blank"
+					rel="noopener"
 				>
 					<template #prefix>
 						<Avatar
@@ -174,10 +183,12 @@ function deskUrl(doctype: string, name: string) {
 				<CommandPaletteItem
 					v-for="job in jobs"
 					:key="job.name"
-					:value="job.name"
+					:value="`${DocType.JOB_OPENING}|${job.name}`"
 					:label="job.job_title"
 					as="a"
-					:href="deskUrl('job-opening', job.name)"
+					:href="deskUrl(DocType.JOB_OPENING, job.name)"
+					target="_blank"
+					rel="noopener"
 				>
 					<template #prefix>
 						<span
