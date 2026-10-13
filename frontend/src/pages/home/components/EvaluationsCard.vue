@@ -13,7 +13,11 @@ type Row = Evaluations["rows"][number];
 
 const evaluations = useHomeCall<Evaluations>("get_evaluations");
 
-const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all");
+const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all", [
+	"all",
+	"waiting",
+	"ready",
+]);
 const tabs = [
 	{ label: "All", value: "all" },
 	{ label: "Waiting for panel", value: "waiting" },

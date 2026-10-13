@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { Avatar, Badge, Button, Spinner } from "frappe-ui";
+import { Avatar, Badge, Button, Dropdown, Spinner } from "frappe-ui";
 import NextStep from "./NextStep.vue";
 import { type Candidate, type Candidates } from "../utils/api";
 import { usePagedCall } from "../../../data/paged";
@@ -14,8 +14,10 @@ const props = defineProps<{
 	count: number;
 	/** The page filters, the same as the list. */
 	params: Record<string, unknown>;
-	/** True when the user can change a candidate's stage by dragging. */
+	/** True when the user can change a candidate's stage, by dragging or with the Move menu. */
 	draggable: boolean;
+	/** Every column of the board, for the Move menu. */
+	statuses: string[];
 	/** The candidate whose new stage is being saved. Its card dims under a spinner. */
 	moving?: string | null;
 }>();
@@ -53,6 +55,15 @@ function onDragStart(event: DragEvent, candidate: Candidate) {
 		JSON.stringify({ candidate, from: props.status })
 	);
 	if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+}
+
+function moveOptions(candidate: Candidate) {
+	return props.statuses
+		.filter((status) => status !== props.status)
+		.map((status) => ({
+			label: status,
+			onClick: () => emit("drop", candidate, props.status, status),
+		}));
 }
 
 function onDrop(event: DragEvent) {
@@ -108,18 +119,23 @@ function onDrop(event: DragEvent) {
 				No candidates
 			</p>
 
-			<a
+			<div
 				v-for="row in candidates.data?.rows"
 				:key="row.name"
-				:href="deskUrl(DocType.JOB_APPLICANT, row.name)"
-				target="_blank"
-				rel="noopener"
 				:draggable="draggable && moving !== row.name"
-				class="relative flex shrink-0 flex-col gap-2.5 rounded-6 border border-outline-gray-1 bg-surface-base p-3 shadow-sm hover:border-outline-gray-2"
+				class="group/card relative flex shrink-0 flex-col gap-2.5 rounded-6 border border-outline-gray-1 bg-surface-base p-3 shadow-sm hover:border-outline-gray-2"
 				:class="draggable ? 'cursor-grab active:cursor-grabbing' : ''"
 				:aria-busy="moving === row.name"
 				@dragstart="onDragStart($event, row)"
 			>
+				<a
+					:href="deskUrl(DocType.JOB_APPLICANT, row.name)"
+					target="_blank"
+					rel="noopener"
+					class="absolute inset-0 rounded-6"
+					:aria-label="row.applicant_name"
+					draggable="false"
+				/>
 				<span
 					v-if="moving === row.name"
 					class="absolute inset-0 z-10 flex items-center justify-center rounded-6 bg-surface-base/70 text-ink-gray-6"
@@ -165,11 +181,27 @@ function onDrop(event: DragEvent) {
 						:title="`Owner: ${row.owner.full_name}`"
 					/>
 					<span v-else class="text-xs text-ink-gray-4">Unassigned</span>
-					<span class="text-xs tabular-nums text-ink-gray-5" title="Last activity">
-						{{ relativeTime(row.last_activity) }}
+					<span class="flex items-center gap-1">
+						<span class="text-xs tabular-nums text-ink-gray-5" title="Last activity">
+							{{ relativeTime(row.last_activity) }}
+						</span>
+						<span
+							v-if="draggable && moving !== row.name"
+							class="relative z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"
+						>
+							<Dropdown :options="moveOptions(row)" align="end">
+								<Button
+									variant="ghost"
+									size="sm"
+									icon="lucide-arrow-right-left"
+									:aria-label="`Move ${row.applicant_name} to another stage`"
+									title="Move to"
+								/>
+							</Dropdown>
+						</span>
 					</span>
 				</span>
-			</a>
+			</div>
 
 			<Button
 				v-if="candidates.data && candidates.data.rows.length < candidates.data.total"

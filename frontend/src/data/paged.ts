@@ -32,6 +32,7 @@ export function usePagedCall<T extends Page>(
   });
 
   const extra = shallowRef<T["rows"]>([]);
+  let extraFetched = 0;
   // Local changes on top of the server rows, for an optimistic move: rows taken
   // out (by name) and rows put in at the top. A new answer from the server drops them.
   const removed = shallowRef(new Set<string>());
@@ -44,6 +45,7 @@ export function usePagedCall<T extends Page>(
   watch([() => JSON.stringify(params()), pageLength, () => first.data], () => {
     generation++;
     extra.value = [];
+    extraFetched = 0;
     removed.value = new Set();
     added.value = [];
     loadingMore.value = false;
@@ -102,14 +104,32 @@ export function usePagedCall<T extends Page>(
       const page = (await next.submit({
         ...params(),
         limit: pageLength.value,
-        offset: shown,
+        offset: serverOffset(),
       })) as T;
-      if (run === generation) extra.value = [...extra.value, ...page.rows];
+      if (run !== generation) return;
+      extraFetched += page.rows.length;
+      const onScreen = new Set(data.value?.rows.map(nameOf));
+      extra.value = [
+        ...extra.value,
+        ...page.rows.filter((row: unknown) => !onScreen.has(nameOf(row))),
+      ];
     } catch (failure) {
       if (run === generation) showError(failure, "Could not load more rows");
     } finally {
       if (run === generation) loadingMore.value = false;
     }
+  }
+
+  /**
+   * Where the next page starts on the server. Rows put in by an optimistic move
+   * are not counted: the server sorts them into their own place. Rows taken out
+   * are subtracted: they left this list on the server too, and the rows after
+   * them moved up. While a move is still saving, this can repeat a row, which
+   * `loadMore` drops.
+   */
+  function serverOffset(): number {
+    const loaded = (first.data?.rows.length ?? 0) + extraFetched;
+    return Math.max(loaded - removed.value.size, 0);
   }
 
   return reactive({

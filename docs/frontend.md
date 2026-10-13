@@ -52,6 +52,7 @@ A route with `meta: { fill: true }` fills the content area and scrolls its own p
 Rule: every tab, filter, search, sort, date range and view a page offers lives in the URL query, so a page with its filters can be shared, bookmarked and reloaded, and Back undoes a change.
 
 - Use `useQueryState(key, default)` for a string and `useQueryJson(key, default)` for structured values (`src/data/query.ts`). They write with `router.replace`, so a filter change adds no history step. A value equal to its default is left out of the URL.
+- A URL can be edited by hand, so never trust its values. A key with fixed values passes them: `useQueryState(key, default, allowed)`, and any other value reads as the default. `useQueryJson(key, default, isValid)` checks the parsed shape, and without `isValid` the value must be the same kind as the default (an array for an array). A bad value never breaks the page.
 - Writes in the same tick are merged into one URL change. A write while an earlier `router.replace` is still running builds on that query, not on `router.currentRoute`, which changes only when the navigation ends. Otherwise the second write puts back a value the first one removed.
 - A search box keeps what is typed in a local ref and writes the URL after the debounce.
 - The Candidates filter menu keeps rows being edited in the menu. Only complete rows go in the URL.

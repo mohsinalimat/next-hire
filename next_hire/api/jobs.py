@@ -49,6 +49,15 @@ NEW_APPLICANT_DAYS = 7
 DateDiff = CustomFunction("DATEDIFF", ["end", "start"])
 Greatest = CustomFunction("GREATEST", ["first", "second"])
 
+
+def _days_between(start, end):
+	"""Whole days from `start` to `end`, both dates. MariaDB has DATEDIFF. PostgreSQL
+	has none, but subtracting two dates gives the days."""
+	if frappe.db.db_type == "postgres":
+		return end - start
+	return DateDiff(end, start)
+
+
 JOB_FIELDS = [
 	"name",
 	"job_title",
@@ -198,7 +207,7 @@ def _page(filters: list, sort: str, current, limit: int, offset: int) -> list[fr
 			.when(job.status == JOB_OPENING_CLOSED, fn.Date(fn.Coalesce(job.closed_on, job.modified)))
 			.else_(str(current))
 		)
-		days_open = Greatest(DateDiff(end, fn.Date(posted)), 0)
+		days_open = Greatest(_days_between(fn.Date(posted), end), 0)
 		query = (
 			query.orderby(job.status != JOB_OPENING_OPEN)
 			.orderby(days_open, order=Order.desc)

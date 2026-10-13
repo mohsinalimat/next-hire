@@ -11,6 +11,8 @@ import json
 
 import frappe
 from frappe import _
+from frappe.query_builder import Order
+from frappe.query_builder import functions as fn
 from frappe.utils import cint, flt, getdate, today
 
 from next_hire.constants import (
@@ -142,12 +144,16 @@ def get_job_options(search: str | None = None, selected: str | None = None, limi
 	filters = [["status", "=", JOB_OPENING_OPEN]]
 	if search and search.strip():
 		filters.append(["job_title", "like", f"%{search.strip()}%"])
-	jobs = frappe.get_list(
-		JOB_OPENING,
-		fields=["name", "job_title"],
-		filters=filters,
-		order_by="posted_on desc, creation desc",
-		limit=page_size(limit, MAX_JOB_OPTIONS),
+
+	opening = frappe.qb.DocType(JOB_OPENING)
+	jobs = (
+		frappe.qb.get_query(
+			JOB_OPENING, fields=["name", "job_title"], filters=filters, ignore_permissions=False
+		)
+		.orderby(fn.Coalesce(opening.posted_on, opening.creation), order=Order.desc)
+		.orderby(opening.name, order=Order.desc)
+		.limit(page_size(limit, MAX_JOB_OPTIONS))
+		.run(as_dict=True)
 	)
 	if selected and selected not in {row.name for row in jobs}:
 		jobs += frappe.get_list(

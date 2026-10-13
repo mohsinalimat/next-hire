@@ -63,6 +63,7 @@ watch(
 			:columns="COLUMNS"
 			:rows="candidates.data?.rows ?? []"
 			:row-route="rowRoute"
+			:row-label="(row: Candidate) => row.applicant_name"
 			storage-key="candidates"
 			min-table-width="71.25rem"
 			:loading="candidates.pending"

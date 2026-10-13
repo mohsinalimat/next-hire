@@ -18,12 +18,16 @@ import { canReadAll } from "../../data/boot";
 import { fetchedAt, periodFromDays } from "./utils/api";
 import { useQueryState } from "../../data/query";
 
-const range = useQueryState<string>("range", "30");
 const rangeOptions = [
 	{ label: "Last 30 days", value: "30", span: "30 days", compare: "vs last 30 days" },
 	{ label: "Last 90 days", value: "90", span: "90 days", compare: "vs last 90 days" },
 	{ label: "Last 12 months", value: "365", span: "12 months", compare: "vs last 12 months" },
 ].map((option) => ({ ...option, period: option.label.toLowerCase() }));
+const range = useQueryState(
+	"range",
+	"30",
+	rangeOptions.map((option) => option.value)
+);
 
 const rangeMenu = rangeOptions.map((option) => ({
 	label: option.label,

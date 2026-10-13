@@ -27,6 +27,8 @@ const props = withDefaults(
 		rowKey?: string;
 		/** Where a row leads: a route object for an app page, or a URL string (Desk), which opens in a new tab. */
 		rowRoute?: (row: T) => string | object;
+		/** The accessible name of the row link. Default: the first column's value. */
+		rowLabel?: (row: T) => string;
 		/** Remembers resized widths in this browser, under this key. */
 		storageKey?: string;
 		/** Smallest width a column can be resized to, in px. */
@@ -47,6 +49,7 @@ const props = withDefaults(
 	{
 		rowKey: "name",
 		rowRoute: undefined,
+		rowLabel: undefined,
 		storageKey: undefined,
 		minWidth: 48,
 		minTableWidth: "100%",
@@ -158,6 +161,11 @@ function resetWidth(key: string) {
 	saveWidths();
 }
 
+function linkLabel(row: T): string {
+	if (props.rowLabel) return props.rowLabel(row);
+	return String((row as Record<string, unknown>)[props.columns[0].key] ?? "");
+}
+
 function isUrl(route: string | object): route is string {
 	return typeof route === "string";
 }
@@ -218,13 +226,13 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 							target="_blank"
 							rel="noopener"
 							class="absolute inset-0 rounded-[10px]"
-							:aria-label="String(item[columns[0].key] ?? '')"
+							:aria-label="linkLabel(item as T)"
 						/>
 						<RouterLink
 							v-else
 							:to="rowRoute(item as T)"
 							class="absolute inset-0 rounded-[10px]"
-							:aria-label="String(item[columns[0].key] ?? '')"
+							:aria-label="linkLabel(item as T)"
 						/>
 					</template>
 					<ListCell

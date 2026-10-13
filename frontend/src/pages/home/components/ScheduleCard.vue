@@ -24,7 +24,12 @@ const ROUND_COLORS = [
 const MAX_PANEL_AVATARS = 3;
 
 // "day" is a day picked on the calendar. It has no tab. Both live in the URL.
-const when = useQueryState<"today" | "week" | "past" | "day">("schedule", "today");
+const when = useQueryState<"today" | "week" | "past" | "day">("schedule", "today", [
+	"today",
+	"week",
+	"past",
+	"day",
+]);
 const day = useQueryState("day");
 const tabs = [
 	{ label: "Today", value: "today" },

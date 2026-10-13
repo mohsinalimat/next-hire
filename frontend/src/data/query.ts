@@ -9,6 +9,7 @@ import {
 // Page state that lives in the URL (?key=value): filters, search, sort, tabs and
 // ranges. A page with its filters can then be shared, bookmarked and reloaded.
 // A value equal to its default is left out, so a plain page has a plain URL.
+// A URL can be edited by hand, so a value that is not allowed reads as the default.
 
 // Writes in the same tick are merged into one `router.replace`, so two values
 // that change together (for example a filter and the page it resets) both stay.
@@ -38,27 +39,40 @@ function write(router: Router, key: string, value: string | undefined) {
   });
 }
 
-/** A string kept in the URL under `key`. */
+/**
+ * A string kept in the URL under `key`. With `allowed`, any other value (for
+ * example a hand-edited `?range=foo`) reads as `fallback`.
+ */
 export function useQueryState<T extends string = string>(
   key: string,
-  fallback: T | "" = ""
+  fallback: T | "" = "",
+  allowed?: readonly T[]
 ): WritableComputedRef<T> {
   const route = useRoute();
   const router = useRouter();
   return computed({
     get: () => {
-      const value = route.query[key];
-      return ((Array.isArray(value) ? value[0] : value) || fallback) as T;
+      const raw = route.query[key];
+      const value = (Array.isArray(raw) ? raw[0] : raw) || fallback;
+      if (allowed && !allowed.includes(value as T)) return fallback as T;
+      return value as T;
     },
     set: (value: T) =>
       write(router, key, value && value !== fallback ? value : undefined),
   });
 }
 
-/** A JSON value (for example filter rows) kept in the URL under `key`. */
+/**
+ * A JSON value (for example filter rows) kept in the URL under `key`. A value
+ * that does not parse, or has the wrong shape, reads as `fallback`. `isValid`
+ * checks the shape. Without it, the value must be the same kind as `fallback`:
+ * an array for an array, an object for an object.
+ */
 export function useQueryJson<T>(
   key: string,
-  fallback: T
+  fallback: T,
+  isValid: (value: unknown) => value is T = (value): value is T =>
+    sameKind(value, fallback)
 ): WritableComputedRef<T> {
   const text = useQueryState(key);
   const empty = JSON.stringify(fallback);
@@ -66,7 +80,8 @@ export function useQueryJson<T>(
     get: () => {
       if (!text.value) return fallback;
       try {
-        return JSON.parse(text.value) as T;
+        const value: unknown = JSON.parse(text.value);
+        return isValid(value) ? value : fallback;
       } catch {
         // A hand-edited or cut-off link: ignore the value.
         return fallback;
@@ -77,4 +92,12 @@ export function useQueryJson<T>(
       text.value = next === empty ? "" : next;
     },
   });
+}
+
+function sameKind(value: unknown, fallback: unknown): boolean {
+  if (Array.isArray(fallback)) return Array.isArray(value);
+  if (fallback !== null && typeof fallback === "object") {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+  return typeof value === typeof fallback;
 }

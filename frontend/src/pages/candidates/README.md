@@ -4,7 +4,7 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 
 ## API
 
-`next_hire/api/candidates.py`. Both endpoints check read permission on Job Applicant.
+`next_hire/api/candidates.py` has three endpoints, and each checks read permission on Job Applicant: `get_candidates` (one page of candidates), `get_stages` (the count per stage) and `get_job_options` (the job menu). `get_job_options` also needs read on Job Opening, and returns no jobs without it.
 
 - The stage is the Job Applicant status. The tabs and board columns are the status options, so a status that a site adds shows too. Rejected comes last. The board shows every stage as a column.
 - Without a job, the page shows candidates of open jobs (`job_title.status = Open`). With a job, that job's candidates.
@@ -15,7 +15,7 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 - Owner is the first user in the standard `_assign` column.
 - Next step comes from the candidate's interviews and offers: an interview that took place and waits for a decision ("Feedback pending"), else the next interview, else a submitted offer waiting for a reply.
 - The board calls `get_candidates` once per column with that status, 10 cards at a time. Dragging a card sets the status through `frappe.client.set_value`. Only users with write permission on Job Applicant can drag.
-- The job menu (`get_job_options`) lists at most 10 open jobs, newest posted first, with their active candidates, and the selected job. A search by title finds the others. It also returns the number of open jobs for the subtitle. See [performance.md](../../../../docs/performance.md).
+- The job menu (`get_job_options`) lists at most 10 open jobs, newest posted first (the created date when `posted_on` is empty), with their active candidates, and the selected job. A search by title finds the others. It also returns the number of open jobs for the subtitle. See [performance.md](../../../../docs/performance.md).
 - Rows and cards open the Desk form until the candidate page exists.
 
 ## Frontend

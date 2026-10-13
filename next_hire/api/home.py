@@ -88,13 +88,13 @@ def get_summary() -> dict:
 		)
 
 	if _can_read(JOB_OPENING):
-		jobs = frappe.get_list(
-			JOB_OPENING, fields=["vacancies"], filters=[["status", "=", JOB_OPENING_OPEN]], order_by=None
-		)
-		summary["open_jobs"] = {
-			"jobs": len(jobs),
-			"openings": sum(cint(job.vacancies) for job in jobs),
-		}
+		totals = frappe.get_list(
+			JOB_OPENING,
+			fields=[COUNT, {"SUM": "vacancies", "as": "openings"}],
+			filters=[["status", "=", JOB_OPENING_OPEN]],
+			order_by=None,
+		)[0]
+		summary["open_jobs"] = {"jobs": cint(totals.count), "openings": cint(totals.openings)}
 
 	if _can_read(INTERVIEW):
 		summary["interviews_today"] = _count_interviews(Period(current, current))
@@ -333,7 +333,9 @@ def get_pending_feedback(limit: int = 5) -> dict:
 	return {
 		"total": len(missing),
 		"overdue": sum(1 for row, _interviewer in missing if getdate(row.scheduled_on) < current),
-		"avg_days_to_submit": _average_feedback_days(),
+		"avg_days_to_submit": _average_feedback_days()
+		if frappe.has_permission(INTERVIEW_FEEDBACK, "read")
+		else None,
 		"rows": [
 			{
 				**_interview_row(row),

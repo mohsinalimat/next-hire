@@ -25,7 +25,7 @@ A job's state comes from stock fields:
 | Last activity | The later of the job's last change and its newest application |
 | Application, Interview, Offer (Home) | Applicants, applicants with an interview that is not cancelled, offers that are not cancelled (Job Offer → Job Applicant → Job Opening) |
 
-`get_jobs` reads at most 2,000 matching jobs, sorts them (days open, newest, title) and returns one page. Candidate numbers are read only for the jobs on the page, in grouped queries.
+`get_jobs` sorts and pages in SQL (days open, newest, title) and returns at most 100 jobs per request. The sort keys are the values shown in each row: days open and the posted date use the created date when `posted_on` is empty. Every sort ends on `name`, so pages never repeat or skip a job. The total is a separate `COUNT`. Candidate numbers are read only for the jobs on the page, in grouped queries.
 
 ## Frontend
 

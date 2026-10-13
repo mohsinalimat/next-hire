@@ -58,7 +58,7 @@ const SORTS = [
 
 const router = useRouter();
 
-const tab = useQueryState<Tab>("state", "all");
+const tab = useQueryState<Tab>("state", "all", ["all", ...Object.values(JobState)]);
 const search = useQueryState("q");
 
 const typed = ref(search.value);
@@ -68,7 +68,11 @@ watch(search, (value) => {
 	if (value !== typed.value.trim()) typed.value = value;
 });
 const department = useQueryState<string>("department", ALL_DEPARTMENTS);
-const sort = useQueryState<string>("sort", "days_open");
+const sort = useQueryState(
+	"sort",
+	"days_open",
+	SORTS.map((option) => option.value)
+);
 
 const departmentFilter = computed({
 	get: () => (department.value === ALL_DEPARTMENTS ? "" : department.value),

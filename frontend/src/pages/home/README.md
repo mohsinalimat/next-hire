@@ -15,7 +15,7 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 | `get_applicants_to_review` | Applicants to review | Job Applicant |
 | `get_tasks` | My ToDos | ToDo |
 | `get_offers` | Offers in flight | Job Offer |
-| `get_pending_feedback` | Pending feedback | Interview |
+| `get_pending_feedback` | Pending feedback | Interview. The average also needs Interview Feedback, and is left out without it |
 | `get_evaluations` | Evaluations | Interview |
 | `get_time_off` | Your time-off balances | Leave Application |
 

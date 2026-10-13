@@ -43,8 +43,12 @@ const SEARCH_DELAY_MS = 300;
 
 const job = useQueryState("job");
 const stage = useQueryState("stage");
-const view = useQueryState("view", "list");
-const sort = useQueryState<SortValue>("sort", "last_activity");
+const view = useQueryState("view", "list", ["list", "board"]);
+const sort = useQueryState<SortValue>(
+	"sort",
+	"last_activity",
+	SORTS.map((option) => option.value)
+);
 
 const search = useQueryState("q");
 const typed = ref(search.value);
@@ -55,7 +59,19 @@ watch(search, (value) => {
 });
 
 type SavedRow = [string, string, string];
-const savedFilters = useQueryJson<SavedRow[]>("filters", []);
+const savedFilters = useQueryJson<SavedRow[]>("filters", [], isSavedRows);
+
+function isSavedRows(value: unknown): value is SavedRow[] {
+	return (
+		Array.isArray(value) &&
+		value.every(
+			(row) =>
+				Array.isArray(row) &&
+				row.length === 3 &&
+				row.every((part) => typeof part === "string")
+		)
+	);
+}
 const conditions = ref<FilterRow[]>(toRows(savedFilters.value));
 
 // Only rows with a value are sent, so picking a field or an operator does not reload.
@@ -332,6 +348,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 				:count="column.count + (countOffsets[column.status] ?? 0)"
 				:params="{ ...params, sort }"
 				:draggable="canMove"
+				:statuses="columns.map((item) => item.status)"
 				:moving="moving"
 				@drop="move"
 			/>
