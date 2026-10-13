@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Avatar, Badge, Button, Dropdown, Spinner } from "frappe-ui";
 import NextStep from "./NextStep.vue";
 import { type Candidate, type Candidates } from "../utils/api";
@@ -20,6 +20,8 @@ const props = defineProps<{
 	statuses: string[];
 	/** The candidate whose new stage is being saved. Its card dims under a spinner. */
 	moving?: string | null;
+	/** A move is saving somewhere on the board. */
+	saving?: boolean;
 }>();
 const emit = defineEmits<{ drop: [candidate: Candidate, from: string, to: string] }>();
 
@@ -48,6 +50,12 @@ defineExpose({
 });
 
 const over = ref(false);
+
+// A move and Show more never overlap. Show more counts its offset from the rows
+// on the server, and a move that saves while a page loads shifts those rows, so a
+// card would be skipped. Show more waits for every save, and a column that is
+// loading more takes no move.
+const canMove = computed(() => props.draggable && !candidates.loadingMore);
 
 function onDragStart(event: DragEvent, candidate: Candidate) {
 	event.dataTransfer?.setData(
@@ -80,9 +88,9 @@ function onDrop(event: DragEvent) {
 		:aria-label="status"
 		class="flex max-h-full w-68 shrink-0 flex-col gap-2 rounded-6 p-2 transition-colors"
 		:class="over ? 'bg-surface-gray-2' : ''"
-		@dragover.prevent="draggable && (over = true)"
+		@dragover.prevent="canMove && (over = true)"
 		@dragleave="over = false"
-		@drop.prevent="draggable && onDrop($event)"
+		@drop.prevent="canMove && onDrop($event)"
 	>
 		<div class="flex h-7 items-center gap-2 px-1">
 			<span
@@ -122,9 +130,9 @@ function onDrop(event: DragEvent) {
 			<div
 				v-for="row in candidates.data?.rows"
 				:key="row.name"
-				:draggable="draggable && moving !== row.name"
+				:draggable="canMove && moving !== row.name"
 				class="group/card relative flex shrink-0 flex-col gap-2.5 rounded-6 border border-outline-gray-1 bg-surface-base p-3 shadow-sm hover:border-outline-gray-2"
-				:class="draggable ? 'cursor-grab active:cursor-grabbing' : ''"
+				:class="canMove ? 'cursor-grab active:cursor-grabbing' : ''"
 				:aria-busy="moving === row.name"
 				@dragstart="onDragStart($event, row)"
 			>
@@ -186,7 +194,7 @@ function onDrop(event: DragEvent) {
 							{{ relativeTime(row.last_activity) }}
 						</span>
 						<span
-							v-if="draggable && moving !== row.name && statuses.length > 1"
+							v-if="canMove && moving !== row.name && statuses.length > 1"
 							class="relative z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"
 						>
 							<Dropdown :options="moveOptions(row)" align="end">
@@ -207,7 +215,7 @@ function onDrop(event: DragEvent) {
 				v-if="candidates.data && candidates.data.rows.length < candidates.data.total"
 				variant="ghost"
 				:loading="candidates.loadingMore"
-				:disabled="candidates.busy"
+				:disabled="candidates.busy || saving"
 				:label="`Show ${Math.min(
 					CARDS,
 					candidates.data.total - candidates.data.rows.length

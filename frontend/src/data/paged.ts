@@ -124,8 +124,9 @@ export function usePagedCall<T extends Page>(
    * Where the next page starts on the server. Rows put in by an optimistic move
    * are not counted: the server sorts them into their own place. Rows taken out
    * are subtracted: they left this list on the server too, and the rows after
-   * them moved up. While a move is still saving, this can repeat a row, which
-   * `loadMore` drops.
+   * them moved up. This holds only once the move has saved: a page asked for
+   * while a move saves can start a row off. The board does not load more while a
+   * move saves.
    */
   function serverOffset(): number {
     const loaded = (first.data?.rows.length ?? 0) + extraFetched;

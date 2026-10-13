@@ -242,6 +242,8 @@ function shiftCount(status: string, by: number) {
 
 // The candidate whose new stage is being saved. Its card shows a spinner.
 const moving = ref<string | null>(null);
+// Moves still saving. While one saves, no column loads more (see BoardColumn).
+const saving = ref(0);
 
 /**
  * Optimistic move: the card goes to the new column and the counts change at once,
@@ -256,6 +258,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 	shiftCount(from, -1);
 	shiftCount(to, 1);
 	moving.value = candidate.name;
+	saving.value++;
 	try {
 		if (await setApplicantStatus(candidate.name, to)) return;
 		target?.take(candidate.name);
@@ -263,6 +266,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 		shiftCount(from, 1);
 		shiftCount(to, -1);
 	} finally {
+		saving.value--;
 		if (moving.value === candidate.name) moving.value = null;
 	}
 }
@@ -352,6 +356,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 				:draggable="canMove"
 				:statuses="allStatuses"
 				:moving="moving"
+				:saving="saving > 0"
 				@drop="move"
 			/>
 		</div>
