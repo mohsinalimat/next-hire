@@ -215,6 +215,8 @@ const hasFilters = computed(() => Boolean(search.value || complete.value.length)
 const columns = computed(() =>
 	(stages.data?.stages ?? []).filter((row) => !stage.value || row.status === stage.value)
 );
+
+const allStatuses = computed(() => (stages.data?.stages ?? []).map((row) => row.status));
 type ColumnHandle = {
 	reload: () => void;
 	take: (name: string) => Candidate | null;
@@ -348,7 +350,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 				:count="column.count + (countOffsets[column.status] ?? 0)"
 				:params="{ ...params, sort }"
 				:draggable="canMove"
-				:statuses="columns.map((item) => item.status)"
+				:statuses="allStatuses"
 				:moving="moving"
 				@drop="move"
 			/>

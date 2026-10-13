@@ -16,7 +16,7 @@ const props = defineProps<{
 	params: Record<string, unknown>;
 	/** True when the user can change a candidate's stage, by dragging or with the Move menu. */
 	draggable: boolean;
-	/** Every column of the board, for the Move menu. */
+	/** Every stage, for the Move menu. With a Stage filter, more than the board shows. */
 	statuses: string[];
 	/** The candidate whose new stage is being saved. Its card dims under a spinner. */
 	moving?: string | null;
@@ -186,7 +186,7 @@ function onDrop(event: DragEvent) {
 							{{ relativeTime(row.last_activity) }}
 						</span>
 						<span
-							v-if="draggable && moving !== row.name"
+							v-if="draggable && moving !== row.name && statuses.length > 1"
 							class="relative z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"
 						>
 							<Dropdown :options="moveOptions(row)" align="end">
