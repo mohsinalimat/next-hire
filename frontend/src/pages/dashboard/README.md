@@ -1,0 +1,93 @@
+# Dashboard page
+
+What this page shows, the endpoints it calls and how its numbers are calculated. Rules that apply to every page are in [docs/architecture.md](../../../../docs/architecture.md) and [docs/frontend.md](../../../../docs/frontend.md).
+
+## API
+
+The Dashboard reads `Job Opening`, `Job Applicant`, `Interview` (with `Interview Type`) and `Job Offer`, all stock HRMS.
+
+
+`next_hire/api/dashboard.py` has one GET endpoint per card. A card loads, fails and refreshes on its own.
+
+| Endpoint | Card | Read permission it checks |
+|---|---|---|
+| `get_summary` | KPI tiles | Job Applicant. A tile is `null` when the user cannot read Job Opening (open jobs) or Job Offer (hires, time to hire, acceptance rate) |
+| `get_applications` | Total applications | Job Applicant |
+| `get_funnel` | Recruitment funnel | Job Applicant, Interview, Job Offer |
+| `get_applicant_sources` | Applicants by source | Job Applicant |
+| `get_hire_sources` | Sources of hire | Job Applicant, Job Offer |
+| `get_hires_by_department` | Hires by department | Job Applicant, Job Offer, Job Opening |
+| `get_hiring_plan` | Hiring plan vs actual | Job Applicant, Job Offer, Job Opening |
+| `get_time_to_hire` | Average time to hire by department | Job Applicant, Job Offer, Job Opening |
+| `get_time_to_fill` | Time to fill by role type | Job Applicant, Job Opening |
+| `get_job_pipeline` | Job pipeline | Job Applicant, Job Opening, Interview |
+| `get_job_openings` | Job opening | Job Applicant, Job Opening |
+
+Filters:
+
+- The period cards take `from_date` and `to_date`. The default is the last 30 days. The range can be at most 366 days. The change figures compare with the period of the same length just before it.
+- `get_time_to_fill` also takes `department`. Without it, the server picks the department with the most jobs.
+- The two job tables take `search` (job title), `department`, `limit` (at most 100) and `offset`. They show open jobs now and do not use the date range.
+
+Queries go through `frappe.get_list`, with `{"COUNT": "*"}` and `group_by` for counts, so the role permissions, user permissions and permission query conditions apply to each row. Do not use `frappe.get_all`, or `frappe.qb.from_`, which skip them.
+
+When `get_list` cannot express a query (for example GROUP BY on DATE(creation)), build it with `frappe.qb.get_query(doctype, ..., ignore_permissions=False)` and extend it. That function adds the same permission conditions as `get_list`. Build every subquery the same way. The applications chart does this in `_applications_per_day`.
+
+How each number is calculated:
+
+| Number | Calculation |
+|---|---|
+| Hire | A submitted Job Offer with status Accepted, dated by `offer_date`. Draft offers do not count |
+| Time to hire | Days from the Job Applicant `creation` to the accepted offer `offer_date` |
+| Posted date of a job | `posted_on`, or `creation` when `posted_on` is empty. Filters use `posted_filters` (`next_hire/utils.py`), because Frappe compares an empty `posted_on` as the earliest date |
+| Open jobs on a day | Posted on or before the day, with status Open or `closed_on` after the day |
+| Funnel | One cohort: the applicants created in the period. Each later stage counts those applicants with an Interview, a Cleared Interview, a submitted Job Offer and an accepted submitted Job Offer, at any time. No stage can pass Applied |
+| Hire rate (Sources of hire) | Of the applicants from a source created in the period, the share with an accepted submitted Job Offer. The hires and share columns count offers accepted in the period |
+| Job pipeline stage columns | The Interview Types of the listed jobs' Interviews: the 5 most used, the rest in "Other interviews" |
+| Active candidate | Every Job Applicant status except Accepted and Rejected |
+| Hiring plan | `vacancies` of the jobs posted in each month |
+| Time to fill | Days each job is open at the end of each week, for one department |
+| Open positions | `vacancies` of open jobs whose posted date is not in the future |
+| Job tables order | Job Opening: oldest posted date first. Job Pipeline: newest first. Both sort by the posted date above. A page reads two bounded lists (jobs with and without `posted_on`, each limited to `offset + limit`), merges them and cuts the page. The total comes from two counts |
+| Hires by department | At most 7 rows, ordered by open positions. The rest, and hires with no department, go into a last "Others" row |
+| Empty source or department | Shows as "Not set" |
+
+No endpoint reads every applicant in a range: there can be hundreds of thousands.
+- Applications per week or month are one query grouped by day, covering this period and the previous one.
+- The funnel and the hire rate start from the interviews and offers created since the period start, then keep the applicants who applied in the period. A step for such an applicant is always created after the period start.
+- The job tables read two bounded lists per page (see above).
+
+Every field the Dashboard reads is a stock HRMS field or a standard Frappe column. Read a field that Next Hire does not own only when it is stock, or behind `has_field`.
+
+## Cards
+
+- Each card is a component in `pages/dashboard/components/` and calls its API with `useDashboardCall`. The call starts when the card mounts. Put `v-if` on the card, not inside it, so a card the user cannot read makes no request.
+- `useDashboardCall` creates `useCall` with `immediate: false`. Its own watcher on the endpoint and params calls `submit` when they change, so a card reloads when the date range, its filter or its search changes. Do not set `refetch: true` on that `useCall`: it would send a second request for every change.
+- `useCachedCall` (`src/data/call.ts`) is stale while revalidate. Every change of the date range, a filter or a search sends a request. When the same params were loaded before, the card shows that answer at once and the fresh answer replaces it quietly, with no dimming. The cache is in memory only (at most 50 answers), because it holds HR numbers. Do not use `useCall`'s `cacheKey`: that writes to IndexedDB and does not key by params.
+- Bind `DataState :loading` to `pending` (no data yet: the skeleton pulses) and `:refreshing` to `refreshing` (new params load while the old data shows: the content dims under a spinner and the card keeps its height). An empty or failed card pulses its skeleton while it refreshes.
+- Do not bind `loading && !data` from `useCall`. `loading` is false for the tick before the first request, which flashes the empty state, and `useFetch` keeps the old `data` while a new request runs.
+- `DataState` takes `error`. A failed call shows "Could not load this report" and the server message.
+- Select items cannot have an empty value. `JobTableToolbar` uses `__all__` for "All departments" and sends no department to the API.
+
+## Charts
+
+The Dashboard charts copy the design board, so they are drawn with HTML and SVG in the card components, not with a chart library:
+
+| Card | How it is drawn |
+|---|---|
+| Total application, Time to fill | `TrendChart.vue`: SVG lines (optional area fill), a tick column, grid lines, a hover guide and a tooltip |
+| Recruitment funnel, Applicants by source, Sources of hire, Average time to hire | Bars made of `span` elements, with widths in percent |
+| Hires by department | A `conic-gradient` ring with the total in the middle and a legend |
+| Hiring plan vs actual | Bar pairs on a tick column, with the month and the actual/planned ratio under each pair |
+
+Rules:
+
+- Colors come from the frappe-ui tokens the board uses: `--chart-categorical-*`, `--chart-sequential-*`, `--surface-orange-6`, `--surface-pink-7` and `--surface-teal-7`. They change with dark mode. `SERIES_COLORS` in `pages/dashboard/utils/chart.ts` holds the shared order. "Not set" and "Others" are gray.
+- `niceTicks` gives the axis ticks. A step is never less than 1, because the dashboard counts people and days.
+- In scoped CSS, write a half-step spacing key with brackets: `theme("spacing[2.5]")`. `theme("spacing.2.5")` reads `.5` as a nested key and gives an invalid value.
+- The spacing scale has half steps only up to 19.5 and stops at 128. For a larger fixed size from the board, use scoped CSS with a comment.
+- Keep `DataState` and the skeletons around each chart, so loading and empty cards look the same as on Home.
+- `pages/dashboard/index.vue` imports `frappe-ui/charts` only for the `--chart-*` color tokens. No chart component is used. Without the import, the funnel and the violet bars have no color. `vite.config.ts` excludes `frappe-ui/charts` from `optimizeDeps`, the same as `frappe-ui/experimental`.
+- The KPI tiles on Dashboard and Home are frappe-ui `NumberCard`s (`frappe-ui/charts`): title, number, change with its arrow and color, and the caption. While the numbers load, each card shows its own skeleton; a failed load shows the card's error state. A rise is green and a fall red, swapped for Avg. Time to Hire, where lower is better. Each card is given 0 while it loads and stays mounted, so it counts up to its number when the answer comes. No sparklines: they made the row cluttered.
+- The card title is semibold and the info icon shows a pointer, on Home and Dashboard (`SectionCard`). Both boards use a 600 weight title.
+- The change line (`ChangeNote`) always shows. "—" means there is no number for the previous period. The caption is the board's copy: "vs last 30 days" (it follows the date range).

@@ -1,0 +1,49 @@
+import type { BadgeProps } from "frappe-ui";
+import {
+  DocType,
+  JobState,
+  type JobStateName,
+  JobApplicantStatus,
+  JobOfferStatus,
+  JobOpeningStatus,
+  type DocTypeName,
+} from "../constants";
+
+export type StatusTheme = NonNullable<BadgeProps["theme"]>;
+
+const THEMES: Partial<Record<DocTypeName, Record<string, StatusTheme>>> = {
+  [DocType.JOB_APPLICANT]: {
+    [JobApplicantStatus.OPEN]: "blue",
+    [JobApplicantStatus.REPLIED]: "blue",
+    [JobApplicantStatus.SHORTLISTED]: "violet",
+    [JobApplicantStatus.HOLD]: "amber",
+    [JobApplicantStatus.ACCEPTED]: "green",
+    [JobApplicantStatus.REJECTED]: "red",
+  },
+  [DocType.JOB_OPENING]: {
+    [JobOpeningStatus.OPEN]: "green",
+    [JobOpeningStatus.CLOSED]: "gray",
+  },
+  [DocType.JOB_OFFER]: {
+    [JobOfferStatus.AWAITING_RESPONSE]: "amber",
+    [JobOfferStatus.ACCEPTED]: "green",
+    [JobOfferStatus.REJECTED]: "red",
+    [JobOfferStatus.CANCELLED]: "gray",
+  },
+};
+
+export function statusTheme(
+  doctype: DocTypeName,
+  status: string | null | undefined
+): StatusTheme {
+  return (status && THEMES[doctype]?.[status]) || "gray";
+}
+
+export const JOB_STATES: Record<
+  JobStateName,
+  { label: string; theme: StatusTheme }
+> = {
+  [JobState.PUBLISHED]: { label: "Published", theme: "green" },
+  [JobState.NOT_PUBLISHED]: { label: "Not published", theme: "gray" },
+  [JobState.CLOSED]: { label: "Closed", theme: "gray" },
+};

@@ -1,0 +1,47 @@
+import { GUEST, type DocTypeName } from "../constants";
+
+export const boot = {
+  get user(): string | undefined {
+    return window.user;
+  },
+  get fullName(): string {
+    return window.full_name ?? window.user ?? "";
+  },
+};
+
+// Set before the app mounts, when the server refuses the boot data with a
+// PermissionError (the user has no app access). App.vue then shows No access.
+let appDenied = false;
+
+export function denyAppAccess(): void {
+  appDenied = true;
+}
+
+export function hasAppAccess(): boolean {
+  return !appDenied;
+}
+
+export function isLoaded(): boolean {
+  return Boolean(window.user);
+}
+
+export function isGuest(): boolean {
+  return window.user === GUEST;
+}
+
+export function canRead(doctype: DocTypeName): boolean {
+  return window.can_read?.includes(doctype) ?? false;
+}
+
+export function canWrite(doctype: DocTypeName): boolean {
+  return window.can_write?.includes(doctype) ?? false;
+}
+
+export function canCreate(doctype: DocTypeName): boolean {
+  return window.can_create?.includes(doctype) ?? false;
+}
+
+/** True when the user can read every doctype, like an API that checks each one. */
+export function canReadAll(...doctypes: DocTypeName[]): boolean {
+  return doctypes.every(canRead);
+}

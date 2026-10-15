@@ -4,6 +4,8 @@ Entry point for AI coding agents (Claude Code, Copilot, Cursor, Codex, Zed, Aide
 
 Opensource recruitment / ATS built on top of **Frappe HRMS** and **ERPNext**. Backend is a Frappe app (`next_hire`); frontend is a Vue 3 + frappe-ui SPA mounted at `/next-hire`.
 
+**Read [docs/](docs/README.md) before you start.** It records the architecture, access control, frontend status and local setup. Update it in the same PR when you change any of those. Each page also has a `README.md` in its folder (`frontend/src/pages/<page>/`) with its endpoints and calculations; put page details there, not in `docs/architecture.md`.
+
 ---
 
 ## 1. Repo layout
@@ -24,6 +26,7 @@ next_hire/
 │   │   ├── pages/          # route components
 │   │   └── App.vue
 │   └── vite.config.ts
+├── docs/                   # architecture, access control, frontend, setup — read first
 ├── .claude/skills/         # symlinks to .agents/skills (Frappe skills)
 ├── .agents/skills/         # Frappe/skills + anything else we install
 ├── skills-lock.json        # pinned skill versions
@@ -83,6 +86,9 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - **Attribute candidate activity to the real Website User**, not "Guest" / "Administrator".
 - **Compute derived scores**, don't let users enter both overall and per-question.
 - **Use frappe-ui components and design tokens.** No hardcoded colors/spacing in Vue.
+- **Keep page state in the URL.** Tabs, filters, search, sort, date ranges and views use `useQueryState` / `useQueryJson`, so every view can be shared. See [docs/frontend.md](docs/frontend.md#page-state-in-the-url).
+- **Keep every list bounded.** Paged lists, menus that load the top 10 and search the rest, grouped queries. See [docs/performance.md](docs/performance.md).
+- **Show every wait and every error.** A loading state gets a skeleton, a spinner or a button's `loading`. A failed request shows a toast through `showError`. See [docs/frontend.md](docs/frontend.md#wait-states-and-errors).
 
 ## 5. Don't
 
@@ -90,6 +96,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Don't commit `site_config.json`, `.env`, API keys, or any secrets.
 - Don't change **migrations or fixtures** without review.
 - Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`.
+- Don't depend on private or company-specific apps. Optional integrations use open-source apps only (for example `frappe_appointment`), behind a `frappe.get_installed_apps()` check.
 - Don't short-circuit permissions with raw SQL or `ignore_permissions=True` without justification.
 - Don't hardcode interview stages, roles, or workflow states anywhere in UI or API.
 
@@ -97,6 +104,8 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 
 - Python 3.14, Frappe 16, tabs for Python indentation (ruff format), double quotes.
 - Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
+- Frontend folders: `src/components/` holds only components that more than one page uses. A page with its own parts is a folder, `src/pages/<page>/index.vue`, with its `components/` and `utils/` beside it (see `src/pages/dashboard/`). Move code to the shared folders only when a second page needs it. See [docs/architecture.md](docs/architecture.md#where-frontend-code-goes).
+- Constants (doctype names, routes, fixed values) live in `next_hire/constants.py` and `frontend/src/constants.ts`. Import them; do not repeat the literal string. See [docs/architecture.md](docs/architecture.md#constants).
 - Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
 
 ## 7. Git & PR rules

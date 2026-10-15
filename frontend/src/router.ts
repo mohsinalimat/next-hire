@@ -1,10 +1,190 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { ref } from "vue";
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalizedLoaded,
+  type RouteRecordRaw,
+} from "vue-router";
+import { APP_ROUTE, DocType, LOGIN_ROUTE, type DocTypeName } from "./constants";
+import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
+import { showErrorPage } from "./data/error";
+
+declare module "vue-router" {
+  interface RouteMeta {
+    doctype?: DocTypeName;
+    title?: string;
+    /** "blank" renders the page without the sidebar. */
+    layout?: "blank";
+    /**
+     * The page fills the content area and scrolls its own sections.
+     */
+    fill?: boolean;
+    /** Show the route in the sidebar. */
+    nav?: { label: string; icon: string; section?: string };
+  }
+}
+
+const ComingSoon = () => import("./pages/ComingSoon.vue");
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: "/",
+    name: "Home",
+    component: () => import("./pages/home/index.vue"),
+    meta: { nav: { label: "Home", icon: "lucide-house" } },
+  },
+  {
+    path: "/dashboard",
+    name: "Dashboard",
+    component: () => import("./pages/dashboard/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      nav: { label: "Dashboard", icon: "lucide-layout-grid" },
+    },
+  },
+  {
+    path: "/jobs",
+    name: "Jobs",
+    component: () => import("./pages/jobs/index.vue"),
+    meta: {
+      doctype: DocType.JOB_OPENING,
+      title: "Jobs",
+      fill: true,
+      nav: { label: "Jobs", icon: "lucide-inbox" },
+    },
+  },
+  {
+    path: "/candidates",
+    name: "Candidates",
+    component: () => import("./pages/candidates/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Candidates",
+      fill: true,
+      nav: { label: "Candidates", icon: "lucide-user-round" },
+    },
+  },
+  {
+    path: "/calendar",
+    name: "Calendar",
+    component: ComingSoon,
+    meta: {
+      doctype: DocType.INTERVIEW,
+      title: "Calendar",
+      nav: { label: "Calendar", icon: "lucide-calendar" },
+    },
+  },
+  {
+    path: "/tasks",
+    name: "Tasks",
+    component: ComingSoon,
+    meta: {
+      doctype: DocType.TODO,
+      title: "Tasks",
+      nav: { label: "Tasks", icon: "lucide-list-checks" },
+    },
+  },
+  {
+    // Messages are with candidates, so they need the candidate permission.
+    path: "/messages",
+    name: "Messages",
+    component: ComingSoon,
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Messages",
+      nav: { label: "Messages", icon: "lucide-message-square-text" },
+    },
+  },
+  {
+    path: "/job-pipeline",
+    name: "JobPipeline",
+    component: ComingSoon,
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Job pipeline",
+      nav: {
+        label: "Job pipeline",
+        icon: "lucide-route",
+        section: "Analytics",
+      },
+    },
+  },
+  {
+    path: "/:path(.*)*",
+    name: "NotFound",
+    component: () => import("./pages/NotFound.vue"),
+    meta: { layout: "blank" },
+  },
+];
 
 export const router = createRouter({
-  // The same path as `frontendRoute` in vite.config.ts
-  history: createWebHistory('/next-hire'),
-  routes: [
-    { path: '/', component: () => import('./pages/Home.vue') },
-    { path: '/:path(.*)*', component: () => import('./pages/NotFound.vue') },
-  ],
-})
+  history: createWebHistory(APP_ROUTE),
+  routes,
+});
+
+/** Routes the user can open, for the sidebar. */
+export function navRoutes() {
+  return routes.filter(
+    (route) =>
+      route.meta?.nav && (!route.meta.doctype || canRead(route.meta.doctype))
+  );
+}
+
+/** True while a page change takes longer than ROUTE_SPINNER_DELAY_MS. */
+export const routeLoading = ref(false);
+const ROUTE_SPINNER_DELAY_MS = 150;
+let spinnerTimer: ReturnType<typeof setTimeout> | undefined;
+
+function stopRouteSpinner() {
+  clearTimeout(spinnerTimer);
+  routeLoading.value = false;
+}
+
+router.beforeEach(() => {
+  // Wait before showing the spinner, so fast page changes do not flicker.
+  clearTimeout(spinnerTimer);
+  spinnerTimer = setTimeout(
+    () => (routeLoading.value = true),
+    ROUTE_SPINNER_DELAY_MS
+  );
+});
+router.afterEach(stopRouteSpinner);
+
+// A failed guard or a page chunk that does not load (for example after a
+// deploy) opens the error page.
+router.onError((error) => {
+  stopRouteSpinner();
+  showErrorPage(error);
+});
+
+router.beforeEach(() => {
+  // The server refused the boot data: App.vue shows No access on every route.
+  if (!hasAppAccess()) return true;
+
+  // Only the dev server can get here without boot data: the site is down or
+  // the API proxy is missing. Never redirect to login here, that loops.
+  if (!isLoaded()) {
+    throw new Error("Next Hire could not load its boot data from the site.");
+  }
+
+  if (isGuest()) {
+    goToLogin();
+    return false;
+  }
+
+  return true;
+});
+
+export function canOpen(route: RouteLocationNormalizedLoaded): boolean {
+  const doctype = route.meta.doctype;
+  return !doctype || canRead(doctype);
+}
+
+function goToLogin() {
+  // Use the browser URL, not the route, so the target is never nested twice.
+  const { pathname, search } = window.location;
+  if (pathname.startsWith(LOGIN_ROUTE)) return;
+  window.location.href = `${LOGIN_ROUTE}?redirect-to=${encodeURIComponent(
+    pathname + search
+  )}`;
+}

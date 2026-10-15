@@ -1,3 +1,5 @@
+from next_hire.constants import APP_ROUTE
+
 app_name = "next_hire"
 app_title = "Next Hire"
 app_publisher = "rtCamp"
@@ -13,9 +15,9 @@ required_apps = ["frappe/erpnext", "frappe/hrms"]
 add_to_apps_screen = [
 	{
 		"name": "next_hire",
-		"logo": "/assets/next_hire/frontend/favicon-32x32.png",
+		"logo": f"/assets/{app_name}/frontend/images/favicon-32x32.png",
 		"title": "Next Hire",
-		"route": "/next-hire",
+		"route": APP_ROUTE,
 	}
 ]
 
@@ -262,5 +264,5 @@ add_to_apps_screen = [
 
 # Load the frontend on every path under /next-hire
 website_route_rules = [
-	{"from_route": "/next-hire/<path:app_path>", "to_route": "next-hire"},
+	{"from_route": f"{APP_ROUTE}/<path:app_path>", "to_route": APP_ROUTE.lstrip("/")},
 ]
