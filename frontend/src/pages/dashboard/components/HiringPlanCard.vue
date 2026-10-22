@@ -50,7 +50,7 @@ const months = computed(() =>
 <template>
 	<SectionCard
 		title="Hiring plan vs actual"
-		info="Plan: the vacancies of the Staffing Plans, split evenly over each plan's months. Actual: accepted job offers."
+		info="Plan: the vacancies of the submitted Staffing Plans, split evenly over each plan's months. Actual: candidates who joined, by their joining date."
 	>
 		<template #actions>
 			<span class="flex gap-3 text-2xs text-ink-gray-6">
