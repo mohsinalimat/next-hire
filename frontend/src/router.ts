@@ -6,6 +6,7 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import { APP_ROUTE, DocType, LOGIN_ROUTE, type DocTypeName } from "./constants";
+import { SETUP_PAGES, type SetupPage } from "./data/setup";
 import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
 import { showErrorPage } from "./data/error";
 
@@ -21,6 +22,10 @@ declare module "vue-router" {
     fill?: boolean;
     /** Show the route in the sidebar. */
     nav?: { label: string; icon: string; section?: string };
+    /** The sidebar item to mark active on a page that has none, by route name. */
+    navParent?: string;
+    /** A Setup page: the doctype it lists (`pages/setup/index.vue`). */
+    setup?: SetupPage;
   }
 }
 
@@ -54,6 +59,17 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: "/jobs/:name",
+    name: "Job",
+    component: () => import("./pages/job/index.vue"),
+    meta: {
+      doctype: DocType.JOB_OPENING,
+      title: "Job",
+      fill: true,
+      navParent: "Jobs",
+    },
+  },
+  {
     path: "/candidates",
     name: "Candidates",
     component: () => import("./pages/candidates/index.vue"),
@@ -65,6 +81,17 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: "/candidates/:name",
+    name: "Candidate",
+    component: () => import("./pages/candidate/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Candidate",
+      fill: true,
+      navParent: "Candidates",
+    },
+  },
+  {
     path: "/calendar",
     name: "Calendar",
     component: ComingSoon,
@@ -72,27 +99,6 @@ const routes: RouteRecordRaw[] = [
       doctype: DocType.INTERVIEW,
       title: "Calendar",
       nav: { label: "Calendar", icon: "lucide-calendar" },
-    },
-  },
-  {
-    path: "/tasks",
-    name: "Tasks",
-    component: ComingSoon,
-    meta: {
-      doctype: DocType.TODO,
-      title: "Tasks",
-      nav: { label: "Tasks", icon: "lucide-list-checks" },
-    },
-  },
-  {
-    // Messages are with candidates, so they need the candidate permission.
-    path: "/messages",
-    name: "Messages",
-    component: ComingSoon,
-    meta: {
-      doctype: DocType.JOB_APPLICANT,
-      title: "Messages",
-      nav: { label: "Messages", icon: "lucide-message-square-text" },
     },
   },
   {
@@ -109,6 +115,35 @@ const routes: RouteRecordRaw[] = [
       },
     },
   },
+  {
+    path: "/setup/staffing-plans",
+    name: "StaffingPlans",
+    component: () => import("./pages/staffing-plans/index.vue"),
+    meta: {
+      doctype: DocType.STAFFING_PLAN,
+      title: "Staffing plans",
+      fill: true,
+      nav: {
+        label: "Staffing plans",
+        icon: "lucide-clipboard-list",
+        section: "Setup",
+      },
+    },
+  },
+  ...SETUP_PAGES.map(
+    (page): RouteRecordRaw => ({
+      path: `/setup/${page.path}`,
+      name: page.name,
+      component: () => import("./pages/setup/index.vue"),
+      meta: {
+        doctype: page.doctype,
+        title: page.plural,
+        fill: true,
+        setup: page,
+        nav: { label: page.plural, icon: page.icon, section: "Setup" },
+      },
+    })
+  ),
   {
     path: "/:path(.*)*",
     name: "NotFound",

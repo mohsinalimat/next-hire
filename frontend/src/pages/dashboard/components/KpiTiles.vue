@@ -19,7 +19,7 @@ type Tile = {
 
 const tiles: Tile[] = [
 	{ key: "open_jobs", label: "Open Jobs", format: String },
-	{ key: "hires", label: "Total Hires", format: String },
+	{ key: "hires", label: "Joined", format: String },
 	{ key: "applications", label: "Received Applications", format: String },
 	{
 		key: "avg_time_to_hire",

@@ -9,7 +9,7 @@ from frappe.tests import IntegrationTestCase, set_user
 from frappe.utils import now_datetime, today
 
 from next_hire.api import dashboard as api
-from next_hire.constants import JOB_APPLICANT, JOB_APPLICANT_OPEN, JOB_OFFER, JOB_OPENING
+from next_hire.constants import EMPLOYEE, JOB_APPLICANT, JOB_APPLICANT_OPEN, JOB_OFFER, JOB_OPENING
 from next_hire.tests.test_boot import make_user
 from next_hire.utils import MAX_PERIOD_DAYS, Period, buckets
 
@@ -22,9 +22,7 @@ ENDPOINTS = (
 	"get_hires_by_department",
 	"get_hiring_plan",
 	"get_time_to_hire",
-	"get_time_to_fill",
 	"get_job_pipeline",
-	"get_job_openings",
 )
 
 
@@ -97,7 +95,7 @@ class TestDashboardAccess(IntegrationTestCase):
 
 	def test_summary_leaves_out_tiles_the_user_cannot_read(self):
 		def has_permission(doctype, ptype="read", *args, **kwargs):
-			return doctype not in (JOB_OFFER, JOB_OPENING)
+			return doctype not in (EMPLOYEE, JOB_OFFER, JOB_OPENING)
 
 		with patch("next_hire.api.dashboard.frappe.has_permission", side_effect=has_permission):
 			summary = api.get_summary()
@@ -113,7 +111,15 @@ class TestDashboardCounts(IntegrationTestCase):
 		applications = api.get_applications()
 		self.assertEqual(applications["total"], before + 1)
 		self.assertEqual(sum(row["count"] for row in applications["rows"]), applications["total"])
-		self.assertEqual(api.get_funnel()[0]["count"], applications["total"])
+		funnel = api.get_funnel()
+		# Without Recruitment Funnel steps the funnel is empty; with them, Applied comes first.
+		if funnel:
+			self.assertEqual(funnel[0]["count"], applications["total"])
 
 	def test_table_page_size_is_capped(self):
-		self.assertLessEqual(len(api.get_job_openings(limit=10_000)["rows"]), 100)
+		self.assertLessEqual(len(api.get_job_pipeline(limit=10_000)["rows"]), 100)
+
+	def test_source_bucket(self):
+		self.assertEqual(api._source_key("Employee Referral", "google"), ("Employee Referral", None))
+		self.assertEqual(api._source_key(None, " Google "), ("google", "campaign"))
+		self.assertEqual(api._source_key("", ""), (None, None))

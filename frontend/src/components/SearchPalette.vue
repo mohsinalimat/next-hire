@@ -12,7 +12,9 @@ import {
 import { DocType, type DocTypeName } from "../constants";
 import { canRead } from "../data/boot";
 import { showError } from "../data/notify";
-import { deskUrl } from "../data/desk";
+import { useRouter } from "vue-router";
+import { candidateRoute } from "../data/candidates";
+import { jobRoute } from "../data/jobs";
 import StatusBadge from "./StatusBadge.vue";
 
 interface CandidateResult {
@@ -34,6 +36,7 @@ const MIN_QUERY_LENGTH = 2;
 const LIMIT = 8;
 
 const open = defineModel<boolean>("open", { default: false });
+const router = useRouter();
 const query = ref("");
 const loading = ref(false);
 const candidates = ref<CandidateResult[]>([]);
@@ -114,12 +117,12 @@ function candidateMeta(candidate: CandidateResult): string {
 	return [candidate.email_id, candidate.designation].filter(Boolean).join(" · ");
 }
 
-// A click follows the row's link, which opens Desk in a new tab. A pick with the
-// keyboard (Enter) does the same here. Values are "<doctype>|<name>".
-function openPicked(value: unknown, event: { detail?: { originalEvent?: Event } }) {
-	if (event.detail?.originalEvent instanceof MouseEvent) return;
-	const [doctype, ...name] = String(value).split("|");
-	window.open(deskUrl(doctype, name.join("|")), "_blank", "noopener");
+// A pick, by click or Enter, opens the Candidate or Job page. Values are "<doctype>|<name>".
+function openPicked(value: unknown) {
+	const [doctype, ...parts] = String(value).split("|");
+	const name = parts.join("|");
+	open.value = false;
+	router.push(doctype === DocType.JOB_OPENING ? jobRoute(name) : candidateRoute(name));
 }
 </script>
 
@@ -150,10 +153,6 @@ function openPicked(value: unknown, event: { detail?: { originalEvent?: Event } 
 					:key="candidate.name"
 					:value="`${DocType.JOB_APPLICANT}|${candidate.name}`"
 					:label="candidate.applicant_name"
-					as="a"
-					:href="deskUrl(DocType.JOB_APPLICANT, candidate.name)"
-					target="_blank"
-					rel="noopener"
 				>
 					<template #prefix>
 						<Avatar
@@ -185,10 +184,6 @@ function openPicked(value: unknown, event: { detail?: { originalEvent?: Event } 
 					:key="job.name"
 					:value="`${DocType.JOB_OPENING}|${job.name}`"
 					:label="job.job_title"
-					as="a"
-					:href="deskUrl(DocType.JOB_OPENING, job.name)"
-					target="_blank"
-					rel="noopener"
 				>
 					<template #prefix>
 						<span

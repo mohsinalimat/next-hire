@@ -1,4 +1,6 @@
+import { call, toast } from "frappe-ui";
 import { useCachedCall } from "../../../data/call";
+import { showError } from "../../../data/notify";
 import type { Person } from "../../../data/people";
 
 export type { Person };
@@ -40,7 +42,8 @@ export type Interviews = {
     status: string;
     from_time: string | null;
     to_time: string | null;
-    interviewers: Person[];
+    /** `accepted`: accepted the calendar invite of the interview. */
+    interviewers: (Person & { accepted: boolean })[];
   })[];
 };
 
@@ -61,6 +64,10 @@ export type ApplicantsToReview = {
     source: string | null;
     /** A fraction of 5 stars, 0 when not rated. */
     applicant_rating: number | null;
+    /** 0 to 100, null when no match provider could score the candidate. */
+    match_score: number | null;
+    /** Applied within the New window of Next Hire Settings. */
+    is_new: boolean;
     creation: string;
   }[];
 };
@@ -81,6 +88,8 @@ export type Tasks = {
 
 export type Offers = {
   waiting: number;
+  /** A Job Offer Reminder Template is set in Next Hire Settings. */
+  can_nudge: boolean;
   rows: {
     name: string;
     job_applicant: string;
@@ -88,6 +97,8 @@ export type Offers = {
     designation: string | null;
     offer_date: string | null;
     days_waiting: number | null;
+    /** Days until the offer expires (negative once expired). Null without an expiry setting. */
+    expires_in: number | null;
   }[];
   history_days: number;
   history: { accepted: number; rejected: number; waiting: number };
@@ -95,6 +106,8 @@ export type Offers = {
 
 export type PendingFeedback = {
   total: number;
+  /** The feedback reminder template is set in HR Settings. */
+  can_remind: boolean;
   overdue: number;
   avg_days_to_submit: number | null;
   rows: (InterviewRow & { interviewer: Person; days_late: number })[];
@@ -109,3 +122,18 @@ export type TimeOff = {
   employee: string | null;
   rows: { leave_type: string; remaining: number; total: number }[];
 };
+
+/** Sends a reminder email. Returns true when it was sent; shows the error otherwise. */
+export async function sendReminder(
+  method: "nudge_offer" | "remind_feedback",
+  params: Record<string, string>
+): Promise<boolean> {
+  try {
+    await call(API + method, params);
+    toast.success("Reminder sent");
+    return true;
+  } catch (error) {
+    showError(error, "Could not send the reminder");
+    return false;
+  }
+}

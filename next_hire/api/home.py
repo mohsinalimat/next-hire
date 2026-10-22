@@ -13,11 +13,15 @@ from frappe import _
 from frappe.utils import cint, get_datetime, getdate, now_datetime, strip_html, today
 
 from next_hire.constants import (
+	COMMUNICATION,
 	EMPLOYEE,
+	EVENT,
+	EVENT_ATTENDING,
+	EVENT_PARTICIPANTS,
 	HIRING_DOCTYPES,
+	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
-	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
@@ -32,7 +36,10 @@ from next_hire.constants import (
 	LEAVE_APPROVED,
 	TODO,
 	TODO_OPEN,
+	USER,
 )
+from next_hire.email import send_template
+from next_hire.settings import fresh_since, get_settings
 from next_hire.utils import (
 	COUNT,
 	NOT_CANCELLED,
@@ -41,7 +48,9 @@ from next_hire.utils import (
 	check_read,
 	count,
 	count_by,
+	interview_panels,
 	page_size,
+	submitted_feedback,
 	user_info,
 )
 
@@ -106,6 +115,8 @@ def get_summary() -> dict:
 			"value": count(JOB_OFFER, awaiting),
 			"sent": count(JOB_OFFER, [*awaiting, last_7_days.date_filter("offer_date")]),
 		}
+
+	if _can_read(EMPLOYEE):
 		summary["hires"] = _metric(_count_hires(last_30_days), _count_hires(last_30_days.previous))
 
 	if _can_read(TODO):
@@ -144,8 +155,9 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 		order_by=order_by,
 		limit=MAX_INTERVIEW_ROWS,
 	)
-	panels = _panels([row.name for row in interviews])
+	panels = interview_panels([row.name for row in interviews])
 	people = user_info(user for users in panels.values() for user in users)
+	accepted = _accepted_invites([row.name for row in interviews])
 	return {
 		"rows": [
 			{
@@ -153,7 +165,11 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 				"status": row.status,
 				"from_time": _time(row.from_time),
 				"to_time": _time(row.to_time),
-				"interviewers": [people[user] for user in panels.get(row.name, []) if user in people],
+				"interviewers": [
+					{**people[user], "accepted": (row.name, user) in accepted}
+					for user in panels.get(row.name, [])
+					if user in people
+				],
 			}
 			for row in interviews
 		]
@@ -181,13 +197,30 @@ def get_interview_days(from_date: str, to_date: str) -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def get_out_of_office() -> dict:
-	"""People on approved leave today."""
-	check_read(LEAVE_APPLICATION)
+	"""Interviewers of today's interviews who are on approved leave today."""
+	check_read(LEAVE_APPLICATION, INTERVIEW)
 	current = getdate(today())
+	interviews = frappe.get_list(
+		INTERVIEW,
+		filters=[["scheduled_on", "=", current], ["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
+		pluck="name",
+		order_by=None,
+	)
+	interviewers = {user for users in interview_panels(interviews).values() for user in users}
+	# Employee is read without its permissions: only the link from user to employee is
+	# used, to find the leave below, which is read with the user's permissions.
+	employees = (
+		frappe.get_all(EMPLOYEE, filters={"user_id": ["in", list(interviewers)]}, pluck="name")
+		if interviewers
+		else []
+	)
+	if not employees:
+		return {"total": 0, "people": []}
 	leaves = frappe.get_list(
 		LEAVE_APPLICATION,
 		fields=["employee", "employee_name"],
 		filters=[
+			["employee", "in", employees],
 			["status", "=", LEAVE_APPROVED],
 			["from_date", "<=", current],
 			["to_date", ">=", current],
@@ -207,10 +240,11 @@ def get_out_of_office() -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def get_applicants_to_review(limit: int = 4) -> dict:
-	"""The newest Open applications, and how many came in the last 7 days."""
+	"""The newest Open applications, and how many of them are new (the New window of
+	Next Hire Settings)."""
 	check_read(JOB_APPLICANT)
-	current = getdate(today())
 	open_status = ["status", "=", JOB_APPLICANT_OPEN]
+	since = fresh_since()
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=[
@@ -220,16 +254,27 @@ def get_applicants_to_review(limit: int = 4) -> dict:
 			"job_title.job_title as job_name",
 			"source",
 			"applicant_rating",
+			"custom_nh_match_score as match_score",
+			"custom_nh_match_details as match_details",
 			"creation",
 		],
 		filters=[open_status],
 		order_by="creation desc",
 		limit=page_size(limit, 10),
 	)
-	since = current - timedelta(days=6)
 	return {
-		"new": count(JOB_APPLICANT, [open_status, ["creation", ">=", f"{since} 00:00:00"]]),
-		"rows": rows,
+		"new": count(JOB_APPLICANT, [open_status, ["creation", ">=", since]]) if since else 0,
+		"rows": [_review_row(row, since) for row in rows],
+	}
+
+
+def _review_row(row: frappe._dict, since) -> dict:
+	details = row.pop("match_details")
+	return {
+		**row,
+		# No provider result means no score. A Percent column stores empty as 0.
+		"match_score": row.match_score if details else None,
+		"is_new": bool(since) and get_datetime(row.creation) >= since,
 	}
 
 
@@ -296,10 +341,19 @@ def get_offers(limit: int = 3) -> dict:
 	)
 	since = current - timedelta(days=OFFER_HISTORY_DAYS - 1)
 	history = count_by(JOB_OFFER, "status", [SUBMITTED, ["offer_date", ">=", since]])
+	settings = get_settings()
+	expiry_days = cint(settings.offer_expiry_days)
 	return {
 		"waiting": count(JOB_OFFER, awaiting),
+		"can_nudge": bool(settings.offer_reminder_template),
 		"rows": [
-			{**row, "days_waiting": (current - getdate(row.offer_date)).days if row.offer_date else None}
+			{
+				**row,
+				"days_waiting": (current - getdate(row.offer_date)).days if row.offer_date else None,
+				"expires_in": (getdate(row.offer_date) + timedelta(days=expiry_days) - current).days
+				if expiry_days and row.offer_date
+				else None,
+			}
 			for row in rows
 		],
 		"history_days": OFFER_HISTORY_DAYS,
@@ -318,8 +372,8 @@ def get_pending_feedback(limit: int = 5) -> dict:
 	check_read(INTERVIEW)
 	current = getdate(today())
 	interviews = _held_interviews()
-	submitted = _submitted_feedback([row.name for row in interviews])
-	panels = _panels([row.name for row in interviews])
+	submitted = submitted_feedback([row.name for row in interviews])
+	panels = interview_panels([row.name for row in interviews])
 
 	missing = [
 		(row, interviewer)
@@ -332,6 +386,9 @@ def get_pending_feedback(limit: int = 5) -> dict:
 	people = user_info(interviewer for _row, interviewer in shown)
 	return {
 		"total": len(missing),
+		"can_remind": bool(
+			frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
+		),
 		"overdue": sum(1 for row, _interviewer in missing if getdate(row.scheduled_on) < current),
 		"avg_days_to_submit": _average_feedback_days()
 		if frappe.has_permission(INTERVIEW_FEEDBACK, "read")
@@ -354,8 +411,8 @@ def get_evaluations() -> dict:
 	check_read(INTERVIEW)
 	interviews = _held_interviews()
 	names = [row.name for row in interviews]
-	submitted = _submitted_feedback(names)
-	panels = _panels(names)
+	submitted = submitted_feedback(names)
+	panels = interview_panels(names)
 
 	rows = []
 	for row in reversed(interviews):
@@ -397,6 +454,98 @@ def get_time_off() -> dict:
 			for leave_type, details in allocation.items()
 		],
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def nudge_offer(name: str) -> None:
+	"""Email the candidate the Job Offer Reminder Template of Next Hire Settings, about
+	an offer waiting for a reply. At most once a day per offer."""
+	frappe.has_permission(JOB_OFFER, "email", doc=name, throw=True)
+	template = get_settings().offer_reminder_template
+	if not template:
+		frappe.throw(_("Set a Job Offer Reminder Template in Next Hire Settings first"))
+	offer = frappe.get_doc(JOB_OFFER, name)
+	if offer.docstatus != 1 or offer.status != JOB_OFFER_AWAITING:
+		frappe.throw(_("Only an offer waiting for a reply can be nudged"))
+	if not offer.applicant_email:
+		frappe.throw(_("The offer has no candidate email"))
+	_check_once_a_day(JOB_OFFER, name, offer.applicant_email)
+	send_template(template, [offer.applicant_email], offer.as_dict(), JOB_OFFER, name)
+
+
+@frappe.whitelist(methods=["POST"])
+def remind_feedback(interview: str, interviewer: str) -> None:
+	"""Email one panel member the stock HRMS feedback reminder template (HR Settings),
+	for an interview they have not given feedback on. At most once a day per person
+	and interview."""
+	frappe.has_permission(INTERVIEW, "email", doc=interview, throw=True)
+	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
+	if not template:
+		frappe.throw(_("Set the Interview Feedback Reminder template in HR Settings first"))
+	if interviewer not in interview_panels([interview]).get(interview, []):
+		frappe.throw(_("{0} is not on the panel of this interview").format(interviewer))
+	if (interview, interviewer) in submitted_feedback([interview]):
+		frappe.throw(_("{0} has already given feedback").format(interviewer))
+	email = frappe.db.get_value(USER, interviewer, "email")
+	if not email:
+		frappe.throw(_("{0} has no email address").format(interviewer))
+	_check_once_a_day(INTERVIEW, interview, email)
+	doc = frappe.get_doc(INTERVIEW, interview)
+	send_template(template, [email], doc.as_dict(), INTERVIEW, interview)
+
+
+def _check_once_a_day(doctype: str, name: str, email: str) -> None:
+	"""Refuse a second reminder to the same person about the same document within a day."""
+	since = now_datetime() - timedelta(days=1)
+	if frappe.db.exists(
+		COMMUNICATION,
+		{
+			"reference_doctype": doctype,
+			"reference_name": name,
+			"sent_or_received": "Sent",
+			"recipients": ["like", f"%{email}%"],
+			"creation": [">=", since],
+		},
+	):
+		frappe.throw(_("A reminder was already sent to {0} in the last 24 hours").format(email))
+
+
+def _accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
+	"""The (interview, interviewer) pairs who accepted the calendar invite.
+
+	Reads the stock Event linked to the interview (`reference_doctype` Interview) and
+	its participants marked Attending "Yes". Event and its participants are read
+	without their permissions, the same as `submitted_feedback`: only who accepted
+	is returned, for interviews the user can read.
+	"""
+	if not interview_names:
+		return set()
+	events = {
+		row.name: row.reference_docname
+		for row in frappe.get_all(
+			EVENT,
+			fields=["name", "reference_docname"],
+			filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
+		)
+	}
+	if not events:
+		return set()
+	rows = frappe.get_all(
+		EVENT_PARTICIPANTS,
+		fields=["parent", "email"],
+		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": EVENT_ATTENDING},
+	)
+	emails = {row.email for row in rows if row.email}
+	users = (
+		dict(
+			frappe.get_all(
+				USER, fields=["email", "name"], filters={"email": ["in", list(emails)]}, as_list=True
+			)
+		)
+		if emails
+		else {}
+	)
+	return {(events[row.parent], users.get(row.email, row.email)) for row in rows}
 
 
 # Interview fields every interview row shows. The applicant name and job title come
@@ -449,43 +598,6 @@ def _ended(interview: frappe._dict, now: datetime) -> bool:
 		return day < now.date()
 	end = _as_time(interview.to_time)
 	return end is not None and datetime.combine(day, end) <= now
-
-
-def _submitted_feedback(interview_names: list[str]) -> set[tuple[str, str]]:
-	"""The (interview, interviewer) pairs with submitted feedback.
-
-	Reads Interview Feedback without the doctype permissions: an interviewer can read
-	only their own feedback, so the panel progress would look incomplete to them. This
-	returns only who submitted, never the feedback, and only for interviews the user
-	can read.
-	"""
-	if not interview_names:
-		return set()
-	return {
-		(row.interview, row.interviewer)
-		for row in frappe.get_all(
-			INTERVIEW_FEEDBACK,
-			fields=["interview", "interviewer"],
-			filters=[["interview", "in", interview_names], SUBMITTED],
-		)
-	}
-
-
-def _panels(interview_names: list[str]) -> dict[str, list[str]]:
-	"""The interviewers of each interview, in the order of the panel table."""
-	if not interview_names:
-		return {}
-	panels = defaultdict(list)
-	for row in frappe.get_list(
-		INTERVIEW_DETAIL,
-		fields=["parent", "interviewer"],
-		filters=[["parent", "in", interview_names]],
-		parent_doctype=INTERVIEW,
-		order_by="idx asc",
-	):
-		if row.interviewer and row.interviewer not in panels[row.parent]:
-			panels[row.parent].append(row.interviewer)
-	return panels
 
 
 def _average_feedback_days() -> float | None:
@@ -554,9 +666,8 @@ def _count_interviews(period: Period) -> int:
 
 
 def _count_hires(period: Period) -> int:
-	return count(
-		JOB_OFFER, [["status", "=", JOB_OFFER_ACCEPTED], period.date_filter("offer_date"), SUBMITTED]
-	)
+	"""Candidates who joined in the period: an Employee linked to their Job Applicant."""
+	return count(EMPLOYEE, [["job_applicant", "is", "set"], period.date_filter("date_of_joining")])
 
 
 def _can_read(doctype: str) -> bool:

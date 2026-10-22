@@ -1,0 +1,173 @@
+{
+ "actions": [],
+ "creation": "2026-10-14 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "candidates_section",
+  "fresh_days",
+  "offers_section",
+  "offer_expiry_days",
+  "offer_reminder_template",
+  "stage_emails_section",
+  "stage_email_mode",
+  "jobs_section",
+  "hiring_manager_role",
+  "default_pipeline_template",
+  "assignments_section",
+  "assignment_stage",
+  "assignment_status",
+  "careers_section",
+  "careers_site_url",
+  "careers_job_path",
+  "referral_parameter"
+ ],
+ "fields": [
+  {
+   "fieldname": "candidates_section",
+   "fieldtype": "Section Break",
+   "label": "Candidates"
+  },
+  {
+   "fieldname": "fresh_days",
+   "fieldtype": "Int",
+   "label": "New For (Working Days)",
+   "default": "1",
+   "non_negative": 1,
+   "description": "An applicant counts as new for this many working days (Monday to Friday) after they apply. 1 means the last 24 hours, and an application from Friday stays new until Monday."
+  },
+  {
+   "fieldname": "offers_section",
+   "fieldtype": "Section Break",
+   "label": "Job Offers"
+  },
+  {
+   "fieldname": "offer_expiry_days",
+   "fieldtype": "Int",
+   "label": "Job Offer Expiry (Days)",
+   "non_negative": 1,
+   "description": "Days a job offer stays valid after its offer date. Leave empty for offers that do not expire."
+  },
+  {
+   "fieldname": "offer_reminder_template",
+   "fieldtype": "Link",
+   "label": "Job Offer Reminder Template",
+   "options": "Email Template",
+   "description": "Sent to the candidate by the Nudge button on offers waiting for a reply. Rendered with the Job Offer."
+  },
+  {
+   "fieldname": "stage_emails_section",
+   "fieldtype": "Section Break",
+   "label": "Stage Emails"
+  },
+  {
+   "fieldname": "stage_email_mode",
+   "fieldtype": "Select",
+   "label": "Stage Emails",
+   "options": "Ask before sending\nSend automatically",
+   "default": "Ask before sending",
+   "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
+  },
+  {
+   "fieldname": "jobs_section",
+   "fieldtype": "Section Break",
+   "label": "Jobs"
+  },
+  {
+   "default": "HR Manager",
+   "description": "The Hiring Manager picker on a job lists only users with this role. Leave empty to list every desk user.",
+   "fieldname": "hiring_manager_role",
+   "fieldtype": "Link",
+   "label": "Hiring Manager Role",
+   "options": "Role"
+  },
+  {
+   "fieldname": "default_pipeline_template",
+   "fieldtype": "Link",
+   "label": "Default Pipeline Template",
+   "options": "Interview Pipeline Template",
+   "description": "A new job without stages gets the stages of this template."
+  },
+  {
+   "fieldname": "assignments_section",
+   "fieldtype": "Section Break",
+   "label": "Assignments"
+  },
+  {
+   "fieldname": "assignment_stage",
+   "fieldtype": "Link",
+   "label": "Assignment Stage",
+   "options": "Interview Stage",
+   "description": "Entering this stage starts the job's assignment: the candidate gets the status below and a deadline of the job's Days to Complete. Leave empty for no assignment step."
+  },
+  {
+   "fieldname": "assignment_status",
+   "fieldtype": "Data",
+   "label": "Assignment Status",
+   "depends_on": "assignment_stage",
+   "description": "The Job Applicant status a candidate gets on entering the assignment stage, for example Waiting For Response. Leave empty to keep the status."
+  },
+  {
+   "fieldname": "careers_section",
+   "fieldtype": "Section Break",
+   "label": "Careers Site"
+  },
+  {
+   "fieldname": "careers_site_url",
+   "fieldtype": "Data",
+   "options": "URL",
+   "label": "Careers Site URL",
+   "description": "Where candidates see your jobs, for example https://careers.example.com. A job page then links to its post there and offers a referral link. Leave empty to hide both."
+  },
+  {
+   "fieldname": "careers_job_path",
+   "fieldtype": "Data",
+   "label": "Job Page Path",
+   "default": "/job/{name}/",
+   "depends_on": "careers_site_url",
+   "description": "The path of a job's post on the careers site. {name} is the Job Opening ID and {route} its route."
+  },
+  {
+   "fieldname": "referral_parameter",
+   "fieldtype": "Data",
+   "label": "Referral Parameter",
+   "default": "ref",
+   "depends_on": "careers_site_url",
+   "description": "The query parameter of a referral link. Its value is the referring Employee's ID, which the careers site saves as the applicant's Source Name."
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-10-21 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Next Hire",
+ "name": "Next Hire Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager",
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "read": 1,
+   "role": "HR Manager",
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "read": 1,
+   "role": "HR User",
+   "print": 1,
+   "email": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

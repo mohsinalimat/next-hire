@@ -47,7 +47,7 @@ const ring = computed(() => {
 </script>
 
 <template>
-	<SectionCard title="Hires by department" info="Accepted job offers in this period.">
+	<SectionCard title="Hires by department" info="Candidates who joined in this period.">
 		<DataState
 			:loading="hires.pending"
 			:refreshing="hires.refreshing"
@@ -65,7 +65,7 @@ const ring = computed(() => {
 					:style="{ background: ring }"
 				>
 					<div
-						class="flex size-24 flex-col items-center justify-center gap-0.5 rounded-full bg-surface-base"
+						class="flex size-24 flex-col items-center justify-center gap-0.5 rounded-full bg-[var(--nh-card-bg,var(--surface-base))]"
 					>
 						<span class="text-lg font-semibold text-ink-gray-9">{{ total }}</span>
 						<span class="text-2xs text-ink-gray-6">Total Hires</span>

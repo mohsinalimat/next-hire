@@ -1,0 +1,586 @@
+"""Candidate page endpoints: the profile, interviews and feedback, documents and activity.
+
+Each endpoint first checks that the user can read the Job Applicant. Interviews,
+feedback and offers are read through `frappe.get_list`, so their own permissions
+apply: a user who cannot read them gets None for that part.
+
+The candidate's stage is `custom_nh_stage`, one of the stages of their job (see
+`next_hire.pipeline`). The journey shows the job's stages (see `_journey`).
+"""
+
+import json
+from html import unescape
+
+import frappe
+from frappe import _
+from frappe.utils import cint, flt, getdate, strip_html, today
+
+from next_hire.constants import (
+	COMMENT,
+	COMMUNICATION,
+	FILE,
+	INTERVIEW,
+	INTERVIEW_FEEDBACK,
+	INTERVIEW_UNDECIDED,
+	JOB_APPLICANT,
+	JOB_OFFER,
+	JOB_OPENING,
+	SKILL_ASSESSMENT,
+	STAGE_EMAIL_AUTO,
+	STAGE_LOG,
+	VERSION,
+)
+from next_hire.pipeline import job_stages
+from next_hire.resume import applicant_skills
+from next_hire.settings import get_settings
+from next_hire.utils import (
+	NOT_CANCELLED,
+	SUBMITTED,
+	first_assignee,
+	interview_panels,
+	page_size,
+	submitted_feedback,
+	user_info,
+)
+
+RATING_STARS = 5
+MAX_INTERVIEWS = 50
+MAX_DOCUMENTS = 100
+MAX_ACTIVITY = 100
+# Version rows read for the status history. A candidate changes status a few times.
+MAX_VERSIONS = 200
+TEXT_LENGTH = 600
+
+APPLICANT_FIELDS = [
+	"name",
+	"applicant_name",
+	"email_id",
+	"phone_number",
+	"country",
+	"designation",
+	"job_title",
+	"status",
+	"source",
+	"source_name",
+	"employee_referral",
+	"applicant_rating",
+	"cover_letter",
+	"resume_attachment",
+	"resume_link",
+	"currency",
+	"lower_range",
+	"upper_range",
+	"creation",
+	"modified",
+	"owner",
+	"_assign",
+	"custom_nh_stage",
+	"custom_nh_stage_since",
+	"custom_nh_skills",
+	"custom_nh_match_score",
+	"custom_nh_match_details",
+]
+
+
+# Sent only to users who may email the candidate. See `get_candidate`.
+PRIVATE_FIELDS = ("email_id", "phone_number", "currency", "lower_range", "upper_range")
+
+
+@frappe.whitelist(methods=["GET"])
+def get_candidate(name: str) -> dict:
+	"""The profile: applicant fields, the job, the stage journey and the latest email.
+
+	Contact details, the expected salary and emails go only to users who may email the
+	candidate (`can_email`). In stock HRMS those are the recruiting roles. An interviewer
+	who can read applicants on a site does not get them.
+	"""
+	_check_applicant(name)
+	applicant = frappe.db.get_value(JOB_APPLICANT, name, APPLICANT_FIELDS, as_dict=True)
+	can_email = _can_email(name)
+	if not can_email:
+		applicant.update({field: None for field in PRIVATE_FIELDS})
+	assignee = first_assignee(applicant._assign)
+	history = _status_history(applicant)
+	return {
+		**{
+			field: applicant[field]
+			for field in APPLICANT_FIELDS
+			if field not in ("_assign", "owner") and not field.startswith("custom_nh_")
+		},
+		"stage": applicant.custom_nh_stage,
+		"stage_since": applicant.custom_nh_stage_since,
+		"stages": _stages(applicant.job_title),
+		"skills": applicant_skills(applicant),
+		"match": _match(applicant),
+		"rating": _stars(applicant.applicant_rating),
+		"cover_letter": unescape(strip_html(applicant.cover_letter or "")).strip() or None,
+		"job": _job(applicant.job_title),
+		"owner": user_info([assignee]).get(assignee) if assignee else None,
+		"journey": _journey(applicant),
+		"status_since": history[-1]["on"] if history else applicant.creation,
+		"can_write": bool(frappe.has_permission(JOB_APPLICANT, "write", doc=name)),
+		"can_email": can_email,
+		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
+		"ask_stage_emails": get_settings().stage_email_mode != STAGE_EMAIL_AUTO,
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_interviews(name: str) -> dict:
+	"""The candidate's interviews with their panel and feedback, newest first, and offers.
+
+	`interviews` is None when the user cannot read Interview, and `offers` when they
+	cannot read Job Offer. Feedback lists only what the user may read. The panel shows
+	who submitted, from `submitted_feedback`, so a reviewer who cannot read the others'
+	feedback still sees who is pending.
+	"""
+	_check_applicant(name)
+	return {
+		"interviews": _interviews(name) if frappe.has_permission(INTERVIEW, "read") else None,
+		"offers": _offers(name) if frappe.has_permission(JOB_OFFER, "read") else None,
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_documents(name: str) -> dict:
+	"""Files attached to the candidate, newest first, and the resume link.
+
+	Reads File without its doctype permissions, the same as the Desk form sidebar
+	(`frappe.desk.form.load.get_attachments`): attachments follow the permission of
+	the document they are attached to, which `_check_applicant` checked.
+	"""
+	_check_applicant(name)
+	resume = frappe.db.get_value(JOB_APPLICANT, name, ["resume_attachment", "resume_link"], as_dict=True)
+	files = frappe.get_all(
+		FILE,
+		fields=["name", "file_name", "file_url", "file_size", "is_private", "creation", "owner"],
+		filters={"attached_to_doctype": JOB_APPLICANT, "attached_to_name": name},
+		order_by="creation desc",
+		limit=MAX_DOCUMENTS,
+	)
+	return {
+		"resume_link": resume.resume_link or None,
+		"rows": [
+			{
+				"name": row.name,
+				"file_name": row.file_name or row.file_url,
+				"file_url": row.file_url,
+				"size": cint(row.file_size),
+				"is_private": cint(row.is_private),
+				"added_on": row.creation,
+				"is_resume": bool(resume.resume_attachment) and row.file_url == resume.resume_attachment,
+			}
+			for row in files
+		],
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_activity(name: str, limit: int = 50) -> dict:
+	"""What happened to the candidate, newest first: application, status changes, notes,
+	emails, interviews, feedback and offers. At most `limit` items."""
+	_check_applicant(name)
+	limit = page_size(limit, MAX_ACTIVITY)
+	applicant = frappe.db.get_value(
+		JOB_APPLICANT, name, ["name", "creation", "owner", "status"], as_dict=True
+	)
+	items = [{"kind": "applied", "on": applicant.creation, "by": applicant.owner}]
+	items += [
+		{"kind": "status", "on": row["on"], "by": row["by"], "from": row["from"], "to": row["status"]}
+		for row in _status_history(applicant)
+		if row["from"]
+	]
+	items += _notes(name, limit)
+	if _can_email(name):
+		items += _emails(name, limit)
+	if frappe.has_permission(INTERVIEW, "read"):
+		items += _interview_activity(name, limit)
+	if frappe.has_permission(INTERVIEW_FEEDBACK, "read"):
+		items += _feedback_activity(name, limit)
+	if frappe.has_permission(JOB_OFFER, "read"):
+		items += [
+			{"kind": "offer", "on": row.creation, "by": row.owner, "status": row.status}
+			for row in frappe.get_list(
+				JOB_OFFER,
+				fields=["creation", "owner", "status"],
+				filters=[["job_applicant", "=", name], NOT_CANCELLED],
+				order_by="creation desc",
+				limit=limit,
+			)
+		]
+
+	items.sort(key=lambda item: str(item["on"]), reverse=True)
+	items = items[:limit]
+	return {"items": items, "people": user_info(item["by"] for item in items)}
+
+
+def _stages(job: str | None) -> list[dict]:
+	"""The stages of the candidate's job, in order, with their time limits and whether
+	entering them sends an email."""
+	return [
+		{
+			"stage": row.stage,
+			"time_limit": cint(row.time_limit) or None,
+			"has_email": bool(row.candidate_email_template or row.team_email_template),
+		}
+		for row in job_stages(job)
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def set_stage(name: str, stage: str, send_emails: int | str | None = None) -> dict:
+	"""Move the candidate to a stage of their job. `send_emails` (1 or 0) is the user's
+	answer to "Send the stage emails?"; without it, Next Hire Settings decide.
+	The save checks write permission and that the stage is one of the job's.
+	Returns `interview`: the Interview the stage created, or None."""
+	doc = frappe.get_doc(JOB_APPLICANT, name)
+	doc.custom_nh_stage = stage
+	if send_emails is not None and send_emails != "":
+		doc.flags.send_stage_emails = bool(cint(send_emails))
+	doc.save()
+	return {"interview": doc.flags.get("stage_interview")}
+
+
+def _match(applicant: frappe._dict) -> dict:
+	"""The match score and each provider's result. The score is None, not 0, when no
+	provider could score the candidate: a Percent column stores an empty value as 0."""
+	providers = _json(applicant.custom_nh_match_details) or []
+	return {"score": applicant.custom_nh_match_score if providers else None, "providers": providers}
+
+
+def _json(value):
+	if not value or isinstance(value, list | dict):
+		return value
+	try:
+		return json.loads(value)
+	except ValueError:
+		return None
+
+
+def _can_email(name: str) -> bool:
+	return bool(frappe.has_permission(JOB_APPLICANT, "email", doc=name))
+
+
+def _check_applicant(name: str) -> None:
+	if not frappe.db.exists(JOB_APPLICANT, name):
+		frappe.throw(_("Job Applicant {0} not found").format(name), frappe.DoesNotExistError)
+	frappe.has_permission(JOB_APPLICANT, "read", doc=name, throw=True)
+
+
+def _job(job_name: str | None) -> dict | None:
+	if not job_name or not frappe.has_permission(JOB_OPENING, "read", doc=job_name):
+		return None
+	job = frappe.db.get_value(JOB_OPENING, job_name, ["name", "job_title", "salary_per"], as_dict=True)
+	if not job:
+		return None
+	return {"name": job.name, "title": job.job_title or job.name, "salary_per": job.salary_per}
+
+
+def _status_history(applicant: frappe._dict) -> list[dict]:
+	"""Each status the candidate had, oldest first, with when and by whom it was set.
+
+	Built from the Version rows Frappe keeps when Track Changes is on for Job Applicant.
+	Without them, the history is the current status since the application.
+	"""
+	changes = []
+	if frappe.get_meta(JOB_APPLICANT).track_changes:
+		# Version rows are read without their doctype permissions, the same as the Desk
+		# form timeline (`frappe.desk.form.load.get_versions`). The applicant was checked.
+		for row in frappe.get_all(
+			VERSION,
+			fields=["owner", "creation", "data"],
+			filters={
+				"ref_doctype": JOB_APPLICANT,
+				"docname": applicant.name,
+				"data": ["like", '%"status"%'],
+			},
+			order_by="creation asc",
+			limit=MAX_VERSIONS,
+		):
+			for field, old, new in _changed(row.data):
+				if field == "status" and old != new:
+					changes.append({"from": old, "status": new, "on": row.creation, "by": row.owner})
+
+	first = changes[0]["from"] if changes else applicant.status
+	history = [{"from": None, "status": first, "on": applicant.creation, "by": applicant.owner}]
+	return history + changes
+
+
+def _journey(applicant: frappe._dict) -> list[dict]:
+	"""The candidate journey: the job's stages in order, each once, with when the
+	candidate last entered it. Empty when the job has no stages.
+
+	A stage before the current one is done, the current one is current, later ones are
+	upcoming. The date is the last Stage Log row that moved the candidate into the
+	stage, or `custom_nh_stage_since` for the current stage. A stage the candidate
+	skipped, or has not reached, has no date.
+	"""
+	stages = [row.stage for row in job_stages(applicant.job_title)]
+	if not stages:
+		return []
+	# Stage Log is read without its doctype permissions, the same as the Version rows
+	# of the status history. The applicant was checked.
+	entered = {
+		row.to_stage: row.changed_on
+		for row in frappe.get_all(
+			STAGE_LOG,
+			fields=["to_stage", "changed_on"],
+			filters={"applicant": applicant.name},
+			order_by="changed_on asc",
+		)
+	}
+	current = applicant.custom_nh_stage
+	if current and applicant.custom_nh_stage_since:
+		entered[current] = applicant.custom_nh_stage_since
+	position = stages.index(current) if current in stages else -1
+	return [
+		{
+			"name": stage,
+			"on": entered.get(stage),
+			"state": "current" if index == position else "done" if index < position else "upcoming",
+		}
+		for index, stage in enumerate(stages)
+	]
+
+
+def _changed(data: str | None) -> list:
+	try:
+		changed = json.loads(data or "{}").get("changed") or []
+	except ValueError, AttributeError:
+		return []
+	return [row for row in changed if isinstance(row, list) and len(row) == 3]
+
+
+def _emails(name: str, limit: int) -> list[dict]:
+	"""Emails linked to the candidate. Reads Communication like the Desk form timeline
+	(`get_communication_data`); the applicant was checked."""
+	return [
+		{
+			"kind": "email",
+			"on": row.communication_date or row.creation,
+			"by": row.owner if row.sent_or_received == "Sent" else None,
+			"sent": row.sent_or_received == "Sent",
+			"sender": row.sender_full_name or row.sender,
+			"sender_email": row.sender,
+			"recipients": row.recipients,
+			"subject": row.subject,
+			"text": _text(row.content),
+		}
+		for row in frappe.get_all(
+			COMMUNICATION,
+			fields=[
+				"communication_date",
+				"creation",
+				"owner",
+				"sent_or_received",
+				"sender",
+				"sender_full_name",
+				"recipients",
+				"subject",
+				"content",
+			],
+			filters={
+				"reference_doctype": JOB_APPLICANT,
+				"reference_name": name,
+				"communication_type": "Communication",
+			},
+			order_by="communication_date desc",
+			limit=limit,
+		)
+	]
+
+
+def _notes(name: str, limit: int) -> list[dict]:
+	"""Comments on the candidate. Read like the Desk form timeline (`get_comments`)."""
+	return [
+		{"kind": "note", "on": row.creation, "by": row.owner, "text": _text(row.content)}
+		for row in frappe.get_all(
+			COMMENT,
+			fields=["creation", "owner", "content"],
+			filters={"reference_doctype": JOB_APPLICANT, "reference_name": name, "comment_type": "Comment"},
+			order_by="creation desc",
+			limit=limit,
+		)
+	]
+
+
+def _interview_activity(name: str, limit: int) -> list[dict]:
+	return [
+		{
+			"kind": "interview",
+			"on": row.creation,
+			"by": row.owner,
+			"title": row.interview_type,
+			"date": row.scheduled_on,
+			"from_time": _time(row.from_time),
+			"status": row.status,
+		}
+		for row in frappe.get_list(
+			INTERVIEW,
+			fields=["creation", "owner", "interview_type", "scheduled_on", "from_time", "status"],
+			filters=[["job_applicant", "=", name], NOT_CANCELLED],
+			order_by="creation desc",
+			limit=limit,
+		)
+	]
+
+
+def _feedback_activity(name: str, limit: int) -> list[dict]:
+	return [
+		{
+			"kind": "feedback",
+			"on": row.creation,
+			"by": row.interviewer,
+			"title": row.interview_title or row.interview_type,
+			"result": row.result,
+			"rating": _stars(row.average_rating),
+			"text": _text(row.feedback),
+		}
+		for row in frappe.get_list(
+			INTERVIEW_FEEDBACK,
+			fields=[
+				"creation",
+				"interviewer",
+				"interview_type",
+				"interview.interview_type as interview_title",
+				"result",
+				"average_rating",
+				"feedback",
+			],
+			filters=[["job_applicant", "=", name], SUBMITTED],
+			order_by="creation desc",
+			limit=limit,
+		)
+	]
+
+
+def _interviews(name: str) -> list[dict]:
+	interviews = frappe.get_list(
+		INTERVIEW,
+		fields=[
+			"name",
+			"interview_type",
+			"scheduled_on",
+			"from_time",
+			"to_time",
+			"status",
+			"average_rating",
+			"job_opening",
+		],
+		filters=[["job_applicant", "=", name], NOT_CANCELLED],
+		order_by="scheduled_on desc, from_time desc",
+		limit=MAX_INTERVIEWS,
+	)
+	names = [row.name for row in interviews]
+	panels = interview_panels(names)
+	submitted = submitted_feedback(names)
+	feedback = _feedback(names)
+	people = user_info(
+		[user for panel in panels.values() for user in panel]
+		+ [row["interviewer"] for rows in feedback.values() for row in rows]
+	)
+	current = getdate(today())
+
+	rows = []
+	for row in interviews:
+		panel = panels.get(row.name, [])
+		rows.append(
+			{
+				"name": row.name,
+				"title": row.interview_type,
+				"date": row.scheduled_on,
+				"from_time": _time(row.from_time),
+				"to_time": _time(row.to_time),
+				"status": row.status,
+				"upcoming": row.status in INTERVIEW_UNDECIDED and getdate(row.scheduled_on) >= current,
+				"rating": _stars(row.average_rating),
+				"panel": [
+					{**_person(people, user), "submitted": (row.name, user) in submitted} for user in panel
+				],
+				"feedback": [
+					{**item, "interviewer": _person(people, item["interviewer"])}
+					for item in feedback.get(row.name, [])
+				],
+			}
+		)
+	return rows
+
+
+def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
+	"""Submitted feedback the user can read, per interview, with the skill ratings."""
+	if not interview_names:
+		return {}
+	rows = frappe.get_list(
+		INTERVIEW_FEEDBACK,
+		fields=["name", "interview", "interviewer", "result", "average_rating", "feedback", "creation"],
+		filters=[["interview", "in", interview_names], SUBMITTED],
+		order_by="creation asc",
+	)
+	skills = {}
+	if rows:
+		for skill in frappe.get_list(
+			SKILL_ASSESSMENT,
+			fields=["parent", "skill", "rating"],
+			filters=[["parent", "in", [row.name for row in rows]]],
+			parent_doctype=INTERVIEW_FEEDBACK,
+			order_by="idx asc",
+		):
+			skills.setdefault(skill.parent, []).append({"skill": skill.skill, "rating": _stars(skill.rating)})
+
+	feedback = {}
+	for row in rows:
+		feedback.setdefault(row.interview, []).append(
+			{
+				"name": row.name,
+				"interviewer": row.interviewer,
+				"result": row.result or None,
+				"rating": _stars(row.average_rating),
+				"comment": unescape(strip_html(row.feedback or "")).strip() or None,
+				"submitted_on": row.creation,
+				"skills": skills.get(row.name, []),
+			}
+		)
+	return feedback
+
+
+def _offers(name: str) -> list[dict]:
+	return [
+		{
+			"name": row.name,
+			"status": row.status,
+			"offer_date": row.offer_date,
+			"designation": row.designation,
+			"submitted": row.docstatus == 1,
+		}
+		for row in frappe.get_list(
+			JOB_OFFER,
+			fields=["name", "status", "offer_date", "designation", "docstatus"],
+			filters=[["job_applicant", "=", name], NOT_CANCELLED],
+			order_by="offer_date desc, creation desc",
+		)
+	]
+
+
+def _person(people: dict, user: str) -> dict:
+	return people.get(user) or {"user": user, "full_name": user, "image": None}
+
+
+def _stars(fraction) -> float | None:
+	"""A stock Rating (a fraction of 1) as stars out of 5, to one decimal. None when not rated."""
+	return round(flt(fraction) * RATING_STARS, 1) if fraction else None
+
+
+def _time(value) -> str | None:
+	"""A Time value as "HH:MM". The database returns a timedelta."""
+	if value is None or value == "":
+		return None
+	text = str(value)
+	hours, minutes = text.split(":")[:2]
+	return f"{int(hours):02d}:{minutes}"
+
+
+def _text(html: str | None) -> str | None:
+	text = " ".join(unescape(strip_html(html or "")).split())
+	if len(text) > TEXT_LENGTH:
+		text = text[: TEXT_LENGTH - 1] + "…"
+	return text or None

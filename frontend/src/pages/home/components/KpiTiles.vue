@@ -15,7 +15,7 @@ const PLACEHOLDERS: Tile[] = [
 	["new_applicants", "New applicants"],
 	["interviews", "Interviews this week"],
 	["offers", "Offers out"],
-	["hires", "Hires"],
+	["hires", "Joined"],
 ].map(([key, label]) => ({ key, label, value: 0, caption: "" }));
 
 type Tile = {
@@ -68,7 +68,7 @@ const tiles = computed<Tile[]>(() => {
 	if (s.hires)
 		tiles.push({
 			key: "hires",
-			label: "Hires",
+			label: "Joined",
 			value: s.hires.value,
 			change: s.hires.value - s.hires.previous,
 			caption: "vs last 30 days",

@@ -44,7 +44,7 @@ function days(value: number): string {
 				<div
 					v-for="(row, index) in timeOff.data?.rows"
 					:key="row.leave_type"
-					class="flex flex-col gap-3.5 rounded-6 border border-outline-gray-1 p-3"
+					class="flex flex-col gap-3.5 rounded-4 border border-outline-gray-1 p-3"
 				>
 					<span class="truncate text-sm text-ink-gray-6">{{ row.leave_type }}</span>
 					<span class="flex gap-2">

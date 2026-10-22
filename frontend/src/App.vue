@@ -37,7 +37,12 @@ const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");
 					v-else-if="!canOpen(route)"
 					:page="route.meta.title ?? route.meta.nav?.label"
 				/>
-				<RouterView v-else />
+				<RouterView v-else v-slot="{ Component, route: current }">
+					<component
+						:is="Component"
+						:key="current.meta.setup ? String(current.name) : undefined"
+					/>
+				</RouterView>
 			</DesktopShell>
 		</div>
 	</FrappeUIProvider>

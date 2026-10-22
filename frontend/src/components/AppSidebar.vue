@@ -14,13 +14,24 @@ import {
 } from "frappe-ui";
 import AppMenu from "./AppMenu.vue";
 import SearchPalette from "./SearchPalette.vue";
-import { DESK_ROUTE, LOGIN_ROUTE } from "../constants";
-import { boot } from "../data/boot";
+import AppSettings from "./settings/AppSettings.vue";
+import { DESK_ROUTE, DocType, LOGIN_ROUTE } from "../constants";
+import { boot, canRead } from "../data/boot";
+import { useRoute } from "vue-router";
 import { navRoutes } from "../router";
 
 const { resolvedColorScheme, toggleColorScheme } = useColorScheme();
 
 const searchOpen = ref(false);
+const settingsOpen = ref(false);
+// The dialog mounts on first open, so pages do not load the settings they never show.
+const settingsMounted = ref(false);
+const showSettings = canRead(DocType.NEXT_HIRE_SETTINGS);
+
+function openSettings() {
+	settingsMounted.value = true;
+	settingsOpen.value = true;
+}
 // How long after the palette closes its dialog may still move focus back.
 const FOCUS_RESTORE_MS = 1000;
 let openedWithKeyboard = false;
@@ -88,6 +99,12 @@ const sections = (() => {
 	return [...groups].map(([label, items]) => ({ label, items }));
 })();
 
+const route = useRoute();
+
+function isActive(item: NavItem): boolean {
+	return route.name === item.name || route.meta.navParent === item.name;
+}
+
 function comingSoon(feature: string) {
 	toast.info(`${feature} is coming soon.`);
 }
@@ -129,6 +146,7 @@ async function logout() {
 						:label="item.label"
 						:icon="item.icon"
 						:route="item.route"
+						:active="isActive(item)"
 					/>
 				</div>
 
@@ -143,16 +161,24 @@ async function logout() {
 							:label="item.label"
 							:icon="item.icon"
 							:route="item.route"
+							:active="isActive(item)"
 						/>
 					</div>
 				</template>
 			</ScrollArea>
 
 			<div class="mt-auto flex flex-col gap-2">
+				<SidebarItem
+					v-if="showSettings"
+					label="Settings"
+					icon="lucide-settings"
+					@click="openSettings"
+				/>
 				<SidebarCollapseToggle />
 			</div>
 		</div>
 	</Sidebar>
 
 	<SearchPalette v-model:open="searchOpen" />
+	<AppSettings v-if="settingsMounted" v-model:open="settingsOpen" />
 </template>

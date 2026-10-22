@@ -8,8 +8,14 @@ export function percentChange(
   return Math.round(((metric.value - metric.previous) / metric.previous) * 100);
 }
 
+/** A whole percent. A share that rounds to 0 or 100 but is not reads "<1%" or ">99%",
+ * so a small but real number never shows as 0%. */
 export function share(part: number, total: number): string {
-  return total ? `${Math.round((part / total) * 100)}%` : "0%";
+  if (!total || !part) return "0%";
+  const percent = Math.round((part / total) * 100);
+  if (percent === 0) return "<1%";
+  if (percent === 100 && part < total) return ">99%";
+  return `${percent}%`;
 }
 
 /** An empty source or department reads as "Not set". */

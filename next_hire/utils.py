@@ -1,22 +1,36 @@
+import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, cint, getdate, today
+from frappe.query_builder.functions import Count
+from frappe.utils import add_months, cint, getdate, sbool, today
 
 from next_hire.constants import (
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
+	INTERVIEW,
+	INTERVIEW_DETAIL,
+	INTERVIEW_FEEDBACK,
 	JOB_APPLICANT,
 	JOB_APPLICANT_CLOSED,
+	JOB_OPENING,
+	JOB_OPENING_OPEN,
 	USER,
 )
 
 DEFAULT_PERIOD_DAYS = 30
 MAX_PERIOD_DAYS = 366
 MAX_PAGE_ROWS = 100
+# A list with a page size picker (20, 100, 500, 2500), like the Desk list view.
+MAX_LIST_ROWS = 2500
+# A list count stops after this many rows, like the Desk list view. The page shows
+# "1000+" and counts every row only when the user asks.
+COUNT_LIMIT = 1000
+# Seconds an exact count may run on MariaDB before it gives up.
+COUNT_TIMEOUT = 5
 
 # A `frappe.get_list` field that counts rows. It keeps the doctype permissions.
 COUNT = {"COUNT": "*", "as": "count"}
@@ -61,6 +75,39 @@ def count(doctype: str, filters: list, or_filters: list | None = None) -> int:
 	return cint(rows[0].count) if rows else 0
 
 
+def list_count(doctype: str, filters: list, or_filters: list | None = None, exact=False) -> dict:
+	"""The count under a list, apart from its rows so the rows never wait for it.
+
+	Without `exact`, it counts at most COUNT_LIMIT + 1 rows: the database stops there,
+	so a list of a million rows counts as fast as one of a thousand. `more` is True
+	when there are more than COUNT_LIMIT. With `exact`, it counts every row, and gives
+	up after COUNT_TIMEOUT seconds on MariaDB (`count` is None then).
+	"""
+	rows = frappe.qb.get_query(
+		doctype, fields=["name"], filters=filters, or_filters=or_filters, ignore_permissions=False
+	)
+	if not sbool(exact):
+		rows = rows.limit(COUNT_LIMIT + 1)
+		total = frappe.qb.from_(rows).select(Count("*")).run()[0][0]
+		return {"count": min(total, COUNT_LIMIT), "more": total > COUNT_LIMIT}
+
+	sql, values = frappe.qb.from_(rows).select(Count("*")).walk()
+	if frappe.db.db_type == "mariadb":
+		sql = f"SET STATEMENT max_statement_time={COUNT_TIMEOUT} FOR {sql}"
+	try:
+		return {"count": frappe.db.sql(sql, values)[0][0], "more": False}
+	except Exception as error:
+		if not frappe.db.is_statement_timeout(error):
+			raise
+		return {"count": None, "more": True}
+
+
+def paged(rows: list, limit: int) -> dict:
+	"""One page of a list: the first `limit` rows, and whether more follow. The caller
+	reads `limit + 1` rows, so it knows about the next page without a COUNT."""
+	return {"has_more": len(rows) > limit, "rows": rows[:limit]}
+
+
 def count_by(doctype: str, field: str, filters: list) -> dict:
 	rows = frappe.get_list(doctype, fields=[field, COUNT], filters=filters, group_by=field, order_by=None)
 	# Empty and unset values are one bucket.
@@ -99,10 +146,6 @@ def buckets(period: Period, grain: str) -> list[date]:
 	return months
 
 
-def week_ends(period: Period) -> list[date]:
-	return [min(start + timedelta(days=6), period.end) for start in buckets(period, "week")]
-
-
 def check_read(*doctypes: str) -> None:
 	for doctype in doctypes:
 		frappe.has_permission(doctype, "read", throw=True)
@@ -115,6 +158,19 @@ def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:
 def posted_on(job: frappe._dict):
 	"""The posted date of a job: Posted On, or the created date when it is empty."""
 	return job.posted_on or job.creation
+
+
+def in_open_jobs(doctype: str, field: str = "job_title"):
+	"""A filter for rows whose `field` links an open job the user can read.
+
+	It is a subquery, `field IN (SELECT name FROM tabJob Opening WHERE ...)`, so the job
+	names never travel to Python and the database plans both parts together. Frappe
+	takes it as one item of a filter list.
+	"""
+	jobs = frappe.qb.get_query(
+		JOB_OPENING, fields=["name"], filters=[["status", "=", JOB_OPENING_OPEN]], ignore_permissions=False
+	)
+	return frappe.qb.DocType(doctype)[field].isin(jobs)
 
 
 def applicant_statuses(job_names: list[str]) -> dict[str, Counter]:
@@ -160,3 +216,318 @@ def user_info(users) -> dict[str, dict]:
 			USER, fields=["name", "full_name", "user_image"], filters={"name": ["in", names]}
 		)
 	}
+
+
+def submitted_feedback(interview_names: list[str]) -> set[tuple[str, str]]:
+	"""The (interview, interviewer) pairs with submitted feedback.
+
+	Reads Interview Feedback without the doctype permissions: an interviewer can read
+	only their own feedback, so the panel progress would look incomplete to them. This
+	returns only who submitted, never the feedback, and only for interviews the user
+	can read.
+	"""
+	if not interview_names:
+		return set()
+	return {
+		(row.interview, row.interviewer)
+		for row in frappe.get_all(
+			INTERVIEW_FEEDBACK,
+			fields=["interview", "interviewer"],
+			filters=[["interview", "in", interview_names], SUBMITTED],
+		)
+	}
+
+
+def interview_panels(interview_names: list[str]) -> dict[str, list[str]]:
+	"""The interviewers of each interview, in the order of the panel table."""
+	if not interview_names:
+		return {}
+	panels = defaultdict(list)
+	for row in frappe.get_list(
+		INTERVIEW_DETAIL,
+		fields=["parent", "interviewer"],
+		filters=[["parent", "in", interview_names]],
+		parent_doctype=INTERVIEW,
+		order_by="idx asc",
+	):
+		if row.interviewer and row.interviewer not in panels[row.parent]:
+			panels[row.parent].append(row.interviewer)
+	return panels
+
+
+def first_assignee(assign: str | None) -> str | None:
+	"""The first user a document is assigned to, from the standard `_assign` column."""
+	if not assign:
+		return None
+	try:
+		users = json.loads(assign)
+	except ValueError:
+		return None
+	return users[0] if isinstance(users, list) and users else None
+
+
+# Desk-style filters: the fields and operators Desk's list view offers for a doctype.
+# `filter_fields` lists them for the Filter menu and `field_filters` turns its
+# [field, operator, value] rows into filters. The rules follow Frappe's
+# `frappe/public/js/frappe/ui/filters/` (`field_select.js`, `filter.js`).
+NUMBER_FIELD_TYPES = ("Int", "Float", "Currency", "Percent", "Rating", "Duration")
+DATE_FIELD_TYPES = ("Date", "Datetime")
+# Field types that hold no value, so Desk's filter leaves them out (`frappe.model.no_value_type`).
+NO_VALUE_FIELD_TYPES = (
+	"Section Break",
+	"Column Break",
+	"Tab Break",
+	"Attachment Gallery",
+	"HTML",
+	"Table",
+	"Table MultiSelect",
+	"Button",
+	"Image",
+	"Fold",
+	"Heading",
+)
+TABLE_FIELD_TYPES = ("Table", "Table MultiSelect")
+# The standard fields Desk's filter offers on every doctype (`frappe.model.std_fields`).
+# `name` links to the doctype itself; Document Status shows only on a submittable one.
+STANDARD_FILTER_FIELDS = (
+	("name", "Link", "ID", None),
+	("owner", "Link", "Created By", "User"),
+	("idx", "Int", "Index", None),
+	("creation", "Datetime", "Created On", None),
+	("modified", "Datetime", "Last Updated On", None),
+	("modified_by", "Link", "Last Updated By", "User"),
+	("_user_tags", "Data", "Tags", None),
+	("_liked_by", "Data", "Liked By", None),
+	("_comments", "Text", "Comments", None),
+	("_assign", "Text", "Assigned To", None),
+	("docstatus", "Int", "Document Status", None),
+)
+# Every condition of Desk's filter, in its order. The tree conditions apply to a Link
+# to a tree doctype only (`frappe.boot.nested_set_doctypes`).
+CONDITIONS = (
+	"=",
+	"!=",
+	"like",
+	"not like",
+	"in",
+	"not in",
+	"is",
+	">",
+	"<",
+	">=",
+	"<=",
+	"between",
+	"timespan",
+)
+TREE_CONDITIONS = (
+	"descendants of",
+	"descendants of (inclusive)",
+	"not descendants of",
+	"ancestors of",
+	"not ancestors of",
+)
+# Desk's `invalid_condition_map`: the conditions a field type does not offer.
+INVALID_CONDITIONS = {
+	"Date": ("like", "not like"),
+	"Datetime": ("like", "not like", "in", "not in", "=", "!="),
+	"Data": ("between", "timespan"),
+	"Time": ("between", "timespan"),
+	"Select": ("like", "not like", "between", "timespan"),
+	"Link": ("between", "timespan", ">", "<", ">=", "<="),
+	"Currency": ("between", "timespan"),
+	"Color": ("between", "timespan"),
+	"Check": tuple(condition for condition in CONDITIONS if condition != "="),
+	"Code": ("between", "timespan", ">", "<", ">=", "<=", "in", "not in"),
+	"HTML Editor": ("between", "timespan", ">", "<", ">=", "<=", "in", "not in"),
+	"Markdown Editor": ("between", "timespan", ">", "<", ">=", "<=", "in", "not in"),
+	"Password": ("between", "timespan", ">", "<", ">=", "<=", "in", "not in"),
+	"Rating": ("like", "not like", "between", "in", "not in", "timespan"),
+	"Int": ("like", "not like", "between", "in", "not in", "timespan"),
+	"Float": ("like", "not like", "between", "in", "not in", "timespan"),
+	"Percent": ("like", "not like", "between", "in", "not in", "timespan"),
+}
+# The values of the "is" and "timespan" conditions, as Desk offers them.
+IS_VALUES = ("set", "not set")
+TIMESPANS = (
+	"last 7 days",
+	"last 14 days",
+	"last 30 days",
+	"last 90 days",
+	"last week",
+	"last month",
+	"last quarter",
+	"last 6 months",
+	"last year",
+	"yesterday",
+	"today",
+	"tomorrow",
+	"this week",
+	"this month",
+	"this quarter",
+	"this year",
+	"next 7 days",
+	"next 14 days",
+	"next 30 days",
+	"next week",
+	"next month",
+	"next quarter",
+	"next 6 months",
+	"next year",
+)
+
+
+def filter_kind(fieldtype: str) -> str:
+	"""Which value control the Filter menu draws for a field type."""
+	if fieldtype in NUMBER_FIELD_TYPES:
+		return "number"
+	if fieldtype in DATE_FIELD_TYPES:
+		return "date"
+	return {"Select": "select", "Link": "link", "Check": "check"}.get(fieldtype, "text")
+
+
+def tree_doctypes() -> set[str]:
+	"""Doctypes stored as a tree, for the tree conditions. Cached for the request."""
+	if "next_hire_tree_doctypes" not in frappe.local.cache:
+		frappe.local.cache["next_hire_tree_doctypes"] = set(
+			frappe.get_all("DocField", {"fieldname": "lft"}, pluck="parent")
+		)
+	return frappe.local.cache["next_hire_tree_doctypes"]
+
+
+def filter_conditions(fieldtype: str, options: str | None) -> tuple[str, ...]:
+	"""The conditions Desk's filter offers for a field: all, minus the invalid ones for
+	its type, plus the tree conditions on a Link to a tree doctype."""
+	invalid = INVALID_CONDITIONS.get(fieldtype, ())
+	conditions = tuple(condition for condition in CONDITIONS if condition not in invalid)
+	if fieldtype == "Link" and options in tree_doctypes():
+		conditions += TREE_CONDITIONS
+	return conditions
+
+
+def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
+	"""The fields of `doctype` the Filter menu offers, as Desk's list filter does: the
+	standard fields, every field with a value (hidden ones too, as in Desk) on a
+	permission level the user can read, sorted by label, then the fields of each child
+	table as "Label (Table)". A child field's key is "Child Doctype.fieldname". `skip`
+	leaves out fields the page filters in its own controls."""
+	meta = frappe.get_meta(doctype)
+	readable = meta.get_permlevel_access("read")
+	own, tables = [], []
+	for fieldname, fieldtype, label, options in STANDARD_FILTER_FIELDS:
+		if fieldname in skip or (fieldname == "docstatus" and not meta.is_submittable):
+			continue
+		own.append(_filter_field(fieldname, fieldtype, _(label), doctype if fieldname == "name" else options))
+	for df in meta.fields:
+		if df.is_virtual or df.fieldname in skip or df.permlevel not in readable:
+			continue
+		if df.fieldtype in TABLE_FIELD_TYPES:
+			tables.append(df)
+		elif df.fieldtype not in NO_VALUE_FIELD_TYPES:
+			own.append(_filter_field(df.fieldname, df.fieldtype, _label(df), df.options))
+	fields = sorted(own, key=lambda field: field["label"].lower())
+	seen = set()
+	for table in tables:
+		children = [
+			df
+			for df in frappe.get_meta(table.options).fields
+			if not df.is_virtual and df.fieldtype not in NO_VALUE_FIELD_TYPES
+		]
+		if table.fieldtype == "Table MultiSelect":
+			children = [df for df in children if df.fieldtype == "Link"][:1]
+		suffix = _(table.label) if table.label else table.options
+		for df in sorted(children, key=lambda df: _label(df).lower()):
+			key = f"{table.options}.{df.fieldname}"
+			if key in seen:
+				continue
+			seen.add(key)
+			fields.append(_filter_field(key, df.fieldtype, f"{_label(df)} ({suffix})", df.options))
+	return fields
+
+
+def _label(df) -> str:
+	return _(df.label) if df.label else df.fieldname
+
+
+def _filter_field(key: str, fieldtype: str, label: str, options) -> dict:
+	kind = filter_kind(fieldtype)
+	return {
+		"fieldname": key,
+		"label": label,
+		"fieldtype": fieldtype,
+		"kind": kind,
+		"operators": filter_conditions(fieldtype, options),
+		"options": [option for option in (options or "").split("\n") if option] if kind == "select" else None,
+		"doctype": options if kind == "link" else None,
+	}
+
+
+def field_filters(doctype: str, rows, skip: tuple = ()) -> list[list]:
+	"""Filters from the Filter menu's [field, operator, value] rows. Each field and
+	operator is checked against `filter_fields`, so a URL edited by hand cannot filter on a level the user
+	cannot read. A child table field becomes a [child doctype, field, operator, value]
+	filter. Rows without a value are drafts."""
+	allowed = {field["fieldname"]: field for field in filter_fields(doctype, skip)}
+	filters = []
+	for row in rows or []:
+		if not isinstance(row, list | tuple) or len(row) != 3:
+			frappe.throw(_("A filter needs a field, an operator and a value"))
+		fieldname, operator, value = row
+		field = allowed.get(fieldname)
+		if not field or operator not in field["operators"]:
+			frappe.throw(_("Unknown filter: {0} {1}").format(fieldname, operator))
+		if value in (None, ""):
+			continue
+		condition = _field_filter(field, operator, value)
+		child, _dot, column = fieldname.partition(".")
+		filters.append([child, column, *condition[1:]] if column else condition)
+	return filters
+
+
+def _field_filter(field: dict, operator: str, value) -> list:
+	"""One filter, with the value as Desk sends it for the condition."""
+	fieldname = field["fieldname"].rpartition(".")[2]
+	text = str(value).strip()
+	if operator == "is":
+		if text not in IS_VALUES:
+			frappe.throw(_("Unknown filter value: {0}").format(value))
+		return [fieldname, "is", text]
+	if operator == "timespan":
+		if text not in TIMESPANS:
+			frappe.throw(_("Unknown timespan: {0}").format(value))
+		return [fieldname, "timespan", text]
+	if operator in ("like", "not like"):
+		return [fieldname, operator, text if "%" in text else f"%{text}%"]
+	if operator in ("in", "not in"):
+		values = value if isinstance(value, list | tuple) else [part.strip() for part in text.split(",")]
+		return [fieldname, operator, [part for part in values if part != ""]]
+	if field["kind"] == "check":
+		return [fieldname, "=", 1 if text in ("1", "Yes", "true") else 0]
+	if operator == "between" or field["fieldtype"] in DATE_FIELD_TYPES:
+		return _date_filter(fieldname, field["fieldtype"], operator, value)
+	return [fieldname, operator, value]
+
+
+def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
+	"""A date condition. The menu picks days, so on a Datetime field a day means the
+	whole day: "between" covers both days, "after" starts the next day, "on or before"
+	ends that day. A Date field compares the day as it is."""
+	if operator == "between":
+		parts = value if isinstance(value, list | tuple) else str(value).split(",")
+		if len(parts) != 2 or not all(parts):
+			frappe.throw(_("A date range needs a start and an end date"))
+		start, end = getdate(parts[0]), getdate(parts[1])
+		if start > end:
+			frappe.throw(_("The start date must be on or before the end date"))
+		if fieldtype == "Datetime":
+			return [fieldname, "between", [f"{start} 00:00:00", f"{end} 23:59:59.999999"]]
+		return [fieldname, "between", [str(start), str(end)]]
+	day = getdate(value)
+	if fieldtype != "Datetime":
+		return [fieldname, operator, str(day)]
+	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
+	return {
+		">": [fieldname, ">", end],
+		">=": [fieldname, ">=", start],
+		"<": [fieldname, "<", start],
+		"<=": [fieldname, "<=", end],
+	}[operator]

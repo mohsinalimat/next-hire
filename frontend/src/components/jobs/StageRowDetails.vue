@@ -1,0 +1,49 @@
+<script setup lang="ts">
+import { TextInput } from "frappe-ui";
+import LinkCombobox from "../LinkCombobox.vue";
+import { EMAIL_TEMPLATE } from "../../constants";
+import type { StageRow } from "../../data/jobForm";
+
+const props = defineProps<{ row: StageRow; index: number; disabled?: boolean }>();
+const emit = defineEmits<{ update: [patch: Partial<StageRow>] }>();
+
+const LABEL = "flex min-w-0 flex-col gap-1.5";
+const CAPTION = "text-xs text-ink-gray-5";
+</script>
+
+<template>
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+		<label :class="LABEL">
+			<span :class="CAPTION">Team</span>
+			<TextInput
+				:model-value="props.row.team ?? ''"
+				placeholder="Email addresses, separated by commas"
+				:disabled="props.disabled"
+				:aria-label="`Team of stage ${props.index + 1}`"
+				@update:model-value="(text: string) => emit('update', { team: text || null })"
+			/>
+		</label>
+		<label :class="LABEL">
+			<span :class="CAPTION">Candidate email</span>
+			<LinkCombobox
+				:model-value="props.row.candidate_email_template"
+				:doctype="EMAIL_TEMPLATE"
+				placeholder="No candidate email"
+				:disabled="props.disabled"
+				@update:model-value="
+					(value) => emit('update', { candidate_email_template: value })
+				"
+			/>
+		</label>
+		<label :class="LABEL">
+			<span :class="CAPTION">Team email</span>
+			<LinkCombobox
+				:model-value="props.row.team_email_template"
+				:doctype="EMAIL_TEMPLATE"
+				placeholder="No team email"
+				:disabled="props.disabled"
+				@update:model-value="(value) => emit('update', { team_email_template: value })"
+			/>
+		</label>
+	</div>
+</template>

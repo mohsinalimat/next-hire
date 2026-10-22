@@ -1,17 +1,28 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Button } from "frappe-ui";
+import { Button, MultiSelect } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataTable, { type DataTableColumn } from "../../../components/DataTable.vue";
 import JobTableToolbar from "./JobTableToolbar.vue";
 import { useDashboardCall, type JobPipeline } from "../utils/api";
-import { useQueryState } from "../../../data/query";
+import { useQueryJson, useQueryState } from "../../../data/query";
 import { labelOf } from "../utils/format";
+import { jobRoute, placeLabel } from "../../../data/jobs";
 
 const ROWS = 5;
+// Without a choice in the URL, the first this many stages show as columns.
+const DEFAULT_STAGES = 5;
 
 const search = useQueryState("pipeline_q");
 const department = useQueryState("pipeline_department");
+// The stage columns picked in the Columns menu. null (not in the URL) means the first
+// DEFAULT_STAGES; an empty list means the user cleared every stage column.
+const picked = useQueryJson<string[] | null>(
+	"pipeline_stages",
+	null,
+	(value): value is string[] | null =>
+		value === null || (Array.isArray(value) && value.every((item) => typeof item === "string"))
+);
 
 const pipeline = useDashboardCall<JobPipeline>("get_job_pipeline", () => ({
 	search: search.value || undefined,
@@ -21,14 +32,32 @@ const pipeline = useDashboardCall<JobPipeline>("get_job_pipeline", () => ({
 
 type Row = JobPipeline["rows"][number];
 
+const allStages = computed(() => pipeline.data?.stages ?? []);
+const shownStages = computed({
+	get: () =>
+		picked.value === null
+			? allStages.value.slice(0, DEFAULT_STAGES)
+			: allStages.value.filter((stage) => picked.value!.includes(stage)),
+	set: (stages: string[]) => {
+		// Keep the stage order. Picking exactly the default columns leaves the URL plain.
+		const ordered = allStages.value.filter((stage) => stages.includes(stage));
+		const isDefault =
+			ordered.join("\n") === allStages.value.slice(0, DEFAULT_STAGES).join("\n");
+		picked.value = isDefault ? null : ordered;
+	},
+});
+const stageOptions = computed(() =>
+	allStages.value.map((stage) => ({ label: stage, value: stage }))
+);
+
 const columns = computed<DataTableColumn[]>(() => [
-	{ key: "title", label: "Role", width: "minmax(15rem,2fr)" },
-	{ key: "applied", label: "Applied/Open", width: "7rem", align: "right" },
+	{ key: "title", label: "Job Title", width: "minmax(15rem,2fr)" },
+	{ key: "applied", label: "Applied", width: "6rem", align: "right" },
 	{ key: "active", label: "Active", width: "6rem", align: "right" },
-	...(pipeline.data?.stages ?? []).map((stage) => ({
+	...shownStages.value.map((stage) => ({
 		key: `stage:${stage}`,
 		label: stage,
-		width: "10rem",
+		width: "8rem",
 		align: "right" as const,
 	})),
 	{ key: "hired", label: "Hired", width: "6rem", align: "right" },
@@ -39,13 +68,17 @@ function value(row: Row, key: string): string | number {
 	return row[key as "applied" | "active" | "hired"];
 }
 
-function candidatesRoute(row: Row) {
-	return { name: "Candidates", query: { job: row.name } };
+function rowRoute(row: Row) {
+	return jobRoute(row.name);
 }
 
 function meta(row: Row): string {
 	const openings = `${row.vacancies} ${row.vacancies === 1 ? "opening" : "openings"}`;
-	return [labelOf(row.department), row.location, row.vacancies ? openings : null]
+	return [
+		labelOf(row.department),
+		placeLabel(row.location, row.work_mode),
+		row.vacancies ? openings : null,
+	]
 		.filter(Boolean)
 		.join(" · ");
 }
@@ -54,20 +87,31 @@ function meta(row: Row): string {
 <template>
 	<SectionCard
 		title="Job Pipeline"
-		info="Open jobs. The stage columns are the interview types used on these jobs."
+		info="Open jobs. A stage column counts the active candidates in that stage now. Pick the stages in Columns."
 	>
 		<template #actions>
 			<JobTableToolbar
 				v-model:search="search"
 				v-model:department="department"
-				:departments="pipeline.data?.departments ?? []"
 				desk-list="job-opening"
-			/>
+			>
+				<MultiSelect
+					v-if="allStages.length"
+					v-model="shownStages"
+					:options="stageOptions"
+					placeholder="Search stages"
+					align="end"
+				>
+					<template #trigger>
+						<Button variant="ghost" label="Columns" />
+					</template>
+				</MultiSelect>
+			</JobTableToolbar>
 		</template>
 		<DataTable
 			:columns="columns"
 			:rows="pipeline.data?.rows ?? []"
-			:row-route="candidatesRoute"
+			:row-route="rowRoute"
 			row-class="min-h-14"
 			:skeleton-row-height="56"
 			storage-key="dashboard-job-pipeline"

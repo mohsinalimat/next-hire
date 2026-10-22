@@ -1,0 +1,559 @@
+"""Interview pipeline: the stages of each job and the stage of each candidate.
+
+Stages are Interview Stage records. A Job Opening lists its own stages, in order, in
+`custom_nh_stages`, each with its people in `team` (email addresses). A Job
+Applicant's `custom_nh_stage` must be one of its job's stages.
+
+When the stage changes, Next Hire:
+- sets `custom_nh_stage_since`,
+- writes a Stage Log row,
+- sends the stage's candidate and team emails after the save is committed, or asks
+  first, per Next Hire Settings (see `_stage_emails_on_change`),
+- calls every `next_hire_stage_changed` hook with (applicant, from_stage, to_stage),
+  so another app can add its own steps without changing Next Hire. It runs inside the
+  save, before the emails are sent, so a document it creates is in their context.
+
+Stage and reminder emails render with `email_context`; a `next_hire_email_context`
+hook can add values to it.
+"""
+
+import re
+from collections import defaultdict
+from datetime import timedelta
+
+import frappe
+from frappe import _
+from frappe.query_builder.functions import Lower, Trim
+from frappe.utils import add_days, cint, now_datetime, validate_email_address
+
+from next_hire.constants import (
+	COMMUNICATION,
+	DOCSTATUS_CANCELLED,
+	DOCSTATUS_SUBMITTED,
+	INTERVIEW,
+	INTERVIEW_STAGE,
+	INTERVIEW_TYPE,
+	INTERVIEW_TYPE_PANEL,
+	INTERVIEW_UNDECIDED,
+	JOB_APPLICANT,
+	JOB_APPLICANT_CLOSED,
+	JOB_OPENING,
+	JOB_OPENING_OPEN,
+	JOB_OPENING_STAGE,
+	STAFFING_PLAN,
+	STAFFING_PLAN_DETAIL,
+	STAGE_EMAIL_AUTO,
+	STAGE_LOG,
+)
+from next_hire.email import send_template
+from next_hire.settings import get_settings
+
+STAGE_CHANGED_HOOK = "next_hire_stage_changed"
+# Functions called with (applicant, stage_row, context) that return extra template values.
+EMAIL_CONTEXT_HOOK = "next_hire_email_context"
+# The columns of a stage row (Job Opening Stage), on a job and on a pipeline template.
+STAGE_COLUMNS = (
+	"stage",
+	"time_limit",
+	"interview_type",
+	"team",
+	"candidate_email_template",
+	"team_email_template",
+)
+
+
+def job_stages(job: str | None) -> list[frappe._dict]:
+	"""The stage rows of a job, in order."""
+	if not job:
+		return []
+	return frappe.get_all(
+		JOB_OPENING_STAGE,
+		fields=[
+			"stage",
+			"time_limit",
+			"interview_type",
+			"candidate_email_template",
+			"team_email_template",
+		],
+		filters={"parent": job, "parenttype": JOB_OPENING, "parentfield": "custom_nh_stages"},
+		order_by="idx asc",
+	)
+
+
+def stage_team(job: str, stage: str) -> list[str]:
+	"""Email addresses of the people of one stage of a job."""
+	team = frappe.db.get_value(
+		JOB_OPENING_STAGE,
+		{"parent": job, "parenttype": JOB_OPENING, "parentfield": "custom_nh_stages", "stage": stage},
+		"team",
+	)
+	return split_emails(team)
+
+
+def split_emails(text: str | None) -> list[str]:
+	"""Addresses from comma, semicolon or line separated text, lowercased, each once."""
+	return split_list(text)
+
+
+def split_list(text: str | None, lower: bool = True) -> list[str]:
+	"""Values from comma, semicolon or line separated text, trimmed, each once."""
+	values = []
+	for part in re.split(r"[,;\n]", text or ""):
+		value = part.strip().lower() if lower else part.strip()
+		if value and value not in values:
+			values.append(value)
+	return values
+
+
+# Job Opening events
+
+
+def validate_job_opening(doc, method=None) -> None:
+	"""The title is not used by another opening of the company, the stages come from
+	the pipeline template when one is picked and the job has none, a stage is in the
+	pipeline once, each stage's Team is a list of valid email addresses, stored as
+	"a@x.com, b@x.com", the staffing plan covers the job, and the application form
+	saves answers to real fields."""
+	validate_unique_title(doc)
+	apply_pipeline_template(doc)
+	validate_stage_rows(doc.get("custom_nh_stages") or [])
+	validate_staffing_plan(doc)
+	validate_application_form(doc)
+
+
+def validate_stage_rows(rows) -> None:
+	"""A stage is in the list once, and each Team is valid email addresses, stored as
+	"a@x.com, b@x.com". For a job's stages and a pipeline template's."""
+	stages = [row.stage for row in rows]
+	repeated = sorted({stage for stage in stages if stages.count(stage) > 1})
+	if repeated:
+		frappe.throw(_("Stage {0} is in the pipeline more than once").format(", ".join(repeated)))
+	for row in rows:
+		emails = split_emails(row.get("team"))
+		invalid = [email for email in emails if not validate_email_address(email)]
+		if invalid:
+			frappe.throw(
+				_("Row {0} ({1}): Team has invalid email addresses: {2}").format(
+					row.idx, row.stage, ", ".join(invalid)
+				)
+			)
+		row.team = ", ".join(emails) or None
+
+
+def apply_pipeline_template(doc) -> None:
+	"""Fill the job's stages from its pipeline template when the job has no stages.
+
+	A new job without a template gets the default template of Next Hire Settings. A
+	job that has stages keeps them: the job form replaces them itself when HR picks a
+	template, so a Desk save never overwrites stages HR edited.
+	"""
+	if not doc.meta.has_field("custom_nh_stages") or doc.get("custom_nh_stages"):
+		return
+	if doc.is_new() and not doc.get("custom_nh_pipeline_template"):
+		doc.custom_nh_pipeline_template = get_settings().default_pipeline_template or None
+	template = doc.get("custom_nh_pipeline_template")
+	if not template:
+		return
+	from next_hire.next_hire.doctype.interview_pipeline_template.interview_pipeline_template import (
+		template_stages,
+	)
+
+	for row in template_stages(template):
+		doc.append("custom_nh_stages", row)
+
+
+def validate_staffing_plan(doc) -> None:
+	"""A staffing plan picked on the job is a submitted plan of the job's company with a
+	row for its designation. Its planned openings come from that row.
+
+	HRMS fills the plan itself from the company and designation, and keeps the planned
+	openings it found first, so a plan HR picks gets its own number here."""
+	plan = doc.get("staffing_plan")
+	if not plan or not (doc.is_new() or doc.has_value_changed("staffing_plan")):
+		return
+	company, docstatus = frappe.db.get_value(STAFFING_PLAN, plan, ["company", "docstatus"]) or (None, None)
+	if docstatus != DOCSTATUS_SUBMITTED:
+		frappe.throw(_("Staffing Plan {0} is not submitted").format(frappe.bold(plan)))
+	if doc.company and company != doc.company:
+		frappe.throw(
+			_("Staffing Plan {0} is for {1}, not {2}").format(
+				frappe.bold(plan), frappe.bold(company), frappe.bold(doc.company)
+			)
+		)
+	vacancies = frappe.db.get_value(
+		STAFFING_PLAN_DETAIL,
+		{"parent": plan, "parenttype": STAFFING_PLAN, "designation": doc.designation},
+		"vacancies",
+	)
+	if vacancies is None:
+		frappe.throw(
+			_("Staffing Plan {0} has no row for {1}").format(frappe.bold(plan), frappe.bold(doc.designation))
+		)
+	doc.planned_vacancies = cint(vacancies)
+
+
+def validate_application_form(doc) -> None:
+	"""Each application question that saves its answer to the applicant names a real
+	Job Applicant field (a stock or a custom one)."""
+	meta = frappe.get_meta(JOB_APPLICANT)
+	for row in doc.get("custom_nh_application_form") or []:
+		if row.applicant_field and not meta.has_field(row.applicant_field):
+			frappe.throw(
+				_("Application form row {0}: {1} is not a Job Applicant field.").format(
+					row.idx, frappe.bold(row.applicant_field)
+				),
+				title=_("Application Form"),
+			)
+
+
+def validate_unique_title(doc) -> None:
+	"""Two openings of one company cannot share a title, whatever their status: reopen
+	the old one instead. Case and outer spaces do not count. Checked only when the
+	title or company changes, so an older duplicate can still be saved."""
+	if not doc.is_new() and not (doc.has_value_changed("job_title") or doc.has_value_changed("company")):
+		return
+	title = (doc.job_title or "").strip()
+	if not title:
+		return
+	opening = frappe.qb.DocType(JOB_OPENING)
+	query = (
+		frappe.qb.from_(opening)
+		.select(opening.name)
+		.where(Lower(Trim(opening.job_title)) == title.lower())
+		.where(opening.name != (doc.name or ""))
+		.limit(1)
+	)
+	if doc.company:
+		query = query.where(opening.company == doc.company)
+	existing = query.run(pluck=True)
+	if existing:
+		frappe.throw(
+			_("Job Opening {0} already has the title {1}. Reopen it or use another title.").format(
+				frappe.bold(existing[0]), frappe.bold(title)
+			),
+			frappe.DuplicateEntryError,
+			title=_("Duplicate Job Opening"),
+		)
+
+
+# Job Applicant events
+
+
+def validate_applicant(doc, method=None) -> None:
+	"""Start a new candidate in the job's first stage, and allow only the job's stages."""
+	if doc.is_new() and not doc.get("custom_nh_stage"):
+		stages = job_stages(doc.job_title)
+		if stages:
+			doc.custom_nh_stage = stages[0].stage
+
+	stage = doc.get("custom_nh_stage")
+	if stage and (
+		doc.is_new() or doc.has_value_changed("custom_nh_stage") or doc.has_value_changed("job_title")
+	):
+		if stage not in {row.stage for row in job_stages(doc.job_title)}:
+			frappe.throw(
+				_("Stage {0} is not in the interview pipeline of job {1}").format(
+					frappe.bold(stage), frappe.bold(doc.job_title or _("(no job)"))
+				),
+				title=_("Invalid stage"),
+			)
+
+	if doc.is_new() or doc.has_value_changed("custom_nh_stage"):
+		doc.custom_nh_stage_since = now_datetime() if stage else None
+		start_assignment(doc)
+
+
+def start_assignment(doc) -> None:
+	"""A candidate who enters the assignment stage of Next Hire Settings gets its
+	status, when one is set, and a deadline: now plus the job's Days to Complete.
+	A job without Days to Complete sets no deadline. Leaving the stage keeps the
+	deadline, so a late submission can still be checked against it."""
+	settings = get_settings()
+	if not settings.assignment_stage or doc.get("custom_nh_stage") != settings.assignment_stage:
+		return
+	status = settings.assignment_status
+	if status and status in (doc.meta.get_options("status") or "").split("\n"):
+		doc.status = status
+	days = (
+		cint(frappe.db.get_value(JOB_OPENING, doc.job_title, "custom_nh_assignment_days"))
+		if doc.job_title
+		else 0
+	)
+	if days > 0 and doc.meta.has_field("custom_nh_assignment_deadline"):
+		doc.custom_nh_assignment_deadline = add_days(now_datetime(), days)
+
+
+def on_applicant_update(doc, method=None) -> None:
+	"""Log the stage change and run its follow-ups. Runs after insert too, where
+	`has_value_changed` is always true."""
+	if not doc.has_value_changed("custom_nh_stage"):
+		return
+	before = doc.get_doc_before_save()
+	from_stage = before.get("custom_nh_stage") if before else None
+	to_stage = doc.get("custom_nh_stage")
+	if from_stage == to_stage:
+		return
+
+	log_stage_change(doc, from_stage, to_stage)
+	if to_stage:
+		doc.flags.stage_interview = create_stage_interview(doc, to_stage)
+	for method_path in frappe.get_hooks(STAGE_CHANGED_HOOK):
+		frappe.get_attr(method_path)(doc, from_stage, to_stage)
+	if to_stage:
+		_stage_emails_on_change(doc, to_stage)
+
+
+def create_stage_interview(doc, stage: str) -> str | None:
+	"""Create the Interview of a stage that has an Interview Type, when the candidate
+	enters it, and return its name. Runs inside the save, before the stage emails, so
+	an email can refer to it (an app adds a booking link through `next_hire_email_context`).
+
+	The Interview is stock HRMS: the stage's type, the candidate, the job, the
+	candidate's designation and the type's interviewers as the panel. It has no date
+	yet; scheduling it sets the date and time, so the required check is skipped for this
+	insert only. No Interview is made when the candidate already has an undecided or a
+	submitted one of that type for the job: HRMS allows one submitted Interview per type.
+	"""
+	row = next((row for row in job_stages(doc.job_title) if row.stage == stage), None)
+	interview_type = row.interview_type if row else None
+	if not interview_type:
+		return None
+	existing = frappe.get_all(
+		INTERVIEW,
+		filters={
+			"job_applicant": doc.name,
+			"job_opening": doc.job_title,
+			"interview_type": interview_type,
+			"docstatus": ["!=", DOCSTATUS_CANCELLED],
+		},
+		fields=["name", "status", "docstatus"],
+		order_by="creation desc",
+	)
+	for interview in existing:
+		if interview.docstatus == DOCSTATUS_SUBMITTED or interview.status in INTERVIEW_UNDECIDED:
+			return None
+	panel = frappe.get_all(
+		INTERVIEW_TYPE_PANEL,
+		filters={"parent": interview_type, "parenttype": INTERVIEW_TYPE},
+		pluck="user",
+		order_by="idx asc",
+	)
+	interview = frappe.get_doc(
+		{
+			"doctype": INTERVIEW,
+			"interview_type": interview_type,
+			"job_applicant": doc.name,
+			"job_opening": doc.job_title,
+			"designation": doc.designation,
+			"resume_link": doc.resume_link,
+			"interview_details": [{"interviewer": user} for user in panel if user],
+		}
+	)
+	# A follow-up of a stage move the caller was allowed to make, which includes a
+	# candidate on the careers site (Guest) entering the job's first stages.
+	interview.flags.ignore_mandatory = True
+	interview.insert(ignore_permissions=True)
+	if frappe.request:
+		frappe.msgprint(
+			_("Interview {0} created for the {1} stage").format(interview.name, frappe.bold(stage)),
+			alert=True,
+			indicator="green",
+		)
+	return interview.name
+
+
+def _stage_emails_on_change(doc, stage: str) -> None:
+	"""Send the stage emails, or ask first, per Next Hire Settings.
+
+	The caller can decide by setting `doc.flags.send_stage_emails` to True or False
+	(the Next Hire page asks before it saves). Otherwise: the job's first stage always
+	sends, since a candidate who applies on the website enters it with nobody to ask.
+	Other stages send when the setting is Send automatically. When it is Ask before
+	sending, a Desk user gets a message with a Send emails button.
+	"""
+	stages = job_stages(doc.job_title)
+	row = next((row for row in stages if row.stage == stage), None)
+	if not row or not (row.candidate_email_template or row.team_email_template):
+		return
+	send = doc.flags.get("send_stage_emails")
+	if send is None:
+		send = stages[0].stage == stage or get_settings().stage_email_mode == STAGE_EMAIL_AUTO
+		if not send and frappe.request:
+			frappe.msgprint(
+				_("{0} moved to {1}. Send the stage emails?").format(doc.applicant_name, frappe.bold(stage)),
+				title=_("Stage emails"),
+				primary_action={
+					"label": _("Send emails"),
+					"server_action": "next_hire.pipeline.send_stage_emails_now",
+					"args": {"applicant": doc.name, "stage": stage},
+					"hide_on_success": True,
+				},
+			)
+	if send:
+		frappe.enqueue(send_stage_emails, applicant=doc.name, stage=stage, enqueue_after_commit=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def send_stage_emails_now(applicant: str, stage: str) -> None:
+	"""Send the stage emails the user chose to send after a move, from the Desk message."""
+	frappe.has_permission(JOB_APPLICANT, "write", doc=applicant, throw=True)
+	if frappe.db.get_value(JOB_APPLICANT, applicant, "custom_nh_stage") != stage:
+		frappe.throw(_("The candidate is no longer in stage {0}").format(stage))
+	frappe.enqueue(send_stage_emails, applicant=applicant, stage=stage, enqueue_after_commit=True)
+	frappe.msgprint(_("Stage emails queued"), alert=True)
+
+
+def log_stage_change(doc, from_stage: str | None, to_stage: str | None) -> None:
+	# The log is a system record: the user moved the candidate, which they may do,
+	# but they cannot create Stage Log rows by hand.
+	frappe.get_doc(
+		{
+			"doctype": STAGE_LOG,
+			"applicant": doc.name,
+			"from_stage": from_stage,
+			"to_stage": to_stage,
+			"changed_by": frappe.session.user,
+			"changed_on": doc.get("custom_nh_stage_since") or now_datetime(),
+		}
+	).insert(ignore_permissions=True)
+
+
+def send_stage_emails(applicant: str, stage: str) -> None:
+	"""The stage's candidate email to the candidate, and its team email to the stage team."""
+	doc = frappe.get_doc(JOB_APPLICANT, applicant)
+	if doc.get("custom_nh_stage") != stage:
+		# The candidate moved on before this job ran.
+		return
+	row = next((row for row in job_stages(doc.job_title) if row.stage == stage), None)
+	if not row:
+		return
+	context = email_context(doc, row)
+	# The move was checked when it was saved; the email is the system's follow-up.
+	if row.candidate_email_template and doc.email_id:
+		send_template(
+			row.candidate_email_template,
+			[doc.email_id],
+			context,
+			JOB_APPLICANT,
+			doc.name,
+			check_permission=False,
+		)
+	if row.team_email_template:
+		send_template(
+			row.team_email_template,
+			stage_team(doc.job_title, stage),
+			context,
+			JOB_APPLICANT,
+			doc.name,
+			check_permission=False,
+		)
+
+
+def email_context(doc, row: frappe._dict | None) -> dict:
+	"""What a stage or reminder template can use: the applicant fields at the top level
+	(`{{ applicant_name }}`), and `job_applicant`, `job_opening`, `stage` and
+	`interview_type` as documents."""
+	job = frappe.get_cached_doc(JOB_OPENING, doc.job_title) if doc.job_title else None
+	interview_type = row.interview_type if row else None
+	context = {
+		**doc.as_dict(),
+		"job_applicant": doc,
+		"job_opening": job,
+		"stage": doc.get("custom_nh_stage"),
+		"interview_type": frappe.get_cached_doc("Interview Type", interview_type) if interview_type else None,
+	}
+	# Another app can add its own values, for example a booking link for the interview.
+	for method_path in frappe.get_hooks(EMAIL_CONTEXT_HOOK):
+		context.update(frappe.get_attr(method_path)(doc, row, context) or {})
+	return context
+
+
+# Desk link filter
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def stage_query(doctype, txt, searchfield, start, page_len, filters):
+	"""The stages of one job, in its order, for the Stage field on Job Applicant."""
+	job = (filters or {}).get("job")
+	if not job:
+		return []
+	frappe.has_permission(JOB_OPENING, "read", doc=job, throw=True)
+	stages = [row.stage for row in job_stages(job)]
+	text = (txt or "").lower()
+	matches = [stage for stage in stages if text in stage.lower()]
+	start, page_len = cint(start), cint(page_len) or 20
+	return [[stage] for stage in matches[start : start + page_len]]
+
+
+# Daily reminder
+
+
+def send_overdue_reminders() -> None:
+	"""Once a day, tell each stage's team about candidates who passed the stage's time limit.
+
+	Each candidate is reminded about once per stage: a candidate who already has this
+	reminder since entering the stage is skipped, so a team is not mailed every day for
+	the same overdue candidate. Only open jobs with a reminder template, and only
+	candidates still in the process (not Accepted or Rejected).
+	"""
+	jobs = frappe.get_all(
+		JOB_OPENING,
+		filters={"status": JOB_OPENING_OPEN, "custom_nh_reminder_email_template": ["is", "set"]},
+		fields=["name", "custom_nh_reminder_email_template as template"],
+	)
+	if not jobs:
+		return
+	templates = {job.name: job.template for job in jobs}
+	limits = defaultdict(dict)
+	for row in frappe.get_all(
+		JOB_OPENING_STAGE,
+		fields=["parent", "stage", "time_limit"],
+		filters={"parent": ["in", list(templates)], "parenttype": JOB_OPENING, "time_limit": [">", 0]},
+	):
+		limits[row.parent][row.stage] = cint(row.time_limit)
+
+	now = now_datetime()
+	for job, stages in limits.items():
+		for stage, days in stages.items():
+			team = stage_team(job, stage)
+			if not team:
+				continue
+			for name, since in frappe.get_all(
+				JOB_APPLICANT,
+				filters={
+					"job_title": job,
+					"custom_nh_stage": stage,
+					"custom_nh_stage_since": ["<", now - timedelta(days=days)],
+					"status": ["not in", JOB_APPLICANT_CLOSED],
+				},
+				fields=["name", "custom_nh_stage_since"],
+				as_list=True,
+			):
+				if frappe.db.exists(
+					COMMUNICATION,
+					{
+						"reference_doctype": JOB_APPLICANT,
+						"reference_name": name,
+						"email_template": templates[job],
+						"creation": [">=", since],
+					},
+				):
+					continue
+				doc = frappe.get_doc(JOB_APPLICANT, name)
+				try:
+					send_template(
+						templates[job],
+						team,
+						email_context(doc, None),
+						JOB_APPLICANT,
+						name,
+						check_permission=False,
+					)
+				except Exception:
+					frappe.log_error(f"Next Hire: overdue reminder for {name}")
+
+
+def ordered_stages() -> list[str]:
+	"""Every Interview Stage in the order they were added: the order of views across jobs."""
+	return frappe.get_all(INTERVIEW_STAGE, order_by="creation asc, name asc", pluck="name")

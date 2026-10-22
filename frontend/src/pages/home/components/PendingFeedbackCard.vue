@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { Avatar, Badge } from "frappe-ui";
+import { ref } from "vue";
+import { Avatar, Badge, Button } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type PendingFeedback } from "../utils/api";
+import { sendReminder, useHomeCall, type PendingFeedback } from "../utils/api";
 import { DocType } from "../../../constants";
 import { deskUrl } from "../../../data/desk";
 import { plural } from "../../../data/format";
 
 const feedback = useHomeCall<PendingFeedback>("get_pending_feedback", () => ({ limit: 5 }));
+const reminding = ref<string | null>(null);
+
+async function remind(interview: string, interviewer: string) {
+	reminding.value = `${interview}-${interviewer}`;
+	try {
+		await sendReminder("remind_feedback", { interview, interviewer });
+	} finally {
+		reminding.value = null;
+	}
+}
 
 function late(days: number): string {
 	return days > 0 ? `${plural(days, "day")} overdue` : "due today";
@@ -35,14 +46,19 @@ function late(days: number): string {
 		>
 			<template #skeleton><SkeletonList :rows="4" lead="avatar" /></template>
 			<div class="flex flex-col">
-				<a
+				<!-- The row opens the interview in Desk through a link under its content. -->
+				<div
 					v-for="row in feedback.data?.rows"
 					:key="`${row.name}-${row.interviewer.user}`"
-					:href="deskUrl(DocType.INTERVIEW, row.name)"
-					target="_blank"
-					rel="noopener"
-					class="flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
+					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
 				>
+					<a
+						:href="deskUrl(DocType.INTERVIEW, row.name)"
+						target="_blank"
+						rel="noopener"
+						class="absolute inset-0"
+						:aria-label="`Open the interview with ${row.applicant_name}`"
+					/>
 					<Avatar
 						:label="row.interviewer.full_name"
 						:image="row.interviewer.image ?? undefined"
@@ -62,7 +78,16 @@ function late(days: number): string {
 							>
 						</span>
 					</span>
-				</a>
+					<Button
+						v-if="feedback.data?.can_remind"
+						class="relative shrink-0"
+						label="Remind"
+						icon-left="lucide-bell-ring"
+						:loading="reminding === `${row.name}-${row.interviewer.user}`"
+						:disabled="reminding !== null"
+						@click="remind(row.name, row.interviewer.user)"
+					/>
+				</div>
 			</div>
 		</DataState>
 	</SectionCard>

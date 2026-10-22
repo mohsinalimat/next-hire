@@ -1,0 +1,220 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { Breadcrumbs, Button, PageHeader } from "frappe-ui";
+import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
+import FilterMenu from "../../components/FilterMenu.vue";
+import RefreshButton from "../../components/RefreshButton.vue";
+import SortControl from "../../components/SortControl.vue";
+import DebouncedInput from "../../components/DebouncedInput.vue";
+import TableFooter from "../../components/TableFooter.vue";
+import RecordDialog from "../../components/setup/RecordDialog.vue";
+import { canCreate } from "../../data/boot";
+import {
+	useFilterConditions,
+	useFilterMeta,
+	useFilterRows,
+	type FilterField,
+} from "../../data/filters";
+import { useQueryState } from "../../data/query";
+import { relativeTime, shortDate } from "../../data/format";
+import { useListCount, usePagedCall } from "../../data/paged";
+import {
+	GET_RECORDS,
+	GET_RECORDS_COUNT,
+	RECORD_SORTS,
+	recordRoute,
+	type RecordList,
+	type RecordListRow,
+	type SetupPage,
+} from "../../data/setup";
+import { useSort } from "../../data/sort";
+
+/**
+ * A Setup page: the records of one hiring doctype (the route's `meta.setup`), with
+ * a search box, the Filter menu with Desk's fields and operators, Desk's sorts, and a dialog to create and edit one.
+ * The page title is the header's breadcrumb only.
+ */
+const route = useRoute();
+const router = useRouter();
+const page = computed(() => route.meta.setup as SetupPage);
+
+// A search box (ID or title), and the Filter menu with every field Desk's filter offers.
+const search = useQueryState("q");
+const meta = useFilterMeta(page.value.doctype);
+const { rows: conditions, complete } = useFilterConditions();
+// The search box shows as a row of the Filter menu too, so the Filter count and its
+// clear button cover it, as on Jobs and Candidates.
+const filterRows = useFilterRows({ q: { value: search, operator: "like" } }, conditions);
+const filterFields = computed<FilterField[]>(() => [
+	{
+		key: "q",
+		label: "Name",
+		control: "text",
+		single: true,
+		placeholder: "Type a name",
+		operators: [{ label: "Like", value: "like" }],
+	},
+	...meta.fields.value,
+]);
+const { sort, order } = useSort(RECORD_SORTS, "modified");
+
+const pageLength = ref(20);
+const filters = () => ({
+	doctype: page.value.doctype,
+	search: search.value || undefined,
+	conditions: complete.value.length ? JSON.stringify(complete.value) : undefined,
+});
+const records = usePagedCall<RecordList>(
+	GET_RECORDS,
+	() => ({ ...filters(), sort: sort.value, order: order.value }),
+	pageLength
+);
+const count = useListCount(GET_RECORDS_COUNT, filters, () => records.hasMore && !records.fetching);
+function refresh() {
+	return Promise.all([records.reload(), count.reload()]);
+}
+
+// The title (or ID), the doctype's list view fields, then the last change.
+const columns = computed<DataTableColumn[]>(() => [
+	{ key: "name", label: "Name", width: "minmax(12rem,1.6fr)" },
+	...(records.data?.columns ?? []).map((column) => ({
+		key: column.fieldname,
+		label: column.label,
+		width: "minmax(8rem,1fr)",
+		align: ["Int", "Float", "Currency", "Percent"].includes(column.fieldtype)
+			? ("right" as const)
+			: undefined,
+	})),
+	{ key: "modified", label: "Last updated", width: "8rem" },
+]);
+const fieldtypes = computed(
+	() =>
+		new Map(
+			(records.data?.columns ?? []).map((column) => [column.fieldname, column.fieldtype])
+		)
+);
+function cell(row: RecordListRow, fieldname: string): string {
+	const value = row[fieldname];
+	if (value == null || value === "") return "—";
+	const fieldtype = fieldtypes.value.get(fieldname);
+	if (fieldtype === "Check") return value ? "Yes" : "No";
+	if (fieldtype === "Date" || fieldtype === "Datetime") return shortDate(String(value));
+	return String(value);
+}
+
+// A row opens its record in the dialog. `?open=<name>` opens it from a link, and
+// leaves the URL once the dialog is open.
+const canCreateRecord = computed(() => canCreate(page.value.doctype));
+const dialogOpen = ref(false);
+const openName = ref<string | null>(null);
+function show(name: string | null) {
+	openName.value = name;
+	dialogOpen.value = true;
+}
+watch(
+	() => route.query.open,
+	(value) => {
+		if (!value) return;
+		show(String(value));
+		const query = { ...route.query };
+		delete query.open;
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
+function rowRoute(row: RecordListRow) {
+	return recordRoute(page.value.name, row.name);
+}
+</script>
+
+<template>
+	<PageHeader>
+		<Breadcrumbs :items="[{ label: 'Setup' }]" />
+		<Button
+			v-if="canCreateRecord"
+			variant="solid"
+			icon-left="lucide-plus"
+			:label="`New ${page.label.toLowerCase()}`"
+			@click="show(null)"
+		/>
+	</PageHeader>
+
+	<!-- The header names the section (Setup); the page names itself here, beside its tools. -->
+	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
+		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ page.plural }}</h1>
+		<div class="flex flex-wrap items-center justify-end gap-2">
+			<RefreshButton :refresh="refresh" />
+			<DebouncedInput
+				v-model="search"
+				icon
+				:loading="records.fetching && Boolean(search)"
+				:placeholder="`Search ${page.plural.toLowerCase()}`"
+				class="w-56"
+			/>
+			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="records.fetching" />
+			<SortControl v-model:sort="sort" v-model:order="order" :options="RECORD_SORTS" />
+		</div>
+	</div>
+
+	<div class="flex min-h-0 flex-1 flex-col px-5">
+		<DataTable
+			:columns="columns"
+			:rows="records.data?.rows ?? []"
+			:row-route="rowRoute"
+			:row-label="(row: RecordListRow) => row.title || row.name"
+			:storage-key="`setup-${page.path}`"
+			:loading="records.pending"
+			:refreshing="records.refreshing"
+			:error="records.error?.message"
+			:empty-title="`No ${page.plural.toLowerCase()}`"
+			:empty-description="
+				search || complete.length
+					? `No ${page.label.toLowerCase()} matches these filters.`
+					: `${page.plural} you add will show here.`
+			"
+		>
+			<template #cell="{ column, row }">
+				<span v-if="column.key === 'name'" class="flex min-w-0 flex-col gap-0.5">
+					<span class="truncate font-medium text-ink-gray-9">{{
+						row.title || row.name
+					}}</span>
+					<span
+						v-if="row.title && row.title !== row.name"
+						class="truncate text-xs text-ink-gray-5"
+					>
+						{{ row.name }}
+					</span>
+				</span>
+				<span v-else-if="column.key === 'modified'" class="whitespace-nowrap">
+					{{ relativeTime(row.modified) }}
+				</span>
+				<span v-else class="truncate">{{ cell(row, column.key) }}</span>
+			</template>
+		</DataTable>
+	</div>
+
+	<TableFooter
+		v-if="records.data?.rows.length"
+		v-model="pageLength"
+		:row-count="records.data.rows.length"
+		:has-more="records.hasMore"
+		:count="count.count"
+		:count-more="count.more"
+		:count-loading="count.loading"
+		:loading="records.loadingMore"
+		:busy="records.busy"
+		@load-more="records.loadMore"
+		@count-all="count.countAll"
+	/>
+
+	<RecordDialog
+		v-model:open="dialogOpen"
+		:doctype="page.doctype"
+		:label="page.label"
+		:name="openName"
+		:description="page.description"
+		@changed="refresh"
+		@deleted="refresh"
+	/>
+</template>

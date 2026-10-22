@@ -4,6 +4,8 @@
 
 The NextHire design canvas is the source for every screen. It uses the Espresso design system, the same as frappe-ui. The app must look the same as the canvas. The canvas is read-only. Do not edit it.
 
+The boards set the layout and content. Where a board and a frappe-ui component differ, use the component as frappe-ui ships it: its corners, type, spacing and variants. Do not restyle a component to match a board.
+
 Build only from the final boards:
 
 | Screen | Board to use |
@@ -12,6 +14,7 @@ Build only from the final boards:
 | Dashboard | Dashboard. Do not use "Dashboard · Fixed". |
 | Jobs | Jobs · List |
 | Candidates | Candidates · List, Board, Roles dropdown |
+| Job | Job · Project Manager · Pipeline, Hiring plan and Posting |
 | Candidate profile | The Candidate · Fixed boards |
 | Evaluate | Evaluate · Alt A |
 | Questions | Questions modal · Alt C, steps 1 to 3 |
@@ -24,7 +27,7 @@ Calendar, Tasks, Messages, Analytics, Job pipeline and the Scheduler have no des
 - `AppSidebar.vue` reuses the Frappe CRM and Helpdesk sidebar layout:
   - frappe-ui `Sidebar` at its default width (`15rem`), with `border-e border-outline-gray-1`.
   - A `p-2` frame inside it. `AppMenu.vue` at the top copies CRM's `UserDropdown`: a 48px button with the 32px logo (`public/images/logo.svg`), "NextHire" in `text-base-medium` and the user name under it. It opens the menu: Open Desk, Dark/Light mode, Log out. Do not use frappe-ui `SidebarHeader`: its 28px logo and 40px trigger do not line up with the other apps.
-  - A `ScrollArea` with Search (with the Mod+K hint) and Notifications, then the pages, then each section under a `SidebarLabel`. The pages are the routes with `meta.nav` that the user can read (`navRoutes()` in `router.ts`).
+  - A `ScrollArea` with Search (with the Mod+K hint) and Notifications, then the pages, then each section under a `SidebarLabel`. The pages are the routes with `meta.nav` that the user can read (`navRoutes()` in `router.ts`). A page without its own item names one in `meta.navParent`, and that item shows as active: the Job page marks Jobs, the Candidate page marks Candidates.
   - `SidebarCollapseToggle` at the bottom.
   - Do not use `<nav>` inside the sidebar. `Sidebar` already renders the navigation landmark.
 - Images live in `frontend/public/images/`: `logo.svg` (the brand mark from the design, a white briefcase on `#0f3b33`), `favicon-32x32.png` and `favicon.ico`. The sidebar, the browser tab and the Frappe apps screen (`add_to_apps_screen` in `hooks.py`) use them. Do not copy an image into a component.
@@ -54,17 +57,20 @@ Rule: every tab, filter, search, sort, date range and view a page offers lives i
 - Use `useQueryState(key, default)` for a string and `useQueryJson(key, default)` for structured values (`src/data/query.ts`). They write with `router.replace`, so a filter change adds no history step. A value equal to its default is left out of the URL.
 - A URL can be edited by hand, so never trust its values. A key with fixed values passes them: `useQueryState(key, default, allowed)`, and any other value reads as the default. `useQueryJson(key, default, isValid)` checks the parsed shape, and without `isValid` the value must be the same kind as the default (an array for an array). A bad value never breaks the page.
 - Writes in the same tick are merged into one URL change. A write while an earlier `router.replace` is still running builds on that query, not on `router.currentRoute`, which changes only when the navigation ends. Otherwise the second write puts back a value the first one removed.
-- A search box keeps what is typed in a local ref and writes the URL after the debounce.
+- A search box is `components/DebouncedInput.vue`: it keeps what is typed and writes the URL 300 ms after the last key.
 - The Candidates filter menu keeps rows being edited in the menu. Only complete rows go in the URL.
-- A card on a page with several cards prefixes its keys with the card (`openings_q`, `pipeline_department`).
+- A card on a page with several cards prefixes its keys with the card (`pipeline_q`, `pipeline_department`).
 - Not in the URL: how many rows are loaded ("Load More"), open menus and dialogs.
 
 | Page | Keys |
 |---|---|
 | Home | `schedule` (today, week, past, day), `day` (the picked calendar day), `evaluations` (all, waiting, ready) |
-| Dashboard | `range` (30, 90, 365), `time_to_fill_department`, `pipeline_q`, `pipeline_department`, `openings_q`, `openings_department` |
-| Jobs | `state` (the status menu), `q`, `department`, `sort` |
-| Candidates | `job`, `stage` (a Filter row), `view` (list, board), `q`, `filters` (JSON rows `[field, operator, value]`), `sort` |
+| Dashboard | `range` (30, 90, 365), `pipeline_q`, `pipeline_department`, `pipeline_stages` (the picked stage columns) |
+| Jobs | `state` (the status menu), `q`, `department`, `filters` (JSON rows `[field, operator, value]`), `sort` |
+| Candidates | `job`, `stage` (the status menu), `view` (list, board), `q`, `filters`, `sort` |
+| Job | `tab` (pipeline, plan, posting), and on Pipeline `view` (board, list), `q`, `stage`, `sort` |
+| Candidate | `tab` (overview, documents, interview, evaluation, activity), `interview` (the interview open on the Interview tab) |
+| Staffing plans, Setup pages | `q`, `state` (Staffing plans: draft, submitted, cancelled), `filters`, `sort` (Setup pages). `open` opens a record's dialog and then leaves the URL |
 
 ## Wait states and errors
 
@@ -75,7 +81,7 @@ Rule: every wait shows feedback, and every failed request shows a toast.
 | A card or table has no data yet | Its skeleton pulses (`DataState`, `DataTable`) |
 | New params load while old data shows (filters, search, sort, tab, date range) | The content dims under a spinner. The Filter button spins, and the search box shows a spinner |
 | More rows load ("Load More", "Show more") | That button spins (`loading`). The rows already shown stay as they are |
-| An action runs (Shortlist, Reject, add a task, move a card) | The clicked button spins, or a spinner sits on the row or card. The other actions on that row are disabled |
+| An action runs (Reject, Nudge, Remind, bulk Open or Close, add a task, move a card) | The clicked button spins, or a spinner sits on the row or card. The other actions on that row are disabled |
 | A small part loads (calendar month, filter sources, stage counts) | A small `Spinner` next to it, the `loading` prop of the control, or the old values dim |
 
 - `useCachedCall` exposes `pending`, `refreshing` and `fetching`. Bind them, do not add a second loading flag.
@@ -86,6 +92,8 @@ Rule: every wait shows feedback, and every failed request shows a toast.
 ## Cards, skeletons and empty states
 
 This follows the Helpdesk home page. A card never shows a blank area.
+
+Every card has the surface of the frappe-ui chart card: `SectionCard` is a `ChartCard` (`frappe-ui/charts`), the same box as the KPI tiles (`NumberCard`), so cards match in light and dark mode. In dark mode this surface (`bg-surface-elevation-2`) is lighter than the page (`bg-surface-base`). A card that cannot use `SectionCard` copies the classes (`ScheduleCard`). The card sets `--nh-card-bg` to its color. A fill inside a card that must blend with it uses `var(--nh-card-bg,var(--surface-base))`, which is the page color outside a card: the `DataTable` sticky header, the `EmptyState` fade, the `AvatarStack` rings and the hole of the Hires by department donut. Never put `bg-surface-base` inside a card.
 
 Wrap each card body in `DataState`:
 
@@ -119,7 +127,17 @@ Write the empty title as a plain fact ("No new applicants") and the description 
 
 Watch sources that send a request must be strings or other plain values, never a new array or object: those count as a change every time the watcher re-runs, so every URL change would send the request again and abort the one in flight.
 
-Every page calls its custom endpoints with `useCachedCall` (`src/data/call.ts`), through a page wrapper: `useDashboardCall`, `useHomeCall`, `useJobsCall`, `useCandidatesCall`. The rules below apply to all of them. `reload()` fetches the same params again quietly, for example after Shortlist or after closing a task.
+Every page calls its custom endpoints with `useCachedCall` (`src/data/call.ts`), through a page wrapper: `useDashboardCall`, `useHomeCall`, `useJobsCall`, `useCandidatesCall`. The rules below apply to all of them. `reload()` fetches the same params again quietly, for example after a bulk Open or Close, or after closing a task.
+
+## Filters
+
+Every list page (Jobs, Candidates, Staffing plans, the Setup pages) keeps its quick filters (search, and on Jobs the department and status menus, on Candidates the job and status menus, on Staffing plans the status menu) and has a Filter menu with every filter Desk's list view has for its doctype, so HR never needs the Desk list. The fields come from `next_hire.api.filters.get_filter_meta`; the rules copy Frappe's (`frappe/public/js/frappe/ui/filters/field_select.js` and `filter.js`), in `next_hire/utils.py`:
+
+- **Fields**: the standard fields (ID, Created By, Created On, Last Updated On, Last Updated By, Assigned To, Tags, Liked By, Comments, Index, Document Status on a submittable doctype), every field with a value (hidden ones too, as in Desk) and child table fields as "Label (Table)" (key `Child Doctype.fieldname`). A page leaves out fields it filters with its own parameter: the Candidates job and status. Its quick filters show as menu rows too (`useFilterRows`), so one place shows and clears every filter.
+- **Operators**: Desk's conditions for the field type: Equals, Not Equals, Like, Not Like, In, Not In, Is (Set, Not Set), Greater Than, Less Than, Greater Than Or Equal To, Less Than Or Equal To, Between, Timespan, and the tree conditions on a Link to a tree doctype (Department, Company); Date and Datetime read Before, After, On or Before, On or After.
+- **Values**: the operator picks the control: a timespan list, a date range, several values (`LinkMultiSelect` on a Link, `MultiSelect` on a Select), or the field's own control. Link pickers load 5 records and search the rest. The value control takes the rest of the row.
+- The rows go to the server as `conditions`. The server checks each field and condition against the same lists (`field_filters`), so a URL edited by hand cannot filter on a level the user cannot read.
+- A department picker (Jobs, the Dashboard job table) loads 5 departments and searches the rest, never the whole list.
 
 ## Search
 
@@ -132,44 +150,64 @@ Every page calls its custom endpoints with `useCachedCall` (`src/data/call.ts`),
 - A candidate row shows an avatar with initials, the name over a smaller gray line (email · designation), and the status badge. A job row shows a briefcase in a circle the same size as the avatar.
 - `CommandPaletteItem` puts no gap between the prefix and the label, so the prefix carries `mr-2.5`.
 - Status badges use `StatusBadge` (`components/StatusBadge.vue`). The status values are in `constants.ts` (`JobApplicantStatus`, `JobOpeningStatus`, `JobOfferStatus`) and the colors in `data/status.ts`. A status that a site adds shows gray.
-- A result opens the Desk form for now. Change the link to the candidate or job page when those pages exist.
+- A result, picked by click or Enter, opens the Candidate or Job page and closes the palette.
 
 ## Tables
 
-Every data table (Jobs, Candidates, the Home jobs card, the Dashboard Job Pipeline and Job Opening cards) uses `components/DataTable.vue`, built on `List` from `frappe-ui/list`:
+Every data table (Jobs, Candidates, the Home jobs card, the Dashboard Job Pipeline card) uses `components/DataTable.vue`, built on `List` from `frappe-ui/list`:
 
 - Columns are `{ key, label, width, align, minWidth? }`. `minWidth` (px) is the narrowest a column can be dragged, for content that must fit, such as the five rating stars (88px). A width saved narrower than that is raised to it. `width` is a grid track: a fixed size ("8rem") or `minmax(…, Nfr)` for a column that takes the free space. `min-table-width` keeps narrow windows scrolling sideways.
 - The table's minimum width is the sum of the columns' minimum widths, gaps and padding (`tableMinWidth`). It must never be narrower than its columns: the rows would overflow past the sticky header's background and show through it.
 - A resized column gets exactly the width set. The spare width goes to the flexible (`fr`) columns not resized. When every flexible column was resized, the last of them stretches (`minmax(<width>, 1fr)`), so the rows always reach the table's right edge.
 - Columns can be resized: drag the right edge of a header cell. The grip shows faint when the header cell is hovered, darker over the grip, and thicker while dragging. It uses `bg-surface-gray-*`: the frappe-ui preset has `outline-*` only for borders and `ink-*` only for text, so `bg-outline-*` and `bg-ink-*` classes do not exist. The column then has a fixed px width. Double-click the edge to reset it. With `storage-key`, widths are kept in this browser (`localStorage`, `next-hire:column-widths:v2:<key>`). `frappe-ui/list` has no resizing of its own, so `DataTable` adds the handle.
-- The header is sticky. Cells come from the `#cell` slot (`{ column, row }`), inside a `ListCell`. Numbers use `align: "right"`.
+- The header is sticky. Cells come from the `#cell` slot (`{ column, row }`), inside a `ListCell`.
+- **Numbers are right-aligned, in every table.** A column of counts, amounts, days, sizes or averages takes `align: "right"`. A short visual that stands for a number, such as rating stars, takes `align: "center"`. Text, names, statuses and dates stay left. `DataTable` aligns the header, the cells and the skeleton bars, and gives right and center cells tabular figures. A plain `<table>` follows the same rule with `text-right` and `tabular-nums`.
 - `row-route` makes the whole row a link: a route object for an app page (a `RouterLink`), or a URL string (a plain link, used for Desk). The link covers the row (`absolute inset-0`), the `frappe-ui/list` pattern for rows with buttons. A button in a cell needs `class="relative"` to sit above it.
 - Loading, empty and failed states draw skeleton rows under the real header. On a page they fill the table area. In a card, `skeleton-rows` matches the rows the card shows. A refresh dims the rows under a spinner.
-- On Jobs and Candidates the route has `meta.fill`, so `App.vue` turns the shell's scroll area off and the page fills the height. The title, tabs and toolbar stay at the top, the rows scroll under the header, and the footer (`components/TableFooter.vue`, frappe-ui `ListFooter`) stays at the bottom with the page size, "Load More" and "N of M". While anything loads, "Load More" and the page size are disabled.
-- Lists load page by page with `usePagedCall` (`src/data/paged.ts`): the first page is a cached call, and each "Load More" or "Show more" asks for the next page with `offset` and appends it. No request asks for more than one page, because the endpoints cap a request at 100 rows.
+- On Jobs and Candidates the route has `meta.fill`, so `App.vue` turns the shell's scroll area off and the page fills the height. The title, tabs and toolbar stay at the top, the rows scroll under the header, and the footer (`components/TableFooter.vue`, frappe-ui `ListFooter`) stays at the bottom with the page size, "Load More" and "N of M". M comes from the list's count endpoint after the rows load, and reads "1000+" past 1000, a button that loads the exact count. While anything loads, "Load More" and the page size are disabled.
+- Lists load page by page with `usePagedCall` (`src/data/paged.ts`): the first page is a cached call, and each "Load More" or "Show more" asks for the next page with `offset` and appends it. No request asks for more than one page, because the endpoints cap a request at 100 rows (2500 for Jobs and Candidates, whose footer offers 20, 100, 500 and 2500).
 - `ListFooter` uses `<Button>` without importing it, so `main.ts` registers frappe-ui `Button` globally.
 - Totals show once: on the tabs (Jobs states, Candidates stages) and in the footer.
+- Every list view has a Refresh button first in its toolbar (`components/RefreshButton.vue`, as in Frappe CRM): Jobs, Candidates (list and board) and the Job page's Candidates tab. It reloads the rows, their count and the totals above the list, and spins until every answer is in: `reload()` of `useCachedCall`, `usePagedCall` and `useListCount` returns a promise that settles with the next answer. `CandidatesTable` and `CandidateBoard` expose `reload()` for it.
 
 ## Pages
 
-Page-specific UI (Home, Dashboard cards and charts, Jobs, Candidates) is documented in each page's `README.md`, listed in [architecture.md](architecture.md#pages).
+Page-specific UI (Home, Dashboard cards and charts, Jobs, Job, Candidates, Candidate) is documented in each page's `README.md`, listed in [architecture.md](architecture.md#pages).
 
 ## Page status
 
 | Route | Page | Status |
 |---|---|---|
 | `/` | pages/home/index.vue | Done. Every card reads its API. |
-| `/dashboard` | pages/dashboard/index.vue | Done. Every card reads its API. Page date range, a department picker on Time to fill, search and department filters on the two job tables. |
+| `/dashboard` | pages/dashboard/index.vue | Done. Every card reads its API. Page date range; search, department filter and stage columns on the job pipeline table. |
 | `/jobs` | pages/jobs/index.vue | Done |
 | `/candidates` | pages/candidates/index.vue | Done. List and board |
-| `/calendar`, `/tasks`, `/messages`, `/job-pipeline` | ComingSoon.vue | Placeholder |
+| `/jobs/:name` | pages/job/index.vue | Pipeline, Hiring plan and Posting tabs |
+| `/candidates/:name` | pages/candidate/index.vue | Overview, Documents, Interview, Evaluation and Activity tabs |
+| `/setup/staffing-plans` | pages/staffing-plans/index.vue | Done. List, and a dialog to create, edit, submit, cancel and delete a plan |
+| `/setup/branches`, `skills`, `designations`, `interview-types`, `interview-questions`, `pipeline-templates`, `email-templates` | pages/setup/index.vue | Done. List with Desk's filters and sorts, and the record dialog |
+| `/calendar`, `/job-pipeline` | ComingSoon.vue | Placeholder |
+| Record forms (the Setup dialogs) | components/setup/RecordDialog.vue | The form is built from the doctype meta like Desk's (`RecordFormBody` with `useRecordEditor`; `RecordField` draws each field type with its frappe-ui control; fields sit two to a row, and a field takes the whole row when it is wide (text area, editor, table) or would be alone in its row; `ruleHolds` in `data/records.ts` evaluates Desk's `depends_on`, `mandatory_depends_on` and `read_only_depends_on`; `fetchFrom` does Desk's fetch: when a Link changes, the fields whose `fetch_from` is "link.field" take that value from the linked record, on the form and in table rows, for example an Interview Type question's Skill). A child table (`RecordTable`) is Desk's grid: the In List View columns, `columns_width` wide, and, when a row has more fields than the grid shows, a chevron that opens all of them under it; Table MultiSelect shows chips. A read-only field is its frappe-ui control, disabled, everywhere (grid, row, form), so it looks the same across the app. `data/formScripts.ts` does what a doctype's Desk form fills as you type: on Staffing Plan, a designation's current employees and open jobs, Number of Positions (vacancies plus current employees), each row's Total Estimated Cost and the plan's budget. Code, HTML Editor, JSON and Markdown Editor fields use frappe-ui's code editor (`CodeField`, loaded on first use; html, json and markdown highlighting). CodeMirror fails when two copies of `@codemirror/state` load, so `vite.config.ts` pre-bundles the editor with its languages and dedupes the CodeMirror and Lezer packages; after changing them, delete `node_modules/.vite` and restart `yarn dev`. A Job Opening Stage table (pipeline templates) uses the job form's `StagesEditor` |
+| Settings (a dialog, no route) | components/settings/AppSettings.vue | General (New window, stage emails, offer expiry and reminder, the hiring manager role, and the HRMS interview reminder with its template and Remind before, and the feedback reminder with its template, the default pipeline template, the assignment stage with the status it sets, and the careers site: its URL, the job page path and the referral parameter), Hiring stages (20 at a time with Show more, a search box past 20, add a stage with a description, edit a description in place, delete), Recruitment funnel (each step's `StagePicker` loads 20 stages on open and searches the rest on the server; stages another step has show disabled, with that step's name). Each panel has one title. Each panel has a header and scrolling body with 24px side padding (`SettingsPage`, in place of frappe-ui `SettingsHeader` and `SettingsBody`), titled sections (`SettingsSection`), label-above fields (`SettingsField`; pass `group` when the control holds several buttons, such as a rich text editor or tab buttons, because a browser sends every click inside a `<label>` to its first button) and a footer with Cancel and Save changes, which shows "Unsaved changes" while there are edits (`SettingsFooter`). Hiring stages saves each change right away, so it has no footer. On phones, fields take one column and table rows stack (stage name over its description, step name over its stages). The sidebar Settings item opens it for users who can read Next Hire Settings |
 | Any route the user cannot read | NoAccess.vue, shown by `App.vue` at the same URL | Done |
 
 ## Border radius
 
 frappe-ui uses a numbered radius scale: `rounded-1` (4px) to `rounded-9`, plus `rounded-none` and `rounded-full`. The old names `rounded`, `rounded-sm`, `rounded-md`, `rounded-lg` and `rounded-xl` do not exist. Tailwind drops them without an error, and the element renders with square corners.
 
-When you copy markup from Frappe CRM or Helpdesk, map the old names: `rounded` → `rounded-4`, `sm` → `1`, `md` → `5`, `lg` → `6`, `xl` → `7`, `2xl` → `8`.
+Rule: cards, panels, table rows, board columns and board cards use `rounded-4` (8px), the radius CRM and Helpdesk cards have. Small marks inside them use `rounded-1` or `rounded-2`. `rounded-full` is for avatars, dots and bars only. Do not use `rounded-5` and above, or an arbitrary value such as `rounded-[10px]`. frappe-ui components keep their own corners.
+
+When you copy markup from Frappe CRM or Helpdesk, map the old names: `rounded` → `rounded-1`, `sm` → `1`, `md` → `3`, `lg` → `4`. Larger old names also become `rounded-4`.
+
+## Typography
+
+- Use the frappe-ui type scale as it is: `text-xs` to `text-xl` for UI text, `text-p-*` for paragraphs, and the weights `font-medium` and `font-semibold`. The scale sets line height and letter spacing, so do not add `leading-*` or `tracking-*`, and do not use `font-bold`.
+- A page title is an `h1` in `text-xl font-semibold`. Section and card titles are `text-base font-medium`.
+- A large number is `text-3xl font-semibold` (Dashboard KPIs, the evaluation score) and never larger.
+
+## Board
+
+frappe-ui has no Kanban component. The Candidates board (`components/candidates/CandidateBoard.vue`, `BoardColumn.vue`) copies the markup of CRM's `KanbanView`: a `w-72` column with a subtle `bg-surface-gray-1` fill (from the design board) that turns `bg-surface-gray-2` on hover and while a card is dragged over it, and cards (`rounded-4 border border-outline-gray-1 bg-surface-elevation-2`, a darker border and `shadow-sm` on hover, as on the board; `elevation-2` instead of the board's `elevation-1`, which in dark mode is the same color as the column) with a divider above the footer. The job on a card is a frappe-ui `Badge`.
 
 ## Icons
 
@@ -185,7 +223,9 @@ frappe-ui draws icons from `lucide-<name>` CSS classes. The Tailwind plugin make
 
 ## Rules
 
-- Use frappe-ui components first. Use Tailwind only for layout.
+- Use frappe-ui components first, as frappe-ui ships them. Use Tailwind only for layout.
+- Right-align every number in a table (see Tables).
+- Keep corners at `rounded-4` or less (see Border radius) and type on the frappe-ui scale (see Typography).
 - Every link to Desk opens in a new tab: `target="_blank" rel="noopener"` on an `<a>`, `window.open(url, "_blank", "noopener")` in code. A frappe-ui `Button` with `href` already does it. Build the URL with `deskUrl` (`src/data/desk.ts`).
 - Use the frappe-ui default variants: a `Button` without `variant` (subtle gray) beside the default `TextInput`, `Select` and `Combobox`. Only the page's main action is `variant="solid"`. Do not use `outline`, even where a design board draws it.
 - Do not set `type="search"` on a `TextInput`. Chrome and Safari then draw their own clear button (a blue ×) that does not match frappe-ui.

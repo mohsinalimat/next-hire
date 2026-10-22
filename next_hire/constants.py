@@ -8,6 +8,7 @@ LOGIN_ROUTE = "/login"
 REDIRECT_STATUS = 302
 
 USER = "User"
+HAS_ROLE = "Has Role"
 TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
@@ -17,20 +18,59 @@ INTERVIEW_FEEDBACK = "Interview Feedback"
 INTERVIEW_DETAIL = "Interview Detail"
 LEAVE_APPLICATION = "Leave Application"
 EMPLOYEE = "Employee"
+SKILL_ASSESSMENT = "Skill Assessment"
+COMMUNICATION = "Communication"
+COMMENT = "Comment"
+FILE = "File"
+VERSION = "Version"
+EVENT = "Event"
+EVENT_PARTICIPANTS = "Event Participants"
+EMAIL_TEMPLATE = "Email Template"
+HR_SETTINGS = "HR Settings"
+STAFFING_PLAN = "Staffing Plan"
+STAFFING_PLAN_DETAIL = "Staffing Plan Detail"
+DESIGNATION = "Designation"
+DESIGNATION_SKILL = "Designation Skill"
+SKILL = "Skill"
+BRANCH = "Branch"
+INTERVIEW_TYPE = "Interview Type"
+# The panel table of an Interview Type (a child doctype, not the Interviewer role).
+INTERVIEW_TYPE_PANEL = "Interviewer"
+
+# Next Hire's own doctypes.
+NEXT_HIRE_SETTINGS = "Next Hire Settings"
+INTERVIEW_STAGE = "Interview Stage"
+JOB_OPENING_STAGE = "Job Opening Stage"
+APPLICATION_FORM_FIELD = "Application Form Field"
+STAGE_LOG = "Stage Log"
+RECRUITMENT_FUNNEL = "Recruitment Funnel"
+INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
+INTERVIEW_QUESTION = "Interview Question"
+INTERVIEW_TYPE_QUESTION = "Interview Type Question"
 
 APP_DOCTYPES = (
 	JOB_OPENING,
 	JOB_APPLICANT,
 	JOB_OFFER,
+	EMPLOYEE,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	TODO,
 	LEAVE_APPLICATION,
+	NEXT_HIRE_SETTINGS,
+	STAFFING_PLAN,
+	BRANCH,
+	SKILL,
+	DESIGNATION,
+	INTERVIEW_TYPE,
+	INTERVIEW_PIPELINE_TEMPLATE,
+	INTERVIEW_QUESTION,
+	EMAIL_TEMPLATE,
 )
 
 # Stock HRMS recruitment doctypes. A ToDo linked to one of these is a hiring task.
 HIRING_DOCTYPES = (
-	"Staffing Plan",
+	STAFFING_PLAN,
 	"Job Requisition",
 	JOB_OPENING,
 	JOB_APPLICANT,
@@ -65,3 +105,12 @@ TODO_OPEN = "Open"
 LEAVE_APPROVED = "Approved"
 DOCSTATUS_SUBMITTED = 1
 DOCSTATUS_CANCELLED = 2
+EVENT_ATTENDING = "Yes"
+# Job Opening priority that shows the Urgent badge.
+PRIORITY_URGENT = "Urgent"
+# Job Opening custom_nh_job_type values. A site can add its own (careers adds Campus).
+JOB_TYPES = ("Public", "Private")
+JOB_TYPE_DEFAULT = "Public"
+# Next Hire Settings stage_email_mode values.
+STAGE_EMAIL_ASK = "Ask before sending"
+STAGE_EMAIL_AUTO = "Send automatically"

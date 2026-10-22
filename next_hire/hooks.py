@@ -44,6 +44,9 @@ add_to_apps_screen = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {
+	"Job Applicant": "public/js/job_applicant.js",
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -87,6 +90,8 @@ add_to_apps_screen = [
 
 # before_install = "next_hire.install.before_install"
 # after_install = "next_hire.install.after_install"
+after_install = "next_hire.setup.after_install"
+after_migrate = "next_hire.setup.after_migrate"
 
 # Uninstallation
 # ------------
@@ -152,8 +157,45 @@ add_to_apps_screen = [
 # 	}
 # }
 
+# A site can make Job Opening or Job Applicant submittable, so the same checks run on an update after submit.
+_applicant_updated = ["next_hire.pipeline.on_applicant_update", "next_hire.resume.on_applicant_update"]
+doc_events = {
+	"Job Opening": {
+		"validate": "next_hire.pipeline.validate_job_opening",
+		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
+	},
+	"Job Applicant": {
+		"validate": "next_hire.pipeline.validate_applicant",
+		"before_update_after_submit": "next_hire.pipeline.validate_applicant",
+		"on_update": _applicant_updated,
+		"on_update_after_submit": _applicant_updated,
+	},
+}
+
 # Scheduled Tasks
 # ---------------
+
+scheduler_events = {
+	"daily": ["next_hire.pipeline.send_overdue_reminders"],
+}
+
+# Next Hire extension points
+# --------------------------
+
+# Functions that score how well a candidate matches their job. See next_hire/matching.py.
+next_hire_match_providers = ["next_hire.matching.skill_match"]
+
+# Functions called with (applicant, from_stage, to_stage) after a stage change.
+# See next_hire/pipeline.py.
+# next_hire_stage_changed = ["my_app.recruiting.on_stage_changed"]
+
+# Functions called with (applicant, stage_row, context) that return extra values for
+# the stage and reminder email templates. See next_hire/pipeline.py.
+# next_hire_email_context = ["my_app.recruiting.email_context"]
+
+# Functions called with (email_template, context) that return `sender` and
+# `send_after` for an email Next Hire sends. See next_hire/email.py.
+# next_hire_email_options = ["my_app.recruiting.email_options"]
 
 # scheduler_events = {
 # 	"all": [

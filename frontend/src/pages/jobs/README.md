@@ -4,34 +4,37 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 
 ## API
 
-`next_hire/api/jobs.py`. Both endpoints check read permission on Job Opening. The candidate numbers of a row are `null` when the user cannot read Job Applicant, Interview or Job Offer.
+`next_hire/api/jobs.py`. The read endpoints check read permission on Job Opening. The candidate numbers of a row are `null` when the user cannot read Job Applicant, Interview or Job Offer.
 
-A job's state comes from stock fields:
+A job's state is the stock Job Opening status: `open` or `closed`.
 
-| State | Filter |
-|---|---|
-| Published | status Open, Publish on website set |
-| Not published | status Open, Publish on website not set |
-| Closed | status Closed |
-| `open` (Home only) | status Open |
+The subtitle has two parts. `get_summary` reads Job Opening only and loads at once: the jobs per state and the openings of open jobs. `get_candidate_totals` counts the applicants of all open jobs (filled and active), so the page asks for it after the jobs list has loaded, and shows a skeleton bar until then.
+
+`set_state(names, state)` (POST) opens or closes up to 100 jobs. It saves each job as a document, so write permission, validation and hooks apply per job. It returns the jobs changed and, for the others, the error.
 
 | Number | Calculation |
 |---|---|
 | Openings | `vacancies` |
 | Filled | Applicants of the job with status Accepted |
-| Pipeline | Applicants per status, for every status except Accepted and Rejected, in the order of the status options. A status that a site adds gets its own segment |
-| New | Applicants of the job created in the last 7 days |
+| Statuses | Applicants per status, for every status except Accepted and Rejected, in the order of the status options. A status that a site adds gets its own segment |
+| New | Applicants of the job created within the New window: `fresh_days` working days (Monday to Friday) of Next Hire Settings. With 1, Friday's applicants stay new until Monday |
+| Hiring team | `custom_nh_hiring_manager` (role manager), then the addresses in each stage's `team` (`custom_nh_stages`, in stage order), each once (role panel), with their User name and image. An address without a User shows as the address. The stage teams are on permission level 1 and are left out for a user who cannot read it. Read for the jobs on the page only |
+| Urgent badge | `custom_nh_priority` is Urgent |
 | Days open | From the posted date to today. For a closed job, to `closed_on`, or to the last change when `closed_on` is empty |
 | Last activity | The later of the job's last change and its newest application |
 | Application, Interview, Offer (Home) | Applicants, applicants with an interview that is not cancelled, offers that are not cancelled (Job Offer → Job Applicant → Job Opening) |
 
-`get_jobs` sorts and pages in SQL (days open, newest, title) and returns at most 100 jobs per request. The sort keys are the values shown in each row: days open and the posted date use the created date when `posted_on` is empty. Every sort ends on `name`, so pages never repeat or skip a job. The total is a separate `COUNT`. Candidate numbers are read only for the jobs on the page, in grouped queries.
+`get_jobs` sorts and pages in SQL by `sort` (days_open, newest, title, openings, priority, last_updated; the page and the API default to last_updated, newest change first, like the Candidates list) in `order` (asc, desc). Priority sorts by rank (Urgent highest) and returns at most 100 jobs per request. The sort keys are the values shown in each row: days open and the posted date use the created date when `posted_on` is empty. Every sort ends on `name`, so pages never repeat or skip a job. It returns `has_more` and no total; `get_jobs_count` counts the same filters after the rows load (see [performance.md](../../../../docs/performance.md#counts-come-after-the-rows)). Candidate numbers are read only for the jobs on the page, in grouped queries.
 
 ## Frontend
 
-- Header as on the board: the title and totals on the left; search, department, Filter, the status menu and Sort on the right, on one row from `lg` up. The status menu (frappe-ui `Combobox`, no search) offers All jobs, Published, Not published and Closed with their dot and count, and is in the URL (`?state=`). The pipeline legend is above the table.
-- Toolbar: the pipeline legend, search, department (frappe-ui `Select`), sort (days open, newest, title).
-- Columns: Job, Status, Openings, Pipeline, New, Days open, Last activity, actions. Days open is amber from 30 days and red from 60.
-- Hovering or focusing a pipeline bar (pointer cursor) opens a frappe-ui `HoverCard`: the job name, the active count, one stacked bar, then each stage that has candidates with its color, count and share. Stages with none are listed in one line at the bottom. The bar's `aria-label` lists the same counts, because touch screens and screen readers may not open the card.
-- A row opens Candidates for that job (`/candidates?job=`).
-- Not built, because Job Opening has no such fields: Hiring team, Urgent, Pending approval, row selection.
+- Header: the totals on the left (the page title is the breadcrumb only); Refresh, search, the department picker (5 departments, the rest by search), the status menu (frappe-ui `Combobox`: All jobs, Open, Closed with their dot, `?state=`), Filter and Sort on the right. The status legend is above the table.
+- Filter menu: search and department as rows, then every field Desk's filter offers on Job Opening ([docs/frontend.md](../../../../docs/frontend.md#filters)). Its rows go to `get_jobs` and `get_jobs_count` as `conditions` and stay in the URL (`?filters=`).
+- Columns: a checkbox, Job Title (with the Urgent badge), Status, Openings, Statuses, New, Days open, Hiring team, Last activity, actions. Hiring team (as on the board) is an avatar stack of up to 3, then "+N": the hiring manager, then the people of the job's stages. Each avatar's tooltip and the cell's `aria-label` name the person and the role (manager or panel).
+- Users with write on Job Opening get a checkbox on each row and select-all in the header (`DataTable` `selectable`). With rows checked, a floating bar at the bottom center (`components/SelectionBar.vue`, like Frappe CRM's ListSelectBanner) shows the count, a "…" menu with Close and Open, Select all (the loaded rows) and clear. A new search, filter, status or sort clears the selection. The selection is not in the URL. Days open is amber from 30 days and red from 60.
+- Hovering or focusing a status bar (pointer cursor) opens a frappe-ui `HoverCard`: the job name, the active count, one stacked bar, then each status that has candidates with its color, count and share. Statuses with none are listed in one line at the bottom. The bar's `aria-label` lists the same counts, because touch screens and screen readers may not open the card.
+- Create job (users with create on Job Opening) opens the job form (see [docs/architecture.md](../../../../docs/architecture.md#job-form)). A new job opens its Job page.
+- A row opens the Job page (`/jobs/:name`). Its "…" menu has View candidates (`/candidates?job=`) and Open in Desk.
+- Statuses stay statuses on this page. Stages show on the Candidate page.
+
+- Sort works like Desk (`components/SortControl.vue`): a button flips the direction, a menu picks the field, with the Desk labels. The URL keeps `sort`, and `order` only when the user flipped it (`data/sort.ts`). Days Open keeps open jobs first in both directions.

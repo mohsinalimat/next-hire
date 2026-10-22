@@ -6,31 +6,41 @@ import DataTable, { type DataTableColumn } from "../../../components/DataTable.v
 import { DocType, JobState } from "../../../constants";
 import { canCreate } from "../../../data/boot";
 import { deskUrl } from "../../../data/desk";
+import { useJobFormDialog } from "../../../data/jobForm";
 import { plural } from "../../../data/format";
-import { jobMeta, useJobsCall, type JobRow, type Jobs } from "../../../data/jobs";
+import { jobMeta, jobRoute, useJobsCall, type JobRow, type Jobs } from "../../../data/jobs";
 import { JOB_STATES } from "../../../data/status";
 
 const ROWS = 5;
 const COLUMNS: DataTableColumn[] = [
-	{ key: "title", label: "Name", width: "minmax(0,4fr)" },
-	{ key: "applied", label: "Application", width: "minmax(0,1.2fr)" },
-	{ key: "interviewed", label: "Interview", width: "minmax(0,1.2fr)" },
-	{ key: "offered", label: "Offer", width: "minmax(0,1.2fr)" },
+	{ key: "title", label: "Job Title", width: "minmax(0,4fr)" },
+	{ key: "applied", label: "Application", width: "minmax(0,1.2fr)", align: "right" },
+	{ key: "interviewed", label: "Interview", width: "minmax(0,1.2fr)", align: "right" },
+	{ key: "offered", label: "Offer", width: "minmax(0,1.2fr)", align: "right" },
 	{ key: "state", label: "Status", width: "minmax(0,1.6fr)" },
 	{ key: "actions", label: "", width: "3rem", align: "right" },
 ];
 const DOTS: Record<string, string> = {
-	[JobState.PUBLISHED]: "bg-surface-green-7",
-	[JobState.NOT_PUBLISHED]: "bg-surface-amber-6",
+	[JobState.OPEN]: "bg-surface-green-7",
 	[JobState.CLOSED]: "bg-surface-gray-6",
 };
 
 const router = useRouter();
 const jobs = useJobsCall<Jobs>("get_jobs", () => ({ state: "open", sort: "newest", limit: ROWS }));
 const canAddJob = canCreate(DocType.JOB_OPENING);
+const {
+	open: jobFormOpen,
+	loaded: jobFormLoaded,
+	component: JobFormDialog,
+	show: createJob,
+} = useJobFormDialog();
 
 function count(value: number | null): string {
 	return value == null ? "—" : value ? String(value) : "-";
+}
+
+function rowRoute(job: JobRow) {
+	return jobRoute(job.name);
 }
 
 function candidatesRoute(job: JobRow) {
@@ -61,13 +71,13 @@ function actions(job: JobRow) {
 				variant="ghost"
 				icon-left="lucide-plus"
 				label="Add new"
-				:href="deskUrl(DocType.JOB_OPENING)"
+				@click="createJob"
 			/>
 		</template>
 		<DataTable
 			:columns="COLUMNS"
 			:rows="jobs.data?.rows ?? []"
-			:row-route="candidatesRoute"
+			:row-route="rowRoute"
 			row-class="min-h-14"
 			:skeleton-row-height="56"
 			storage-key="home-jobs"
@@ -104,10 +114,12 @@ function actions(job: JobRow) {
 						</Button>
 					</Dropdown>
 				</span>
-				<span v-else class="tabular-nums">
+				<span v-else>
 					{{ count(job[column.key as "applied" | "interviewed" | "offered"]) }}
 				</span>
 			</template>
 		</DataTable>
 	</SectionCard>
+
+	<JobFormDialog v-if="canAddJob && jobFormLoaded" v-model:open="jobFormOpen" />
 </template>

@@ -1,0 +1,275 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { useRoute } from "vue-router";
+import {
+	Breadcrumbs,
+	Button,
+	Dialog,
+	Dropdown,
+	PageHeader,
+	Spinner,
+	TabList,
+	TabPanel,
+	Tabs,
+	TabTrigger,
+} from "frappe-ui";
+import PageMessage from "../../components/PageMessage.vue";
+import ProfilePanel from "./components/ProfilePanel.vue";
+import CandidateJourney from "./components/CandidateJourney.vue";
+import OverviewTab from "./components/OverviewTab.vue";
+import DocumentsTab from "./components/DocumentsTab.vue";
+import InterviewTab from "./components/InterviewTab.vue";
+import EvaluationTab from "./components/EvaluationTab.vue";
+import ActivityTab from "./components/ActivityTab.vue";
+import EmailDialog from "./components/EmailDialog.vue";
+import { DocType } from "../../constants";
+import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
+import { canCreate } from "../../data/boot";
+import { deskUrl } from "../../data/desk";
+import { jobRoute } from "../../data/jobs";
+import { useQueryState } from "../../data/query";
+import {
+	CANDIDATE_TABS,
+	useCandidateCall,
+	type Candidate,
+	type CandidateTab,
+	type Interviews,
+} from "./utils/api";
+
+const route = useRoute();
+const name = computed(() => String(route.params.name));
+
+const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
+const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
+const tab = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+
+// Bumped after a note, an email or a status change, so the activity reloads.
+const activityKey = ref(0);
+const emailOpen = ref(false);
+const savingStatus = ref<string | null>(null);
+
+async function changeStatus(status: string) {
+	savingStatus.value = status;
+	try {
+		if (await setApplicantStatus(name.value, status)) {
+			candidate.reload();
+			activityKey.value++;
+		}
+	} finally {
+		savingStatus.value = null;
+	}
+}
+
+// The move waiting for the answer to "Send the stage emails?".
+const pendingStage = ref<string | null>(null);
+const stageDialogOpen = ref(false);
+
+/** Ask about the stage emails first, when Next Hire Settings say so and the stage has email.
+ * The job's first stage always sends, so it never asks. */
+function requestStage(stage: string) {
+	const data = candidate.data;
+	const stages = data?.stages ?? [];
+	const row = stages.find((item) => item.stage === stage);
+	if (data?.ask_stage_emails && row?.has_email && stages[0]?.stage !== stage) {
+		pendingStage.value = stage;
+		stageDialogOpen.value = true;
+		return;
+	}
+	changeStage(stage);
+}
+
+const stageDialogActions = computed(() => [
+	{
+		label: "Move and send emails",
+		variant: "solid" as const,
+		onClick: ({ close }: { close: () => void }) => {
+			close();
+			if (pendingStage.value) changeStage(pendingStage.value, true);
+		},
+	},
+	{
+		label: "Move without emails",
+		onClick: ({ close }: { close: () => void }) => {
+			close();
+			if (pendingStage.value) changeStage(pendingStage.value, false);
+		},
+	},
+]);
+
+async function changeStage(stage: string, sendEmails?: boolean) {
+	savingStatus.value = stage;
+	try {
+		if (await setApplicantStage(name.value, stage, sendEmails)) {
+			candidate.reload();
+			// The stage may have created an Interview.
+			interviews.reload();
+			activityKey.value++;
+		}
+	} finally {
+		savingStatus.value = null;
+	}
+}
+
+const breadcrumbs = computed(() => {
+	const data = candidate.data;
+	const items: { label: string; route: object }[] = data?.job
+		? [
+				{ label: "Jobs", route: { name: "Jobs" } },
+				{ label: data.job.title, route: jobRoute(data.job.name) },
+		  ]
+		: [{ label: "Candidates", route: { name: "Candidates" } }];
+	items.push({
+		label: data?.applicant_name ?? name.value,
+		route: { name: "Candidate", params: { name: name.value } },
+	});
+	return items;
+});
+
+const canSchedule = canCreate(DocType.INTERVIEW);
+const scheduleUrl = computed(
+	() => `${deskUrl(DocType.INTERVIEW)}?job_applicant=${encodeURIComponent(name.value)}`
+);
+const moreActions = computed(() => [
+	{
+		label: "Open in Desk",
+		icon: "lucide-external-link",
+		onClick: () => window.open(deskUrl(DocType.JOB_APPLICANT, name.value), "_blank"),
+	},
+]);
+
+const interviewCount = computed(() => interviews.data?.interviews?.length ?? null);
+</script>
+
+<template>
+	<PageHeader>
+		<!-- The trail depends on the candidate's job, so it waits for the candidate.
+		     A fallback trail first would change under the user (flicker). -->
+		<Breadcrumbs v-if="candidate.data || candidate.error" :items="breadcrumbs" />
+		<span
+			v-else
+			class="h-4 w-56 rounded-1 bg-surface-gray-2 motion-safe:animate-pulse"
+			aria-hidden="true"
+		/>
+		<div class="flex items-center gap-2">
+			<Dropdown :options="moreActions" align="end">
+				<Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" />
+			</Dropdown>
+			<Button
+				v-if="candidate.data?.can_email && candidate.data.email_id"
+				icon-left="lucide-mail"
+				label="Send email"
+				@click="emailOpen = true"
+			/>
+			<Button
+				v-if="canSchedule"
+				icon-left="lucide-calendar-plus"
+				label="Schedule interview"
+				:href="scheduleUrl"
+			/>
+		</div>
+	</PageHeader>
+
+	<div v-if="candidate.pending" class="flex flex-1 items-center justify-center">
+		<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the candidate" />
+	</div>
+	<PageMessage
+		v-else-if="!candidate.data"
+		icon="lucide-user-round"
+		title="Could not open this candidate"
+		:description="
+			candidate.error?.message ?? 'The candidate does not exist, or you cannot see them.'
+		"
+	>
+		<Button label="Back to Candidates" :route="{ name: 'Candidates' }" />
+	</PageMessage>
+
+	<div
+		v-else
+		class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:flex-row lg:overflow-hidden"
+	>
+		<aside
+			class="shrink-0 border-outline-gray-1 max-lg:border-b lg:w-[21.875rem] lg:overflow-y-auto lg:border-r"
+		>
+			<ProfilePanel
+				:candidate="candidate.data"
+				:interviews="interviews.data?.interviews ?? null"
+				:saving="savingStatus"
+				@status="changeStatus"
+				@stage="requestStage"
+				@noted="activityKey++"
+			/>
+		</aside>
+
+		<!-- Vertical scroll only: a wide child (the journey) scrolls inside itself, so a
+		     text selection cannot drag the column sideways into empty space. -->
+		<main class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
+			<!-- Pinned to the top of the column; the tabs and their content scroll under it. -->
+			<CandidateJourney
+				:journey="candidate.data.journey"
+				:applied="candidate.data.creation"
+				class="sticky top-0 z-10 border-b border-outline-gray-1 bg-surface-base"
+			/>
+
+			<Tabs v-model="tab" class="flex flex-col">
+				<TabList class="border-b border-outline-gray-1 px-5">
+					<TabTrigger value="overview" label="Overview" />
+					<TabTrigger value="documents" label="Documents" />
+					<TabTrigger value="interview" label="Interview">
+						<template v-if="interviewCount" #suffix>
+							<span class="text-xs tabular-nums text-ink-gray-5">{{
+								interviewCount
+							}}</span>
+						</template>
+					</TabTrigger>
+					<TabTrigger value="evaluation" label="Evaluation" />
+					<TabTrigger value="activity" label="Activity" />
+				</TabList>
+
+				<div class="px-5 pb-12 pt-5">
+					<TabPanel value="overview">
+						<OverviewTab :candidate="candidate.data" :interviews="interviews.data" />
+					</TabPanel>
+					<TabPanel value="documents">
+						<DocumentsTab :name="name" />
+					</TabPanel>
+					<TabPanel value="interview">
+						<InterviewTab
+							:name="name"
+							:interviews="interviews.data"
+							:loading="interviews.pending"
+						/>
+					</TabPanel>
+					<TabPanel value="evaluation">
+						<EvaluationTab
+							:interviews="interviews.data"
+							:loading="interviews.pending"
+						/>
+					</TabPanel>
+					<TabPanel value="activity">
+						<ActivityTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:refresh-key="activityKey"
+						/>
+					</TabPanel>
+				</div>
+			</Tabs>
+		</main>
+	</div>
+
+	<Dialog
+		v-model:open="stageDialogOpen"
+		title="Send the stage emails?"
+		:message="`${pendingStage} has email templates. Moving ${
+			candidate.data?.applicant_name ?? 'the candidate'
+		} there can email them and the stage team.`"
+		:actions="stageDialogActions"
+	/>
+
+	<EmailDialog
+		v-if="candidate.data"
+		v-model:open="emailOpen"
+		:candidate="candidate.data"
+		@sent="activityKey++"
+	/>
+</template>

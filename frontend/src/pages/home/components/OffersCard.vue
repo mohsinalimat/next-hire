@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Avatar, Badge } from "frappe-ui";
+import { computed, ref } from "vue";
+import { Avatar, Badge, Button } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type Offers } from "../utils/api";
+import { sendReminder, useHomeCall, type Offers } from "../utils/api";
 import { DocType } from "../../../constants";
 import { deskUrl } from "../../../data/desk";
 import { plural, shortDate } from "../../../data/format";
@@ -12,7 +12,29 @@ import { plural, shortDate } from "../../../data/format";
 // Waiting longer than this many days shows in red.
 const LATE_REPLY_DAYS = 5;
 
+// An offer that expires within this many days shows in amber.
+const EXPIRY_WARNING_DAYS = 3;
+
 const offers = useHomeCall<Offers>("get_offers", () => ({ limit: 3 }));
+const nudging = ref<string | null>(null);
+
+async function nudge(name: string) {
+	nudging.value = name;
+	try {
+		await sendReminder("nudge_offer", { name });
+	} finally {
+		nudging.value = null;
+	}
+}
+
+function expiry(days: number): { label: string; theme: "red" | "amber" | "gray" } {
+	if (days < 0) return { label: "Expired", theme: "red" };
+	if (days === 0) return { label: "Expires today", theme: "red" };
+	return {
+		label: `Expires in ${plural(days, "day")}`,
+		theme: days <= EXPIRY_WARNING_DAYS ? "amber" : "gray",
+	};
+}
 
 function waiting(days: number | null): { label: string; theme: "gray" | "red" } {
 	if (days == null) return { label: "Waiting", theme: "gray" };
@@ -46,14 +68,19 @@ const hasHistory = computed(
 				<p v-if="!offers.data?.rows.length" class="py-2.5 text-sm text-ink-gray-5">
 					No offer is waiting for a reply.
 				</p>
-				<a
+				<!-- The row opens the offer in Desk through a link under its content. -->
+				<div
 					v-for="row in offers.data?.rows"
 					:key="row.name"
-					:href="deskUrl(DocType.JOB_OFFER, row.name)"
-					target="_blank"
-					rel="noopener"
-					class="flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5"
+					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5"
 				>
+					<a
+						:href="deskUrl(DocType.JOB_OFFER, row.name)"
+						target="_blank"
+						rel="noopener"
+						class="absolute inset-0"
+						:aria-label="`Open the offer to ${row.applicant_name}`"
+					/>
 					<Avatar :label="row.applicant_name" size="lg" theme="blue" />
 					<span class="flex min-w-0 grow flex-col gap-1">
 						<span class="truncate text-base font-medium text-ink-gray-9">{{
@@ -70,11 +97,28 @@ const hasHistory = computed(
 							}}
 						</span>
 					</span>
-					<Badge
-						:theme="waiting(row.days_waiting).theme"
-						:label="waiting(row.days_waiting).label"
+					<span class="flex shrink-0 flex-col items-end gap-1">
+						<Badge
+							v-if="row.expires_in != null"
+							:theme="expiry(row.expires_in).theme"
+							:label="expiry(row.expires_in).label"
+						/>
+						<Badge
+							v-else
+							:theme="waiting(row.days_waiting).theme"
+							:label="waiting(row.days_waiting).label"
+						/>
+					</span>
+					<Button
+						v-if="offers.data?.can_nudge"
+						class="relative shrink-0"
+						label="Nudge"
+						icon-left="lucide-bell-ring"
+						:loading="nudging === row.name"
+						:disabled="nudging !== null"
+						@click="nudge(row.name)"
 					/>
-				</a>
+				</div>
 				<div v-if="history && hasHistory" class="mt-auto flex flex-col gap-1.5 pt-3">
 					<span
 						class="flex h-1.5 gap-0.5 overflow-hidden rounded-full"

@@ -1,0 +1,99 @@
+import { ref } from "vue";
+import { call, toast } from "frappe-ui";
+import { useCachedCall } from "./call";
+import { usePagedCall } from "./paged";
+import { showError } from "./notify";
+
+const API = "next_hire.api.settings.";
+
+export type SettingsValues = {
+  /** Working days an application counts as new. */
+  fresh_days: number | null;
+  offer_expiry_days: number | null;
+  offer_reminder_template: string | null;
+  stage_email_mode: string | null;
+  /** The Hiring Manager picker on a job lists only users with this role. */
+  hiring_manager_role: string | null;
+  /** A new job without stages gets the stages of this Interview Pipeline Template. */
+  default_pipeline_template: string | null;
+  /** Entering this Interview Stage starts the job's assignment. */
+  assignment_stage: string | null;
+  /** The Job Applicant status a candidate gets on entering the assignment stage. */
+  assignment_status: string | null;
+  /** https://careers.example.com, without a trailing slash. Empty hides the careers links. */
+  careers_site_url: string | null;
+  /** "/job/{name}/": {name} is the Job Opening ID, {route} its route. */
+  careers_job_path: string | null;
+  /** The query parameter of a referral link, such as "ref". */
+  referral_parameter: string | null;
+};
+
+export type ReminderValues = {
+  interview_enabled: number;
+  interview_template: string | null;
+  /** HH:MM:SS. */
+  remind_before: string | null;
+  feedback_enabled: number;
+  feedback_template: string | null;
+};
+
+/** One step of the Recruitment Funnel, in funnel order. */
+export type FunnelStep = {
+  step_name: string;
+  stages: string[];
+};
+
+/** A part is null when the user cannot read its doctype. */
+export type Settings = {
+  settings: SettingsValues;
+  can_write: boolean;
+  /** The stock HRMS interview and feedback reminders, from HR Settings. */
+  reminders: (ReminderValues & { can_write: boolean }) | null;
+  stages: {
+    /** Every Interview Stage. The rows come a page at a time from `useStages`. */
+    total: number;
+    can_create: boolean;
+    can_write: boolean;
+    can_delete: boolean;
+  } | null;
+  funnel: { rows: FunnelStep[]; can_write: boolean } | null;
+  /** The site's Job Applicant statuses, for the Assignment status picker. */
+  applicant_statuses: string[];
+};
+
+export type Stage = { name: string; description: string | null };
+
+/** Stages a list or menu loads at a time. The rest load on Show more or come from a search. */
+export const STAGE_PAGE = 20;
+
+/** GET only: `search`, `limit`, `offset`. Answers `{ total, rows: Stage[] }`. */
+export const GET_STAGES = API + "get_stages";
+
+/** Interview Stages that match `search`, a page at a time, in the order they were added. */
+export function useStages(search: () => string) {
+  return usePagedCall<{ total: number; rows: Stage[] }>(
+    GET_STAGES,
+    () => ({ search: search() }),
+    ref(STAGE_PAGE)
+  );
+}
+
+export function useSettings() {
+  return useCachedCall<Settings>(API + "get_settings", () => ({}));
+}
+
+/** Runs a settings write, with a success toast. Returns false and shows the error when it fails. */
+export async function saveSetting(
+  method: string,
+  params: Record<string, unknown>,
+  done = "Saved"
+): Promise<boolean> {
+  try {
+    await call(method.includes(".") ? method : API + method, params);
+    toast.success(done);
+    return true;
+  } catch (error) {
+    showError(error, "Could not save");
+    return false;
+  }
+}

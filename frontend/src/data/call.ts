@@ -38,6 +38,24 @@ export function cachedAt(
 }
 
 /**
+ * GET params as Frappe reads them: a list or an object goes as JSON
+ * (`fields=["name"]`). Sent as is, a one-item list reaches the server as plain
+ * text (`fields=name`), which `frappe.client.get_list` cannot parse.
+ */
+export function queryParams(
+  params: Record<string, unknown>
+): Record<string, unknown> {
+  const encoded: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    encoded[key] =
+      value !== null && typeof value === "object"
+        ? JSON.stringify(value)
+        : value;
+  }
+  return encoded;
+}
+
+/**
  * Calls one whitelisted method (its dotted path), and again every time its params change.
  *
  * Stale while revalidate: params seen before show their last answer at once,
@@ -50,14 +68,19 @@ export function cachedAt(
  *   of swapping to a skeleton of another height and moving the page. A quiet
  *   refresh of cached params does not set it.
  * - `reload()`: fetch the same params again quietly, for example after an action
- *   changed a row.
+ *   changed a row. It returns a promise that settles when that answer (or error)
+ *   is in, so a Refresh button can show that it is working.
  * - `fetching`: a request the user waits for is running (not a quiet refresh of
  *   params already on screen). Bind it to a spinner or a button's `loading`.
  * - A failed request shows an error toast (`showError`).
+ *
+ * `enabled`: while it returns false, nothing is sent. Use it to load a slow,
+ * secondary number only after the main list has loaded.
  */
 export function useCachedCall<T>(
   method: string,
-  params: () => Record<string, unknown>
+  params: () => Record<string, unknown>,
+  enabled: () => boolean = () => true
 ) {
   const call = useCall<T, Record<string, unknown>>({
     url: API + method,
@@ -68,12 +91,20 @@ export function useCachedCall<T>(
   const fetching = ref(false);
   const version = ref(0);
   let latest = 0;
+  // Callers of `reload()` waiting for the next answer.
+  let waiting: (() => void)[] = [];
+  function settle() {
+    const done = waiting;
+    waiting = [];
+    done.forEach((resolve) => resolve());
+  }
 
   // The source is a string: an array would be a new value on every run, so any
   // change the params read (for example another URL key) would send the request again.
   watch(
-    () => `${version.value}|${cacheKey(method, params())}`,
+    () => (enabled() ? `${version.value}|${cacheKey(method, params())}` : null),
     async (source) => {
+      if (source === null) return;
       const key = source.slice(source.indexOf("|") + 1);
       const run = ++latest;
       const hit = cache.get(key);
@@ -84,7 +115,7 @@ export function useCachedCall<T>(
       // Only a card without an answer for these params shows that it is loading.
       fetching.value = !hit;
       try {
-        const answer = (await call.submit(params())) as T;
+        const answer = (await call.submit(queryParams(params()))) as T;
         if (run !== latest) return;
         remember(key, answer);
         data.value = answer;
@@ -100,7 +131,10 @@ export function useCachedCall<T>(
           errorMessage(failure) || "Could not load the data"
         );
       } finally {
-        if (run === latest) fetching.value = false;
+        if (run === latest) {
+          fetching.value = false;
+          settle();
+        }
       }
     },
     { immediate: true }
@@ -112,8 +146,11 @@ export function useCachedCall<T>(
     fetching,
     pending: computed(() => fetching.value && data.value == null),
     refreshing: computed(() => fetching.value && data.value != null),
-    reload: () => {
+    reload: (): Promise<void> => {
+      // Nothing is sent while disabled, so there is nothing to wait for.
+      if (!enabled()) return Promise.resolve();
       version.value++;
+      return new Promise<void>((resolve) => waiting.push(resolve));
     },
   });
 }

@@ -14,7 +14,8 @@ const ACTUAL_COLOR = "var(--chart-categorical-5)";
 
 const plan = useDashboardCall<HiringPlan>("get_hiring_plan", () => ({ ...props.period }));
 
-const planned = computed(() => plan.data?.planned ?? 0);
+// A plan is split over its months, so a month can plan part of a hire.
+const planned = computed(() => Math.round(plan.data?.planned ?? 0));
 const actual = computed(() => plan.data?.actual ?? 0);
 
 const stats = computed(() => [
@@ -37,7 +38,7 @@ const months = computed(() =>
 		key: row.month,
 		label: shortMonthLabel(row.month),
 		title: `${monthLabel(row.month)}: ${row.actual} hired of ${row.planned} planned`,
-		ratio: `${row.actual}/${row.planned}`,
+		ratio: `${row.actual}/${Math.round(row.planned)}`,
 		planHeight: `${(row.planned / top.value) * 100}%`,
 		actualHeight: `${(row.actual / top.value) * 100}%`,
 	}))
@@ -47,7 +48,7 @@ const months = computed(() =>
 <template>
 	<SectionCard
 		title="Hiring plan vs actual"
-		info="Plan: vacancies of the jobs posted in each month. Actual: accepted job offers."
+		info="Plan: the vacancies of the Staffing Plans, split evenly over each plan's months. Actual: accepted job offers."
 	>
 		<template #actions>
 			<span class="flex gap-3 text-2xs text-ink-gray-6">
@@ -68,7 +69,7 @@ const months = computed(() =>
 			:error="plan.error?.message"
 			:empty="!planned && !actual"
 			title="No hiring plan"
-			description="Planned and actual hires per month will show here."
+			description="Add a Staffing Plan for this period to compare planned and actual hires per month."
 		>
 			<template #skeleton><SkeletonBarChart :groups="3" :series="2" /></template>
 			<div class="flex flex-col gap-3">

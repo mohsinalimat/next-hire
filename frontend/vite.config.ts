@@ -31,8 +31,32 @@ export default defineConfig(({ mode }) => {
       }).filter((plugin) => plugin?.name !== "frappeui-site-banner-plugin"),
       vue(),
     ],
+    resolve: {
+      dedupe: [
+        "@codemirror/state",
+        "@codemirror/view",
+        "@codemirror/language",
+        "@codemirror/autocomplete",
+        "@lezer/common",
+        "@lezer/highlight",
+        "@lezer/lr",
+      ],
+    },
     optimizeDeps: {
-      exclude: ["frappe-ui/experimental", "frappe-ui/charts"],
+      include: [
+        "frappe-ui/code-editor",
+        "@codemirror/state",
+        "@codemirror/view",
+        "@codemirror/language",
+        "@codemirror/lang-html",
+        "@codemirror/lang-json",
+        "@codemirror/lang-markdown",
+      ],
+      exclude: [
+        "frappe-ui/experimental",
+        "frappe-ui/charts",
+        "frappe-ui/editor",
+      ],
     },
     server: {
       port: 5173,

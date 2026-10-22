@@ -117,7 +117,7 @@ async function addTask() {
 						rel="noopener"
 						class="flex min-w-0 grow flex-col gap-1"
 					>
-						<span class="text-base leading-snug text-ink-gray-8">{{
+						<span class="text-base text-ink-gray-8">{{
 							task.title || "Untitled task"
 						}}</span>
 						<span v-if="reference(task)" class="truncate text-xs text-ink-gray-5">{{

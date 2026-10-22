@@ -1,0 +1,383 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { Select, SettingsRow, Switch, TextInput, TimePicker } from "frappe-ui";
+import LinkCombobox from "../LinkCombobox.vue";
+import SettingsField from "./SettingsField.vue";
+import SettingsFooter from "./SettingsFooter.vue";
+import SettingsPage from "./SettingsPage.vue";
+import SettingsSection from "./SettingsSection.vue";
+import {
+	EMAIL_TEMPLATE,
+	INTERVIEW_PIPELINE_TEMPLATE,
+	INTERVIEW_STAGE,
+	LinkDocType,
+	StageEmailMode,
+} from "../../constants";
+import { saveSetting, type Settings, type SettingsValues } from "../../data/settings";
+
+const props = defineProps<{ settings: Settings }>();
+const emit = defineEmits<{ saved: [] }>();
+
+type Reminders = {
+	interview_enabled: boolean;
+	interview_template: string | null;
+	remind_before: string | null;
+	feedback_enabled: boolean;
+	feedback_template: string | null;
+};
+type Form = SettingsValues & Reminders;
+
+/** HR Settings' default for Remind Before. */
+const DEFAULT_REMIND_BEFORE = "00:15:00";
+
+function fromSettings(data: Settings): Form {
+	const reminders = data.reminders;
+	return {
+		...data.settings,
+		interview_enabled: Boolean(reminders?.interview_enabled),
+		interview_template: reminders?.interview_template ?? null,
+		remind_before: reminders?.remind_before ?? DEFAULT_REMIND_BEFORE,
+		feedback_enabled: Boolean(reminders?.feedback_enabled),
+		feedback_template: reminders?.feedback_template ?? null,
+	};
+}
+
+function remindersOf(form: Form): Reminders {
+	const {
+		interview_enabled,
+		interview_template,
+		remind_before,
+		feedback_enabled,
+		feedback_template,
+	} = form;
+	return {
+		interview_enabled,
+		interview_template,
+		remind_before,
+		feedback_enabled,
+		feedback_template,
+	};
+}
+
+/** Select values cannot be empty, so "Keep the status" uses this one. */
+const KEEP_STATUS = "__keep__";
+const statusOptions = computed(() => [
+	{ label: "Keep the status", value: KEEP_STATUS },
+	...props.settings.applicant_statuses.map((status) => ({ label: status, value: status })),
+]);
+
+/** Empty text as null. */
+function textOrNull(text: string | number | null | undefined): string | null {
+	const value = String(text ?? "").trim();
+	return value || null;
+}
+
+/** HR Settings stores HH:MM:SS; the picker shows and returns HH:MM. */
+function pickerTime(value: string | null): string {
+	return (value ?? DEFAULT_REMIND_BEFORE).slice(0, 5);
+}
+
+const form = ref<Form>(fromSettings(props.settings));
+function reset() {
+	form.value = fromSettings(props.settings);
+}
+watch(() => props.settings, reset);
+
+const saved = computed(() => JSON.stringify(fromSettings(props.settings)));
+const changed = computed(() => JSON.stringify(form.value) !== saved.value);
+const canWriteReminders = computed(() => Boolean(props.settings.reminders?.can_write));
+const editable = computed(() => props.settings.can_write || canWriteReminders.value);
+/** HR Settings needs a template for a reminder that is on. */
+const ready = computed(
+	() =>
+		(!form.value.interview_enabled || Boolean(form.value.interview_template)) &&
+		(!form.value.feedback_enabled || Boolean(form.value.feedback_template))
+);
+
+const saving = ref(false);
+
+/** A number input's text as a whole number, or null when empty. */
+function wholeNumber(text: string | number | null | undefined): number | null {
+	if (text === "" || text == null) return null;
+	const value = Math.max(0, Math.floor(Number(text)));
+	return Number.isFinite(value) ? value : null;
+}
+
+async function save() {
+	saving.value = true;
+	const before = fromSettings(props.settings);
+	const values = form.value;
+	try {
+		const ok = await saveSetting("save_settings", {
+			settings: props.settings.can_write
+				? {
+						fresh_days: values.fresh_days ?? 0,
+						offer_expiry_days: values.offer_expiry_days,
+						offer_reminder_template: values.offer_reminder_template,
+						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
+						hiring_manager_role: values.hiring_manager_role,
+						default_pipeline_template: values.default_pipeline_template,
+						assignment_stage: values.assignment_stage,
+						assignment_status: values.assignment_stage
+							? values.assignment_status
+							: null,
+						careers_site_url: values.careers_site_url,
+						careers_job_path: values.careers_job_path,
+						referral_parameter: values.referral_parameter,
+				  }
+				: undefined,
+			reminders:
+				canWriteReminders.value &&
+				JSON.stringify(remindersOf(values)) !== JSON.stringify(remindersOf(before))
+					? remindersOf(values)
+					: undefined,
+		});
+		if (ok) emit("saved");
+	} finally {
+		saving.value = false;
+	}
+}
+</script>
+
+<template>
+	<SettingsPage title="General" description="How Next Hire counts, reminds and expires.">
+		<SettingsSection title="Candidates">
+			<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+				<SettingsField
+					label="New for (working days)"
+					description="Applicants from the last this many working days, Monday to Friday, show as New. 1 means the last 24 hours, and Friday's applicants stay new until Monday. 0 turns New off."
+				>
+					<TextInput
+						:model-value="form.fresh_days ?? ''"
+						type="number"
+						min="0"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(text: string) => (form.fresh_days = wholeNumber(text))
+						"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Stage emails"
+					description="When a candidate moves to a stage with email templates. With Ask before sending, the person who moves the candidate chooses. The job's first stage always sends, because a candidate who applies on the website enters it with nobody to ask."
+				>
+					<Select
+						:model-value="form.stage_email_mode || StageEmailMode.ASK"
+						:options="Object.values(StageEmailMode)"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(value) => (form.stage_email_mode = value ? String(value) : null)
+						"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection title="Job offers">
+			<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+				<SettingsField
+					label="Offer expiry (days)"
+					description="Days an offer stays valid after its offer date. Leave empty for offers that do not expire."
+				>
+					<TextInput
+						:model-value="form.offer_expiry_days ?? ''"
+						type="number"
+						min="0"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(text: string) => (form.offer_expiry_days = wholeNumber(text))
+						"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Offer reminder template"
+					description="With a template, Offers in flight shows Nudge, which emails it to the candidate. It is rendered with the Job Offer."
+				>
+					<LinkCombobox
+						v-model="form.offer_reminder_template"
+						:doctype="EMAIL_TEMPLATE"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection title="Jobs">
+			<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+				<SettingsField
+					label="Hiring manager role"
+					description="The Hiring Manager picker on a job lists only users with this role. Empty lists every desk user."
+				>
+					<LinkCombobox
+						v-model="form.hiring_manager_role"
+						:doctype="LinkDocType.ROLE"
+						placeholder="Every desk user"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Default pipeline template"
+					description="A new job starts with the stages of this template. HR can pick another template, or change the stages, on the job."
+				>
+					<LinkCombobox
+						v-model="form.default_pipeline_template"
+						:doctype="INTERVIEW_PIPELINE_TEMPLATE"
+						placeholder="No template"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title="Assignments"
+			description="A job with an assignment has Days to Complete on its Assignment tab."
+		>
+			<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+				<SettingsField
+					label="Assignment stage"
+					description="A candidate who enters this stage starts the job's assignment and gets a deadline: that day plus the job's Days to Complete."
+				>
+					<LinkCombobox
+						v-model="form.assignment_stage"
+						:doctype="INTERVIEW_STAGE"
+						placeholder="No assignment stage"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+				<SettingsField
+					v-if="form.assignment_stage"
+					label="Status on entering it"
+					description="The candidate's status while they work on the assignment, for example Waiting For Response."
+				>
+					<Select
+						:model-value="form.assignment_status || KEEP_STATUS"
+						:options="statusOptions"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(value) =>
+								(form.assignment_status =
+									!value || value === KEEP_STATUS ? null : String(value))
+						"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			title="Careers site"
+			description="With a careers site, a job page links to its post there and makes referral links."
+		>
+			<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+				<SettingsField
+					label="Careers site URL"
+					description="Where candidates see your jobs. Empty hides the careers links."
+					class="sm:col-span-2"
+				>
+					<TextInput
+						:model-value="form.careers_site_url ?? ''"
+						type="url"
+						placeholder="https://careers.example.com"
+						:disabled="!settings.can_write"
+						@update:model-value="(text: string) => (form.careers_site_url = textOrNull(text))"
+					/>
+				</SettingsField>
+				<template v-if="form.careers_site_url">
+					<SettingsField
+						label="Job page path"
+						description="Where a job's post is on the site. {name} is the job's ID, {route} its route."
+					>
+						<TextInput
+							:model-value="form.careers_job_path ?? ''"
+							placeholder="/job/{name}/"
+							:disabled="!settings.can_write"
+							@update:model-value="(text: string) => (form.careers_job_path = textOrNull(text))"
+						/>
+					</SettingsField>
+					<SettingsField
+						label="Referral parameter"
+						description="A referral link adds this to the job's address, with the referring employee's ID. The careers site saves it as the applicant's Employee Referral."
+					>
+						<TextInput
+							:model-value="form.referral_parameter ?? ''"
+							placeholder="ref"
+							:disabled="!settings.can_write"
+							@update:model-value="(text: string) => (form.referral_parameter = textOrNull(text))"
+						/>
+					</SettingsField>
+				</template>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection
+			v-if="settings.reminders"
+			title="Interview reminders"
+			description="These are the HRMS settings in HR Settings, shared with Desk."
+		>
+			<SettingsRow
+				title="Interview reminder"
+				description="HRMS emails the template to the candidate and the interview panel before each pending interview."
+			>
+				<Switch v-model="form.interview_enabled" :disabled="!canWriteReminders" />
+			</SettingsRow>
+			<div
+				v-if="form.interview_enabled"
+				class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3"
+			>
+				<SettingsField
+					label="Interview reminder template"
+					description="Required. It is rendered with the Interview."
+				>
+					<LinkCombobox
+						v-model="form.interview_template"
+						:doctype="EMAIL_TEMPLATE"
+						:disabled="!canWriteReminders"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Remind before (hours:minutes)"
+					description="How far ahead HRMS looks for interviews. HRMS compares only the interview date, so the email goes early on the interview day, or the evening before when this reaches past midnight."
+				>
+					<TimePicker
+						:model-value="pickerTime(form.remind_before)"
+						:interval="15"
+						:disabled="!canWriteReminders"
+						@update:model-value="
+							(value: string) =>
+								(form.remind_before = value ? `${value.slice(0, 5)}:00` : null)
+						"
+					/>
+				</SettingsField>
+			</div>
+			<SettingsRow
+				title="Daily feedback reminder"
+				description="HRMS emails the template every day to interviewers who have not given feedback."
+			>
+				<Switch v-model="form.feedback_enabled" :disabled="!canWriteReminders" />
+			</SettingsRow>
+			<div
+				v-if="form.feedback_enabled"
+				class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3"
+			>
+				<SettingsField
+					label="Feedback reminder template"
+					description="Required. It is rendered with the Interview. Pending feedback on Home also shows Remind, which emails it to one interviewer."
+				>
+					<LinkCombobox
+						v-model="form.feedback_template"
+						:doctype="EMAIL_TEMPLATE"
+						:disabled="!canWriteReminders"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+	</SettingsPage>
+	<SettingsFooter
+		:editable="editable"
+		:changed="changed"
+		:ready="ready"
+		:saving="saving"
+		@cancel="reset"
+		@save="save"
+	/>
+</template>

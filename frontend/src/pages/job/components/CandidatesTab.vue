@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import DebouncedInput from "../../../components/DebouncedInput.vue";
+import SortControl from "../../../components/SortControl.vue";
+import RefreshButton from "../../../components/RefreshButton.vue";
+import { useSort } from "../../../data/sort";
+import { computed, ref } from "vue";
+import { Button, Combobox, TabButtons } from "frappe-ui";
+import CandidatesTable from "../../../components/candidates/CandidatesTable.vue";
+import CandidateBoard from "../../../components/candidates/CandidateBoard.vue";
+import { SORTS, useCandidatesCall, type Stages } from "../../../data/candidates";
+import { DocType } from "../../../constants";
+import { canWrite } from "../../../data/boot";
+import { useQueryState } from "../../../data/query";
+
+const props = defineProps<{ job: string }>();
+
+// Combobox items cannot have an empty value, so "Active" (no status filter) uses this one.
+const ACTIVE = "__active__";
+
+const view = useQueryState("view", "board", ["list", "board"]);
+const status = useQueryState("status");
+const { sort, order } = useSort(SORTS, "last_activity");
+const search = useQueryState("q");
+
+const params = computed(() => ({
+	job: props.job,
+	search: search.value || undefined,
+}));
+const stages = useCandidatesCall<Stages>("get_stages", () => params.value);
+
+const statusOptions = computed(() => [
+	{ label: "Active", value: ACTIVE, count: stages.data?.active },
+	...(stages.data?.stages ?? []).map((row) => ({
+		label: row.status,
+		value: row.status,
+		count: row.count,
+	})),
+]);
+const statusFilter = computed({
+	get: () => status.value || ACTIVE,
+	set: (value: string) => (status.value = value === ACTIVE ? "" : value),
+});
+
+const isList = computed(() => view.value === "list");
+const listParams = computed(() => ({
+	...params.value,
+	status: status.value || undefined,
+	sort: sort.value,
+	order: order.value,
+}));
+const listBusy = ref(false);
+const busy = computed(() => stages.fetching || (isList.value && listBusy.value));
+
+const views = [
+	{ label: "List", value: "list", iconLeft: "lucide-list" },
+	{ label: "Board", value: "board", iconLeft: "lucide-columns-3" },
+];
+const canMove = canWrite(DocType.JOB_APPLICANT);
+const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: props.job } }));
+
+/** The list or the board on screen, for Refresh. */
+const shown = ref<{ reload: () => Promise<unknown> } | null>(null);
+/** Refresh: the counts per status and the list or board on screen. */
+function refresh() {
+	return Promise.all([stages.reload(), shown.value?.reload()]);
+}
+</script>
+
+<template>
+	<div class="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
+		<Button
+			variant="ghost"
+			icon-right="lucide-arrow-up-right"
+			label="View in Candidates"
+			:route="candidatesRoute"
+		/>
+		<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
+			<RefreshButton :refresh="refresh" />
+			<TabButtons v-model="view" :options="views" aria-label="View" />
+			<DebouncedInput
+				v-model="search"
+				icon
+				:loading="busy && Boolean(search)"
+				placeholder="Search candidates"
+				class="w-50"
+			/>
+			<Combobox
+				v-model="statusFilter"
+				:options="statusOptions"
+				trigger="button"
+				hide-search
+				class="w-48 shrink-0"
+				aria-label="Status"
+			>
+			</Combobox>
+			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+		</div>
+	</div>
+
+	<CandidatesTable
+		v-if="isList"
+		ref="shown"
+		v-model:busy="listBusy"
+		:params="listParams"
+		:hidden-columns="['role']"
+		storage-key="job-candidates"
+		:empty-title="status ? `No ${status} candidates` : 'No active candidates'"
+		:empty-description="
+			search
+				? 'No candidate matches this search.'
+				: 'Applications for this job will show here.'
+		"
+	/>
+
+	<CandidateBoard
+		v-else
+		ref="shown"
+		:stages="stages.data?.stages ?? []"
+		:params="{ ...params, sort, order }"
+		:stage="status"
+		:draggable="canMove"
+		:show-job="false"
+	/>
+</template>

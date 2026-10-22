@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import BoardColumn from "./BoardColumn.vue";
+import { type Candidate, type Stages } from "../../data/candidates";
+import { setApplicantStatus } from "../../data/applicant";
+
+const props = withDefaults(
+	defineProps<{
+		/** The stage counts: one column per stage, in this order. */
+		stages: Stages["stages"];
+		/** The filters every column shares, with the sort. */
+		params: Record<string, unknown>;
+		/** Show only this stage's column. Its Move menu still lists every stage. */
+		stage?: string;
+		/** True when the user can move candidates. */
+		draggable: boolean;
+		/** Show the job on each card. Off on a page about one job. */
+		showJob?: boolean;
+	}>(),
+	{ stage: "", showJob: true }
+);
+
+const columns = computed(() =>
+	props.stages.filter((row) => !props.stage || row.status === props.stage)
+);
+const allStatuses = computed(() => props.stages.map((row) => row.status));
+
+type ColumnHandle = {
+	reload: () => Promise<void> | void;
+	take: (name: string) => Candidate | null;
+	put: (row: Candidate) => void;
+};
+const columnRefs: Record<string, ColumnHandle | null> = {};
+function setColumnRef(status: string, element: unknown) {
+	columnRefs[status] = element as ColumnHandle | null;
+}
+
+// Column counts moved by the board before the server confirms. New stage counts reset them.
+const countOffsets = ref<Record<string, number>>({});
+watch(
+	() => props.stages,
+	() => (countOffsets.value = {})
+);
+function shiftCount(status: string, by: number) {
+	countOffsets.value = {
+		...countOffsets.value,
+		[status]: (countOffsets.value[status] ?? 0) + by,
+	};
+}
+
+// The candidate whose new stage is being saved. Its card shows a spinner.
+const moving = ref<string | null>(null);
+// Moves still saving. While one saves, no column loads more (see BoardColumn).
+const saving = ref(0);
+
+/**
+ * Optimistic move: the card goes to the new column and the counts change at once,
+ * then the status is saved. On success nothing more happens. On failure the card
+ * goes back to its old place, the counts go back, and the error toast shows.
+ */
+async function move(candidate: Candidate, from: string, to: string) {
+	const source = columnRefs[from];
+	const target = columnRefs[to];
+	const row = source?.take(candidate.name) ?? candidate;
+	target?.put({ ...row, status: to });
+	shiftCount(from, -1);
+	shiftCount(to, 1);
+	moving.value = candidate.name;
+	saving.value++;
+	try {
+		if (await setApplicantStatus(candidate.name, to)) return;
+		target?.take(candidate.name);
+		source?.put(row);
+		shiftCount(from, 1);
+		shiftCount(to, -1);
+	} finally {
+		saving.value--;
+		if (moving.value === candidate.name) moving.value = null;
+	}
+}
+
+/** For a Refresh button: every column shown loads its cards again. */
+defineExpose({
+	reload: () => Promise.all(columns.value.map((column) => columnRefs[column.status]?.reload())),
+});
+</script>
+
+<template>
+	<div class="min-h-0 flex-1 overflow-x-auto px-5 pb-4 pt-1">
+		<div class="flex h-full w-max items-start gap-3">
+			<BoardColumn
+				v-for="column in columns"
+				:key="column.status"
+				:ref="(element) => setColumnRef(column.status, element)"
+				:status="column.status"
+				:count="column.count + (countOffsets[column.status] ?? 0)"
+				:params="params"
+				:draggable="draggable"
+				:statuses="allStatuses"
+				:moving="moving"
+				:saving="saving > 0"
+				:show-job="showJob"
+				@drop="move"
+			/>
+		</div>
+	</div>
+</template>

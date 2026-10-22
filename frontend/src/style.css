@@ -10,7 +10,8 @@
 	[role="option"]:not([data-disabled]),
 	[role="menuitem"]:not([data-disabled]),
 	[role="menuitemcheckbox"]:not([data-disabled]),
-	[role="menuitemradio"]:not([data-disabled]) {
+	[role="menuitemradio"]:not([data-disabled]),
+	[role="checkbox"]:not([aria-disabled="true"]) {
 		cursor: pointer;
 	}
 }
@@ -23,4 +24,16 @@
  */
 [data-slot="star"] > .rating-half.rating-half-left {
 	clip-path: inset(0 calc(50% - 0.5px) 0 0);
+}
+
+/*
+ * Multi-select options (frappe-ui MultiSelect): the checkbox already shows what is
+ * selected, so a selected row has no gray fill. Hover still highlights it. Rows
+ * without a checkbox, such as single-select Combobox options, keep their fill.
+ */
+[data-slot="item"][data-state="checked"]:has(input[type="checkbox"]) {
+	@apply bg-transparent;
+}
+[data-slot="item"][data-state="checked"][data-highlighted]:has(input[type="checkbox"]) {
+	@apply bg-surface-alpha-gray-2;
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Tooltip } from "frappe-ui";
+import { ChartCard } from "frappe-ui/charts";
 
 defineProps<{
 	title: string;
@@ -17,8 +18,9 @@ defineSlots<{
 </script>
 
 <template>
-	<section
-		class="flex min-w-0 flex-col gap-3 rounded-6 border border-outline-gray-2 bg-surface-base p-3.5"
+	<ChartCard
+		class="flex flex-col gap-3"
+		:style="{ '--nh-card-bg': 'var(--surface-elevation-2)' }"
 	>
 		<header class="flex min-h-7 flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-col gap-1">
@@ -43,5 +45,5 @@ defineSlots<{
 		<div class="flex min-h-0 flex-1 flex-col text-base">
 			<slot />
 		</div>
-	</section>
+	</ChartCard>
 </template>

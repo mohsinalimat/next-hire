@@ -17,8 +17,19 @@ export type DataTableColumn = {
 	width: string;
 	/** The narrowest this column can be resized to, in px, for content that must fit (stars). */
 	minWidth?: number;
-	align?: "left" | "right";
+	/**
+	 * Numbers are "right" (counts, amounts, days, sizes) or "center" (a short visual
+	 * such as stars). Text and dates stay "left". Right and center cells use tabular figures.
+	 */
+	align?: "left" | "right" | "center";
 };
+
+const JUSTIFY = {
+	left: "",
+	right: "justify-end text-right tabular-nums",
+	center: "justify-center text-center tabular-nums",
+};
+const SKELETON_JUSTIFY = { left: "", right: "justify-self-end", center: "justify-self-center" };
 
 const props = withDefaults(
 	defineProps<{
@@ -35,7 +46,14 @@ const props = withDefaults(
 		minWidth?: number;
 		/** The table's minimum width, so narrow windows scroll sideways. */
 		minTableWidth?: string;
+		/** Classes of every row. Default: `h-12`, or none with `rowHeight`. */
 		rowClass?: string;
+		/**
+		 * A fixed row height in px. It turns on virtual rows: only the rows near the
+		 * visible part mount, so a list of 2500 rows draws as fast as one of 20. Use
+		 * it for a long list whose rows have one height. Without it, `rowClass` sizes rows.
+		 */
+		rowHeight?: number;
 		loading?: boolean;
 		refreshing?: boolean;
 		error?: string | null;
@@ -45,6 +63,8 @@ const props = withDefaults(
 		skeletonRows?: number;
 		/** Skeleton row height in px, close to the real rows. */
 		skeletonRowHeight?: number;
+		/** A checkbox on every row and select-all in the header. Bind `v-model:selection`. */
+		selectable?: boolean;
 	}>(),
 	{
 		rowKey: "name",
@@ -53,13 +73,18 @@ const props = withDefaults(
 		storageKey: undefined,
 		minWidth: 48,
 		minTableWidth: "100%",
-		rowClass: "h-12",
+		rowClass: undefined,
+		rowHeight: undefined,
 		error: null,
 		emptyDescription: undefined,
 		skeletonRows: 30,
 		skeletonRowHeight: 48,
+		selectable: false,
 	}
 );
+
+/** The `rowKey` values of the checked rows, when `selectable`. */
+const selection = defineModel<string[]>("selection", { default: () => [] });
 
 defineSlots<{
 	/** One cell. Put `class="relative"` on a button inside it, so it sits above the row link. */
@@ -170,23 +195,36 @@ function isUrl(route: string | object): route is string {
 	return typeof route === "string";
 }
 
+const scroller = ref<HTMLElement | null>(null);
+watch(
+	() => [props.rows.length, String(props.rows[0]?.[props.rowKey] ?? "")] as const,
+	([length, first], [oldLength, oldFirst]) => {
+		if (scroller.value && (length < oldLength || first !== oldFirst)) {
+			scroller.value.scrollTop = 0;
+		}
+	}
+);
+
 const showSkeleton = computed(() => props.loading || Boolean(props.error) || !props.rows.length);
 const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 </script>
 
 <template>
-	<div class="flex min-h-0 flex-1 flex-col overflow-auto">
+	<div ref="scroller" class="flex min-h-0 flex-1 flex-col overflow-auto">
 		<List
+			v-model:selection="selection"
+			:selectable="selectable"
 			:columns="tracks"
+			:row-height="rowHeight"
 			class="shrink-0 text-base list-gap-4 list-row-px-3"
 			:style="{ minWidth: tableMinWidth }"
 		>
-			<ListHeader class="sticky top-0 z-10 bg-surface-base">
+			<ListHeader class="sticky top-0 z-10 bg-[var(--nh-card-bg,var(--surface-base))]">
 				<ListHeaderCell
 					v-for="column in columns"
 					:key="column.key"
 					class="group/cell relative overflow-visible"
-					:class="column.align === 'right' ? 'justify-end' : ''"
+					:class="JUSTIFY[column.align ?? 'left']"
 				>
 					{{ column.label }}
 					<span
@@ -210,11 +248,20 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 				</ListHeaderCell>
 			</ListHeader>
 
-			<ListRows v-if="!showSkeleton" v-slot="{ item }" :items="rows" :row-key="rowKey">
+			<ListRows
+				v-if="!showSkeleton"
+				v-slot="{ item, value }"
+				:items="rows"
+				:row-key="rowKey"
+				:virtual="Boolean(rowHeight)"
+			>
+				<!-- The row value turns on its checkbox. The links stop their click, so
+				     opening a row does not also check it. -->
 				<ListRow
-					class="rounded-[10px] text-ink-gray-7 transition-opacity"
+					:value="selectable ? value : undefined"
+					class="rounded-4 text-ink-gray-7 transition-opacity"
 					:class="[
-						rowClass,
+						rowClass ?? (rowHeight ? '' : 'h-12'),
 						rowRoute ? 'hover:bg-surface-gray-1 active:bg-surface-gray-2' : '',
 						refreshing ? 'opacity-40' : '',
 					]"
@@ -225,20 +272,22 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 							:href="rowRoute(item as T) as string"
 							target="_blank"
 							rel="noopener"
-							class="absolute inset-0 rounded-[10px]"
+							class="absolute inset-0 rounded-4"
 							:aria-label="linkLabel(item as T)"
+							@click.stop
 						/>
 						<RouterLink
 							v-else
 							:to="rowRoute(item as T)"
-							class="absolute inset-0 rounded-[10px]"
+							class="absolute inset-0 rounded-4"
 							:aria-label="linkLabel(item as T)"
+							@click.stop
 						/>
 					</template>
 					<ListCell
 						v-for="column in columns"
 						:key="column.key"
-						:class="column.align === 'right' ? 'justify-end' : ''"
+						:class="JUSTIFY[column.align ?? 'left']"
 					>
 						<slot name="cell" :column="column" :row="item as T">
 							<span class="truncate">{{ item[column.key] ?? "—" }}</span>
@@ -265,14 +314,18 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 					class="grid items-center gap-4 border-b border-outline-gray-1 px-3"
 					:style="{
 						gridTemplateColumns: tracks.join(' '),
-						height: `${skeletonRowHeight}px`,
+						height: `${rowHeight ?? skeletonRowHeight}px`,
 					}"
 				>
 					<span
 						v-for="(column, cell) in columns"
 						:key="column.key"
 						class="h-3 rounded-1 bg-surface-gray-2"
-						:class="BAR_WIDTHS[(index + cell) % BAR_WIDTHS.length]"
+						:class="
+							column.align && column.align !== 'left'
+								? ['w-8', SKELETON_JUSTIFY[column.align]]
+								: BAR_WIDTHS[(index + cell) % BAR_WIDTHS.length]
+						"
 					/>
 				</div>
 			</div>

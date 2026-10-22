@@ -33,20 +33,21 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | Route | Doctype |
 |---|---|
 | `/` Home | none (app access is enough) |
-| `/dashboard`, `/candidates`, `/messages`, `/job-pipeline` | Job Applicant |
+| `/dashboard`, `/candidates`, `/job-pipeline` | Job Applicant |
 | `/jobs` | Job Opening |
 | `/calendar` | Interview |
-| `/tasks` | ToDo |
 
 | Home card | Doctype |
 |---|---|
-| Greeting line, KPI tiles | Each number needs its own doctype: Job Opening, Job Applicant, Interview, Job Offer, ToDo. A tile the user cannot read is left out |
-| Applicants to review (Shortlist and Reject: write on Job Applicant) | Job Applicant |
+| Greeting line, KPI tiles | Each number needs its own doctype: Job Opening, Job Applicant, Interview, Job Offer, Employee (joined), ToDo. A tile the user cannot read is left out |
+| Applicants to review | Job Applicant |
 | Schedule, month calendar, Pending feedback, Evaluations | Interview |
-| Out of office line | Leave Application |
+| Out of office line (interviewers of today's interviews) | Leave Application and Interview |
+| Feedback button on an interview | Job Applicant (it opens the Candidate page) |
 | Jobs (Add new: create on Job Opening) | Job Opening |
 | My ToDos (Add: create on ToDo) | ToDo |
-| Offers in flight | Job Offer |
+| Offers in flight (Nudge: email on the Job Offer, and a reminder template in Next Hire Settings) | Job Offer |
+| Pending feedback Remind | Email on the Interview, and the feedback reminder template in HR Settings |
 | Your time-off balances (Request time off: create on Leave Application) | Leave Application |
 
 | Jobs and Candidates action | Permission |
@@ -54,16 +55,22 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | Create job | Create on Job Opening |
 | Add candidate | Create on Job Applicant |
 | Drag a board card to another stage | Write on Job Applicant. The server checks it again in `frappe.client.set_value` |
+| Job checkboxes and the bulk Open and Close | Write on Job Opening. The server saves each job, so it checks write per job |
+| Move to stage on the Candidate page | Write on Job Applicant. The server also checks that the stage is one of the job's stages |
+| Candidate checkboxes and bulk Edit stage or status | Write on Job Applicant. The server saves each candidate, so it checks write per candidate |
+| Bulk Schedule interviews | Write on Job Applicant and Interview. The server saves each candidate and Interview |
+| Staffing plans in the sidebar | Read on Staffing Plan. New, Save, Submit, Cancel plan and Delete follow the create, write, submit, cancel and delete permissions |
+| Careers page and Referral link on the Job page | Read on the job, for an open job when Next Hire Settings has a careers site. The referrer picker uses the select permission on Employee |
+| Settings item in the sidebar | Read on Next Hire Settings. Each panel shows when the user can read its doctype, and its controls are enabled only with write |
 | Pipeline, filled, new and last activity on Jobs | Read on Job Applicant. Otherwise the API sends `null` and the page shows "—" |
 
 | Dashboard card | Doctypes |
 |---|---|
-| KPI tiles, Total applications, Applicants by source | Job Applicant. The open jobs tile also needs Job Opening, and the hires, time to hire and acceptance tiles need Job Offer |
-| Recruitment funnel | Job Applicant, Interview, Job Offer |
-| Sources of hire | Job Applicant, Job Offer |
-| Hires by department, Hiring plan vs actual, Average time to hire | Job Applicant, Job Offer, Job Opening |
-| Time to fill, Job opening | Job Applicant, Job Opening |
-| Job pipeline | Job Applicant, Job Opening, Interview |
+| KPI tiles, Total applications, Applicants by source | Job Applicant. The open jobs tile also needs Job Opening, the joined and time to hire tiles need Employee, and the acceptance tile needs Job Offer |
+| Recruitment funnel | Job Applicant, Employee. Without read on Stage Log a candidate counts by their current stage only |
+| Sources of hire | Job Applicant, Employee |
+| Hires by department, Hiring plan vs actual, Average time to hire | Job Applicant, Employee, Job Opening. The plan also needs Staffing Plan; without it the card shows the actual hires only |
+| Job pipeline | Job Applicant, Job Opening |
 
 `pages/dashboard/index.vue` uses `canReadAll(...)` with the same doctypes as the API check, so a card that the API would refuse is not rendered.
 
