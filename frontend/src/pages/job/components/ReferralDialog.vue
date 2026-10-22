@@ -27,10 +27,15 @@ const lookup = useCachedCall<{ employee: string | null }>(
 	() => ({ name: props.job, user: user.value }),
 	() => open.value && Boolean(user.value) && !isMe.value
 );
-const employee = computed(() =>
-	isMe.value ? props.careers.employee : lookup.data?.employee ?? null
-);
-const looking = computed(() => !isMe.value && Boolean(user.value) && lookup.pending);
+// While a lookup runs, the cached call still holds the last user's answer, and after
+// a failed one it may too. Show no employee then, so the link never credits someone else.
+const looking = computed(() => !isMe.value && Boolean(user.value) && lookup.fetching);
+const failed = computed(() => !isMe.value && Boolean(user.value) && Boolean(lookup.error));
+const employee = computed(() => {
+	if (isMe.value) return props.careers.employee;
+	if (looking.value || failed.value) return null;
+	return lookup.data?.employee ?? null;
+});
 
 const link = computed(() => {
 	if (!employee.value || !props.careers.referral_parameter) return "";
@@ -60,7 +65,7 @@ async function copy() {
 				label="Referred by"
 				required
 				:description="
-					user && !looking && !employee
+					user && !looking && !failed && !employee
 						? 'This user has no active Employee record, so the careers site cannot credit the referral. Pick someone who has one.'
 						: undefined
 				"
@@ -77,7 +82,13 @@ async function copy() {
 				<TextInput
 					:model-value="link"
 					readonly
-					:placeholder="looking ? 'Finding their employee record…' : 'No link yet'"
+					:placeholder="
+						looking
+							? 'Finding their employee record…'
+							: failed
+							? 'Could not find their employee record'
+							: 'No link yet'
+					"
 					aria-label="Referral link"
 					@focus="(event: FocusEvent) => (event.target as HTMLInputElement).select()"
 				/>
@@ -91,6 +102,7 @@ async function copy() {
 					icon-left="lucide-copy"
 					label="Copy link"
 					:disabled="!link"
+					:loading="looking"
 					@click="copy"
 				/>
 			</div>

@@ -24,6 +24,7 @@ Calendar, Tasks, Messages, Analytics, Job pipeline and the Scheduler have no des
 ## App shell
 
 - `App.vue` wraps the app in `FrappeUIProvider` and `DesktopShell`. It shows `ErrorPage.vue` instead when `appError` is set.
+- `App.vue` keys each page by its route name and params, not the query. Opening another candidate or job mounts a fresh page, so nothing of the last record stays on screen. A tab or filter change on the same record keeps the page.
 - `AppSidebar.vue` reuses the Frappe CRM and Helpdesk sidebar layout:
   - frappe-ui `Sidebar` at its default width (`15rem`), with `border-e border-outline-gray-1`.
   - A `p-2` frame inside it. `AppMenu.vue` at the top copies CRM's `UserDropdown`: a 48px button with the 32px logo (`public/images/logo.svg`), "NextHire" in `text-base-medium` and the user name under it. It opens the menu: Open Desk, Dark/Light mode, Log out. Do not use frappe-ui `SidebarHeader`: its 28px logo and 40px trigger do not line up with the other apps.

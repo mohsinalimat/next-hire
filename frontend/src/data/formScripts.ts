@@ -40,14 +40,19 @@ const whole = (value: unknown) => Math.trunc(Number(value) || 0);
 function staffingPlanScript(values: Ref<RecordValues>) {
   const rows = () =>
     (values.value.staffing_details as StaffingRow[] | null) ?? [];
-  // The designation each row had, so a count is fetched only when it changes.
+  // The designation each row had and the company, so counts are fetched only when
+  // they change. A new company fetches every row again.
   let known: (string | null | undefined)[] = rows().map(
     (row) => row.designation
   );
+  let knownCompany = values.value.company as string | null | undefined;
   // A record that loads (a new values object) is not a change: start from its rows.
   watch(
     () => values.value,
-    () => (known = rows().map((row) => row.designation)),
+    () => {
+      known = rows().map((row) => row.designation);
+      knownCompany = values.value.company as string | null | undefined;
+    },
     { flush: "sync" }
   );
 
@@ -56,20 +61,24 @@ function staffingPlanScript(values: Ref<RecordValues>) {
       [values.value.company, ...rows().map((row) => row.designation)].join("|"),
     async () => {
       const company = values.value.company as string | null;
+      const companyChanged = company !== knownCompany;
       const current = rows().map((row) => row.designation);
       const changed = current
         .map((designation, index) => ({ designation, index }))
         .filter(
           ({ designation, index }) =>
-            designation && designation !== known[index]
+            designation && (companyChanged || designation !== known[index])
         );
       known = current;
+      knownCompany = company;
       if (!company) return;
       for (const { designation, index } of changed) {
         try {
           const counts = await call<
             { employee_count: number; job_openings: number } | false
           >(COUNTS, { designation, company });
+          // The answer is for a company or designation no longer picked: drop it.
+          if (values.value.company !== company) return;
           const row = rows()[index];
           if (!counts || !row || row.designation !== designation) continue;
           setRow(index, {

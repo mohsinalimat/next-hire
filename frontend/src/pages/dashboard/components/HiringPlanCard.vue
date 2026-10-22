@@ -14,8 +14,10 @@ const ACTUAL_COLOR = "var(--chart-categorical-5)";
 
 const plan = useDashboardCall<HiringPlan>("get_hiring_plan", () => ({ ...props.period }));
 
-// A plan is split over its months, so a month can plan part of a hire.
-const planned = computed(() => Math.round(plan.data?.planned ?? 0));
+// A plan is split over its months, so a month can plan part of a hire. Only the
+// shown number is rounded: a plan of 0.1 hires is still a plan, not "No hiring plan".
+const plannedExact = computed(() => plan.data?.planned ?? 0);
+const planned = computed(() => Math.round(plannedExact.value));
 const actual = computed(() => plan.data?.actual ?? 0);
 
 const stats = computed(() => [
@@ -67,7 +69,7 @@ const months = computed(() =>
 			:loading="plan.pending"
 			:refreshing="plan.refreshing"
 			:error="plan.error?.message"
-			:empty="!planned && !actual"
+			:empty="!plannedExact && !actual"
 			title="No hiring plan"
 			description="Add a Staffing Plan for this period to compare planned and actual hires per month."
 		>

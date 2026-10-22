@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, type RouteLocationNormalizedLoaded } from "vue-router";
 import { DesktopShell, FrappeUIProvider } from "frappe-ui";
 import AppSidebar from "./components/AppSidebar.vue";
 import PageLoading from "./components/PageLoading.vue";
@@ -20,6 +20,13 @@ router.isReady().then(
 );
 
 const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");
+
+// One component per route and record: opening another candidate or job mounts a
+// fresh page, so no state of the last record stays on screen. The query is left
+// out, so a tab or filter change on the same record keeps the page.
+function pageKey(current: RouteLocationNormalizedLoaded): string {
+	return `${String(current.name)}:${JSON.stringify(current.params)}`;
+}
 </script>
 
 <template>
@@ -38,10 +45,7 @@ const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");
 					:page="route.meta.title ?? route.meta.nav?.label"
 				/>
 				<RouterView v-else v-slot="{ Component, route: current }">
-					<component
-						:is="Component"
-						:key="current.meta.setup ? String(current.name) : undefined"
-					/>
+					<component :is="Component" :key="pageKey(current)" />
 				</RouterView>
 			</DesktopShell>
 		</div>

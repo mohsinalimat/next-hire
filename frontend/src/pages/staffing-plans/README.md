@@ -16,7 +16,7 @@ Route: `/setup/staffing-plans` (sidebar: Setup), for users who can read Staffing
 | Budget | The stock `total_estimated_budget`, in the company's default currency |
 | Jobs | Job Openings whose `staffing_plan` is the plan. None when the user cannot read Job Opening |
 
-The form comes from `next_hire.api.records` (`get_record_form`, `save_record`, `submit_record`, `cancel_record`) with the fields Desk shows. Delete uses `frappe.client.delete`. On save each row's current employees and open jobs of its designation are filled (`get_designation_counts`), as Desk's form does on the client; HRMS adds them to the vacancies.
+The form comes from `next_hire.api.records` (`get_record_form`, `save_record`, `submit_record`, `cancel_record`) with the fields Desk shows. Delete uses `frappe.client.delete`. On save each row's current employees and open jobs of its designation are filled (`get_designation_counts`), as Desk's form does on the client; HRMS adds them to the vacancies. The dialog fetches them when a row's designation changes, and for every row when the company changes. An answer for a company no longer picked is dropped.
 
 ## Frontend
 
