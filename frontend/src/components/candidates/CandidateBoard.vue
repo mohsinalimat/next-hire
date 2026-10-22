@@ -48,8 +48,9 @@ function shiftCount(status: string, by: number) {
 	};
 }
 
-// The candidate whose new stage is being saved. Its card shows a spinner.
-const moving = ref<string | null>(null);
+// Candidates whose new stage is being saved. Their cards show a spinner and cannot
+// move again until the save ends, so a late failure never rolls back over a newer move.
+const moving = ref<string[]>([]);
 // Moves still saving. While one saves, no column loads more (see BoardColumn).
 const saving = ref(0);
 
@@ -59,13 +60,14 @@ const saving = ref(0);
  * goes back to its old place, the counts go back, and the error toast shows.
  */
 async function move(candidate: Candidate, from: string, to: string) {
+	if (moving.value.includes(candidate.name)) return;
 	const source = columnRefs[from];
 	const target = columnRefs[to];
 	const row = source?.take(candidate.name) ?? candidate;
 	target?.put({ ...row, status: to });
 	shiftCount(from, -1);
 	shiftCount(to, 1);
-	moving.value = candidate.name;
+	moving.value = [...moving.value, candidate.name];
 	saving.value++;
 	try {
 		if (await setApplicantStatus(candidate.name, to)) return;
@@ -75,7 +77,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 		shiftCount(to, -1);
 	} finally {
 		saving.value--;
-		if (moving.value === candidate.name) moving.value = null;
+		moving.value = moving.value.filter((name) => name !== candidate.name);
 	}
 }
 

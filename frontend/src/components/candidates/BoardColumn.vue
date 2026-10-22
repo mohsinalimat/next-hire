@@ -18,14 +18,14 @@ const props = withDefaults(
 		draggable: boolean;
 		/** Every stage, for the Move menu. With a Stage filter, more than the board shows. */
 		statuses: string[];
-		/** The candidate whose new stage is being saved. Its card dims under a spinner. */
-		moving?: string | null;
+		/** Candidates whose new stage is being saved. Their cards dim under a spinner. */
+		moving?: string[];
 		/** A move is saving somewhere on the board. */
 		saving?: boolean;
 		/** Show the job on each card. Off on a page about one job. */
 		showJob?: boolean;
 	}>(),
-	{ moving: null, saving: false, showJob: true }
+	{ moving: () => [], saving: false, showJob: true }
 );
 const emit = defineEmits<{ drop: [candidate: Candidate, from: string, to: string] }>();
 
@@ -135,10 +135,10 @@ function onDrop(event: DragEvent) {
 			<div
 				v-for="row in candidates.data?.rows"
 				:key="row.name"
-				:draggable="canMove && moving !== row.name"
+				:draggable="canMove && !moving.includes(row.name)"
 				class="group/card relative flex shrink-0 flex-col gap-2.5 rounded-4 border border-outline-gray-1 bg-surface-elevation-2 px-3.5 pb-2.5 pt-3 text-base text-ink-gray-9 transition-shadow hover:border-outline-gray-2 hover:shadow-sm"
 				:class="canMove ? 'cursor-grab active:cursor-grabbing' : ''"
-				:aria-busy="moving === row.name"
+				:aria-busy="moving.includes(row.name)"
 				@dragstart="onDragStart($event, row)"
 			>
 				<RouterLink
@@ -148,7 +148,7 @@ function onDrop(event: DragEvent) {
 					draggable="false"
 				/>
 				<span
-					v-if="moving === row.name"
+					v-if="moving.includes(row.name)"
 					class="absolute inset-0 z-10 flex items-center justify-center rounded-4 bg-surface-base/70 text-ink-gray-6"
 				>
 					<Spinner class="size-4" aria-label="Moving" />
@@ -201,7 +201,7 @@ function onDrop(event: DragEvent) {
 							{{ relativeTime(row.last_activity) }}
 						</span>
 						<span
-							v-if="canMove && moving !== row.name && statuses.length > 1"
+							v-if="canMove && !moving.includes(row.name) && statuses.length > 1"
 							class="relative z-10 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100"
 						>
 							<Dropdown :options="moveOptions(row)" align="end">
