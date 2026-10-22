@@ -78,6 +78,8 @@ With the stock HRMS permissions, an Interviewer sees Home (schedule, calendar, t
 
 Job Opening is not an entry doctype. Many sites give it public (Guest) read for a job board, and every logged-in user has the Guest role. Website users never get in, whatever the doctype permissions say.
 
+Stage Log follows its Job Applicant. Its role rules give HR User and HR Manager read, but `permission_query_conditions` and `has_permission` (`stage_log.py`) also require read on the log's applicant. So a recruiter limited to some jobs or applicants by user permissions reads only those candidates' history. A deleted Job Applicant takes its Stage Logs with it (`on_applicant_trash` in `pipeline.py`), so the link never blocks a delete or a personal data deletion request. `next_hire/tests/test_stage_log.py` covers both.
+
 `TestPageEntry` in `next_hire/tests/test_boot.py` covers the gates: the guest redirect, a denied user on the page and on `get_context_for_dev`, and the developer mode check. The other tests compare the boot lists with `frappe.has_permission`. They do not assume the stock role permissions, so they pass on a site that changes them.
 
 ## How a page load is checked

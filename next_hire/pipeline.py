@@ -283,6 +283,13 @@ def start_assignment(doc) -> None:
 		doc.custom_nh_assignment_deadline = add_days(now_datetime(), days)
 
 
+def on_applicant_trash(doc, method=None) -> None:
+	"""Delete the applicant's Stage Logs with them. The log is the applicant's own
+	history, and its link would otherwise stop the delete (also a personal data
+	deletion request). Runs before Frappe checks the links."""
+	frappe.db.delete(STAGE_LOG, {"applicant": doc.name})
+
+
 def on_applicant_update(doc, method=None) -> None:
 	"""Log the stage change and run its follow-ups. Runs after insert too, where
 	`has_value_changed` is always true."""

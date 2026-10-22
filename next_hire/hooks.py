@@ -137,13 +137,14 @@ after_migrate = "next_hire.setup.after_migrate"
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+# A Stage Log follows its Job Applicant: a user reads only the logs of applicants they can read.
+permission_query_conditions = {
+	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.get_permission_query_conditions",
+}
+
+has_permission = {
+	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.has_permission",
+}
 
 # Document Events
 # ---------------
@@ -169,6 +170,7 @@ doc_events = {
 		"before_update_after_submit": "next_hire.pipeline.validate_applicant",
 		"on_update": _applicant_updated,
 		"on_update_after_submit": _applicant_updated,
+		"on_trash": "next_hire.pipeline.on_applicant_trash",
 	},
 }
 
