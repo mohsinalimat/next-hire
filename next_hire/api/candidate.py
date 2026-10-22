@@ -346,7 +346,7 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 def _changed(data: str | None) -> list:
 	try:
 		changed = json.loads(data or "{}").get("changed") or []
-	except ValueError, AttributeError:
+	except (ValueError, AttributeError):
 		return []
 	return [row for row in changed if isinstance(row, list) and len(row) == 3]
 

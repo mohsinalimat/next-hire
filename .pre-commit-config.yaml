@@ -1,8 +1,6 @@
 exclude: 'node_modules|\.git|^\.agents/|^\.claude/'
 default_stages: [pre-commit]
 fail_fast: false
-default_language_version:
-  python: python3.14
 
 
 repos:
