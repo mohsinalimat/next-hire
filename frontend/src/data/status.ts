@@ -53,3 +53,11 @@ export const JOB_STATES: Record<
   [JobState.OPEN]: { label: "Open", theme: "green" },
   [JobState.CLOSED]: { label: "Closed", theme: "gray" },
 };
+
+/** Job Opening priorities (`custom_nh_priority`), highest first, with their badge color. */
+export const JOB_PRIORITIES: Record<string, StatusTheme> = {
+  Urgent: "red",
+  High: "amber",
+  Medium: "blue",
+  Low: "gray",
+};

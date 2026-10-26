@@ -1,6 +1,6 @@
 import { ref } from "vue";
 import { call, toast } from "frappe-ui";
-import { useCachedCall } from "./call";
+import { refreshAll, useCachedCall } from "./call";
 import { usePagedCall } from "./paged";
 import { showError } from "./notify";
 
@@ -11,11 +11,18 @@ export type SettingsValues = {
   fresh_days: number | null;
   offer_expiry_days: number | null;
   offer_reminder_template: string | null;
+  rejection_email_template: string | null;
   stage_email_mode: string | null;
   /** The Hiring Manager picker on a job lists only users with this role. */
   hiring_manager_role: string | null;
   /** A new job without stages gets the stages of this Interview Pipeline Template. */
   default_pipeline_template: string | null;
+  /** The first start time Schedule interview offers, "HH:MM:SS". */
+  interview_day_start: string | null;
+  /** Interviews end by this time, "HH:MM:SS". */
+  interview_day_end: string | null;
+  /** Minutes between the start times offered: "15", "30" or "60". */
+  slot_interval: string | null;
   /** Entering this Interview Stage starts the job's assignment. */
   assignment_stage: string | null;
   /** The Job Applicant status a candidate gets on entering the assignment stage. */
@@ -78,8 +85,8 @@ export function useStages(search: () => string) {
   );
 }
 
-export function useSettings() {
-  return useCachedCall<Settings>(API + "get_settings", () => ({}));
+export function useSettings(enabled: () => boolean = () => true) {
+  return useCachedCall<Settings>(API + "get_settings", () => ({}), enabled);
 }
 
 /** Runs a settings write, with a success toast. Returns false and shows the error when it fails. */
@@ -91,6 +98,8 @@ export async function saveSetting(
   try {
     await call(method.includes(".") ? method : API + method, params);
     toast.success(done);
+    // Every page on screen shows the new setting, without a reload.
+    refreshAll();
     return true;
   } catch (error) {
     showError(error, "Could not save");

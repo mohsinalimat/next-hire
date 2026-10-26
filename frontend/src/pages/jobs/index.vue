@@ -8,13 +8,7 @@ import TableFooter from "../../components/TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
 import StatusBar from "./components/StatusBar.vue";
 import { DAYS_OPEN_ALERT, DAYS_OPEN_WARNING, statusColor } from "./utils/statuses";
-import {
-	DocType,
-	JobState,
-	LinkDocType,
-	PRIORITY_URGENT,
-	type JobStateName,
-} from "../../constants";
+import { DocType, JobState, LinkDocType, type JobStateName } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
 import { deskUrl } from "../../data/desk";
 import { useJobFormDialog } from "../../data/jobForm";
@@ -30,7 +24,7 @@ import {
 	type JobsSummary,
 	type TeamMember,
 } from "../../data/jobs";
-import { JOB_STATES } from "../../data/status";
+import { JOB_PRIORITIES, JOB_STATES } from "../../data/status";
 import { useListCount, usePagedCall } from "../../data/paged";
 import {
 	useFilterConditions,
@@ -49,6 +43,7 @@ import RefreshButton from "../../components/RefreshButton.vue";
 const COLUMNS: DataTableColumn[] = [
 	{ key: "title", label: "Job Title", width: "minmax(11rem,1.6fr)" },
 	{ key: "state", label: "Status", width: "6rem" },
+	{ key: "priority", label: "Priority", width: "5.5rem" },
 	{ key: "openings", label: "Openings", width: "7rem", align: "right" },
 	{ key: "statuses", label: "Statuses", width: "minmax(12rem,1.4fr)" },
 	{ key: "new", label: "New", width: "4rem", align: "right" },
@@ -351,7 +346,7 @@ function actions(job: JobRow) {
 			:row-route="rowRoute"
 			:row-height="56"
 			storage-key="jobs"
-			min-table-width="61.25rem"
+			min-table-width="66.75rem"
 			:loading="jobs.pending"
 			:refreshing="jobs.refreshing"
 			:error="jobs.error?.message"
@@ -364,15 +359,7 @@ function actions(job: JobRow) {
 		>
 			<template #cell="{ column, row: job }">
 				<span v-if="column.key === 'title'" class="flex min-w-0 flex-col gap-1">
-					<span class="flex min-w-0 items-center gap-1.5">
-						<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
-						<Badge
-							v-if="job.priority === PRIORITY_URGENT"
-							theme="red"
-							size="sm"
-							label="Urgent"
-						/>
-					</span>
+					<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
 					<span class="truncate text-xs text-ink-gray-5">{{
 						jobMeta(job) || "No department"
 					}}</span>
@@ -399,6 +386,14 @@ function actions(job: JobRow) {
 					:theme="JOB_STATES[job.state].theme"
 					:label="JOB_STATES[job.state].label"
 				/>
+				<template v-else-if="column.key === 'priority'">
+					<Badge
+						v-if="job.priority"
+						:theme="JOB_PRIORITIES[job.priority] ?? 'gray'"
+						:label="job.priority"
+					/>
+					<span v-else class="text-ink-gray-4">—</span>
+				</template>
 				<span
 					v-else-if="column.key === 'openings'"
 					class="flex flex-col items-end gap-1.5"

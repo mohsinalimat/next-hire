@@ -28,7 +28,10 @@ export type Candidate = {
   status: string;
   source: string | null;
   /** Stars out of 5, null when not rated. */
-  rating: number | null;
+  /** The candidate's stage in their job's pipeline. */
+  stage: string | null;
+  /** Days past the stage's time limit; null when in time or without a limit. */
+  overdue_days: number | null;
   applied_on: string;
   last_activity: string;
   next_step: NextStep | null;
@@ -81,6 +84,33 @@ export const GET_BULK_OPTIONS = API + "get_bulk_options";
 export const BULK_UPDATE = API + "bulk_update";
 /** POST `names`, `stage`, `scheduled_on`, `from_time`, `to_time`, `send_emails`. */
 export const BULK_SCHEDULE = API + "bulk_schedule";
+/** GET the rejection reasons, and with `name` and `reason` the email that candidate gets. */
+export const GET_REJECTION_OPTIONS = API + "get_rejection_options";
+/** POST `names`, `reason`, `send_email`: status Rejected with the reason. */
+export const REJECT = API + "reject";
+
+export type RejectionOptions = {
+  reasons: { name: string; email_template: string | null }[];
+  /** Next Hire Settings' rejection email, for reasons without their own. */
+  default_template: string | null;
+  /** The user may email candidates: the email preview and "Reject and email". */
+  can_email: boolean;
+  email: {
+    /** The reason this preview is for. */
+    reason: string;
+    to: string | null;
+    template: string;
+    subject: string;
+    message: string;
+  } | null;
+};
+export type RejectResult = BulkResult & {
+  changed: string[];
+  /** Already rejected: left as they were, with no second email. */
+  skipped: string[];
+  emailed: number;
+};
+
 /** At most this many candidates in one bulk action (`MAX_BULK_CANDIDATES`). */
 export const MAX_BULK_CANDIDATES = 200;
 

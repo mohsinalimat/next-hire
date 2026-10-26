@@ -4,24 +4,16 @@ import { Avatar, Button, TabButtons } from "frappe-ui";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import AvatarStack from "../../../components/AvatarStack.vue";
-import MiniCalendar from "./MiniCalendar.vue";
+import MiniCalendar from "../../../components/MiniCalendar.vue";
 import { useQueryState } from "../../../data/query";
 import { useHomeCall, type Interviews, type OutOfOffice } from "../utils/api";
 import { DocType } from "../../../constants";
 import { canRead } from "../../../data/boot";
 import { candidateRoute } from "../../../data/candidates";
-import { deskUrl } from "../../../data/desk";
+import { interviewRoute } from "../../../data/interviews";
 import { isoDate, longDate, plural, timeRange } from "../../../data/format";
+import { typeColor } from "../../../data/typeColors";
 
-// The colored bar of a row follows the interview type, so one round keeps one color.
-const ROUND_COLORS = [
-	"bg-surface-cyan-7",
-	"bg-surface-amber-6",
-	"bg-surface-red-7",
-	"bg-surface-violet-6",
-	"bg-surface-green-7",
-	"bg-surface-blue-7",
-];
 const MAX_PANEL_AVATARS = 3;
 
 // "day" is a day picked on the calendar. It has no tab. Both live in the URL.
@@ -83,13 +75,6 @@ const selectedDay = computed({
 	},
 });
 
-function roundColor(type: string | null): string {
-	const text = type ?? "";
-	let hash = 0;
-	for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-	return ROUND_COLORS[hash % ROUND_COLORS.length];
-}
-
 const nextName = computed(() => {
 	if (when.value !== "today") return null;
 	const now = new Date().toTimeString().slice(0, 5);
@@ -118,7 +103,7 @@ const nextName = computed(() => {
 			>
 				<template #skeleton><SkeletonList :rows="3" lead="avatar" /></template>
 				<div class="flex min-h-0 flex-1 flex-col overflow-y-auto max-lg:max-h-96">
-					<!-- The row opens the interview in Desk through a link under its content.
+					<!-- The row opens the interview on the Calendar through a link under its content.
 					     The Feedback button sits above that link. -->
 					<div
 						v-for="row in interviews.data?.rows"
@@ -130,16 +115,14 @@ const nextName = computed(() => {
 								: 'rounded-none border-b border-outline-gray-1'
 						"
 					>
-						<a
-							:href="deskUrl(DocType.INTERVIEW, row.name)"
-							target="_blank"
-							rel="noopener"
+						<RouterLink
+							:to="interviewRoute(row.name, row.date)"
 							class="absolute inset-0 rounded-4"
 							:aria-label="`Open the interview with ${row.applicant_name}`"
 						/>
 						<span
 							class="w-0.5 shrink-0 self-stretch rounded-full"
-							:class="roundColor(row.interview_type)"
+							:class="typeColor(row.round ?? row.interview_type).bar"
 						/>
 						<span class="flex min-w-0 grow flex-col gap-1.5">
 							<span class="flex items-center gap-2.5">

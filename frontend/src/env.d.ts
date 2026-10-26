@@ -7,4 +7,6 @@ interface Window {
   can_read?: string[];
   can_write?: string[];
   can_create?: string[];
+  time_zone?: string;
+  frappe_appointment?: boolean;
 }

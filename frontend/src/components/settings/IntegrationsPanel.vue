@@ -1,0 +1,400 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { Alert, Badge, Button, Spinner, Switch, TextInput, toast } from "frappe-ui";
+import CopyButton from "../CopyButton.vue";
+import SettingsFooter from "./SettingsFooter.vue";
+import SettingsPage from "./SettingsPage.vue";
+import SettingsSection from "./SettingsSection.vue";
+import {
+	connectGoogleCalendar,
+	disconnectGoogleCalendar,
+	GOOGLE_SETTINGS_DESK,
+	googleCalendarDesk,
+	googleResult,
+	syncGoogleCalendar,
+	updateGoogleCalendar,
+	useGoogle,
+	type GoogleResult,
+} from "../../data/integrations";
+import { errorMessage, showError } from "../../data/notify";
+import { FRAPPE_APPOINTMENT_LOGO, GOOGLE_LOGO } from "../../constants";
+import { boot } from "../../data/boot";
+
+/**
+ * Integrations, the canvas "Settings · Integrations" board. Only Google Calendar is
+ * built: one Connect button makes the user's Frappe Google Calendar record and signs
+ * them in with Google; the row opens its details (what syncs, Sync now, Disconnect).
+ * The site's Google Settings are set up in Desk; until then the row links there.
+ */
+// frappe_appointment, the optional app for appointment groups (booking pages): candidates book their own
+// interview time and it creates the meeting link (Google Meet or Zoom) itself.
+const appointment = boot.frappeAppointment;
+
+const google = useGoogle();
+const calendar = computed(() => google.data?.calendar ?? null);
+const connected = computed(() => Boolean(calendar.value?.connected));
+
+const open = ref(false);
+watch(connected, (value) => (open.value = value && googleResult.value === "connected"), {
+	immediate: true,
+});
+
+const status = computed(() => {
+	if (!google.data?.configured) return { label: "Not set up", theme: "amber" as const };
+	if (connected.value) return { label: "Connected", theme: "green" as const };
+	return { label: "Not connected", theme: "gray" as const };
+});
+const sub = computed(() =>
+	connected.value ? `Syncing for ${google.data?.email}` : "Busy times and interview invites"
+);
+
+// Frappe's records name the main calendar by the user's email; Next Hire's by "primary".
+const calendarLabel = computed(() => {
+	const id = calendar.value?.google_calendar_id;
+	if (!id || id === "primary" || id === google.data?.email) return "Your main Google calendar";
+	return id;
+});
+
+// A sign-in that did not finish: the last attempt Google sent back, or a record that
+// never got its token.
+const FAILURES: Record<Exclude<GoogleResult, "connected">, string> = {
+	denied: "Google sign-in was cancelled before access was given.",
+	expired: "The Google sign-in took too long. Start it again.",
+	failed: "Google did not connect your calendar.",
+};
+const failure = computed(() => {
+	if (!google.data?.configured || connected.value) return null;
+	if (googleResult.value && googleResult.value !== "connected")
+		return FAILURES[googleResult.value];
+	if (calendar.value) return "Your Google Calendar is not connected yet.";
+	return null;
+});
+
+const connecting = ref(false);
+async function connect() {
+	connecting.value = true;
+	try {
+		await connectGoogleCalendar();
+	} catch (error) {
+		showError(error, "Could not start the Google sign-in");
+		connecting.value = false;
+	}
+}
+
+const saving = ref(false);
+async function setSync(field: "pull" | "push", value: boolean) {
+	if (!calendar.value) return;
+	saving.value = true;
+	try {
+		const next = { pull: calendar.value.pull, push: calendar.value.push, [field]: value };
+		await updateGoogleCalendar(next.pull, next.push);
+		await google.reload();
+	} catch (error) {
+		showError(error, "Could not change what syncs");
+	} finally {
+		saving.value = false;
+	}
+}
+
+const syncing = ref(false);
+const syncError = ref<string | null>(null);
+async function sync() {
+	syncing.value = true;
+	syncError.value = null;
+	try {
+		await syncGoogleCalendar();
+		toast.success("Google Calendar synced");
+	} catch (error) {
+		syncError.value = errorMessage(error) || "Google did not answer for your calendar.";
+		showError(error, "Could not sync Google Calendar");
+	} finally {
+		syncing.value = false;
+	}
+}
+
+const disconnecting = ref(false);
+async function disconnect() {
+	disconnecting.value = true;
+	try {
+		await disconnectGoogleCalendar();
+		googleResult.value = null;
+		open.value = false;
+		toast.success("Google Calendar disconnected");
+		await google.reload();
+	} catch (error) {
+		showError(error, "Could not disconnect Google Calendar");
+	} finally {
+		disconnecting.value = false;
+	}
+}
+
+function openDesk(url: string) {
+	window.open(url, "_blank", "noopener");
+}
+</script>
+
+<template>
+	<SettingsPage title="Integrations" description="Connect the tools you use with Next Hire">
+		<div v-if="google.pending" class="flex justify-center py-10">
+			<Spinner class="size-5 text-ink-gray-5" aria-label="Loading" />
+		</div>
+		<SettingsSection v-else-if="google.data" title="Calendar">
+			<div class="flex flex-col rounded-4 border border-outline-gray-2">
+				<div class="flex items-center gap-3 px-3.5 py-3">
+					<button
+						type="button"
+						class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+						:disabled="!connected"
+						:aria-expanded="connected ? open : undefined"
+						@click="open = !open"
+					>
+						<span
+							class="flex size-8 shrink-0 items-center justify-center rounded-4 border border-outline-gray-2 bg-surface-base"
+							aria-hidden="true"
+						>
+							<img :src="GOOGLE_LOGO" alt="" class="size-4" />
+						</span>
+						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span class="flex items-center gap-1.5">
+								<span class="text-base font-medium text-ink-gray-9"
+									>Google Calendar</span
+								>
+								<Badge :theme="status.theme" :label="status.label" />
+							</span>
+							<span class="truncate text-xs text-ink-gray-5">{{ sub }}</span>
+						</span>
+					</button>
+					<Button
+						v-if="google.data.configured && !connected"
+						variant="solid"
+						label="Connect"
+						:loading="connecting"
+						@click="connect"
+					/>
+					<Button
+						v-else-if="connected"
+						variant="ghost"
+						:icon="open ? 'lucide-chevron-up' : 'lucide-chevron-down'"
+						:aria-label="open ? 'Hide details' : 'Show details'"
+						@click="open = !open"
+					/>
+				</div>
+
+				<div v-if="!google.data.configured" class="px-3.5 pb-3.5">
+					<Alert
+						class="dark:!bg-surface-gray-2"
+						theme="amber"
+						title="Google is not set up for this site"
+						:description="
+							google.data.can_set_up
+								? 'Turn on Google Settings in Desk with the client ID and secret of your Google Cloud project, and add the callback URL below to that OAuth client. Then connect here.'
+								: 'Ask your administrator to turn on Google Settings in Desk. Then connect here.'
+						"
+					>
+						<template v-if="google.data.can_set_up" #actions>
+							<Button
+								label="Set up in Desk"
+								icon-right="lucide-external-link"
+								@click="openDesk(GOOGLE_SETTINGS_DESK)"
+							/>
+							<Button variant="ghost" label="Check again" @click="google.reload()" />
+						</template>
+					</Alert>
+				</div>
+
+				<div v-else-if="failure" class="px-3.5 pb-3.5">
+					<Alert class="dark:!bg-surface-gray-2" theme="red" :title="failure">
+						<template #description>
+							<template v-if="google.data.can_set_up">
+								Connect again. If it is still not working, go to
+								<a
+									:href="GOOGLE_SETTINGS_DESK"
+									target="_blank"
+									rel="noopener"
+									class="text-ink-gray-8 underline underline-offset-2 hover:text-ink-gray-9"
+									>Google Settings</a
+								>
+								and check the client ID and secret, and that the callback URL below
+								is in the OAuth client's Authorized redirect URIs.
+							</template>
+							<template v-else>
+								Connect again. If it is still not working, ask your administrator
+								to check Google Settings.
+							</template>
+						</template>
+						<template #actions>
+							<Button
+								variant="ghost"
+								label="Open in Desk"
+								icon-right="lucide-external-link"
+								@click="openDesk(googleCalendarDesk(calendar?.name))"
+							/>
+						</template>
+					</Alert>
+				</div>
+
+				<!-- Admins always see it; others until they connect, to send it to their admin. -->
+				<div
+					v-if="google.data.can_set_up || !connected"
+					class="flex flex-col gap-1.5 px-3.5 pb-3.5"
+				>
+					<span class="flex flex-col gap-0.5">
+						<span class="text-sm text-ink-gray-7">Callback URL</span>
+						<span class="text-sm text-ink-gray-5">
+							{{
+								google.data.can_set_up
+									? "Add it to the Authorized redirect URIs of your Google OAuth client (Google Cloud › APIs & Services › Credentials)."
+									: "Your administrator adds it to the Authorized redirect URIs of the Google OAuth client (Google Cloud › APIs & Services › Credentials). Send it to them if Connect fails."
+							}}
+							Without it, Google refuses to connect calendars.
+						</span>
+					</span>
+					<div class="flex min-w-0 items-center gap-1.5">
+						<TextInput
+							:model-value="google.data.redirect_uri"
+							readonly
+							aria-label="Callback URL"
+							@focus="($event.target as HTMLInputElement).select()"
+							class="min-w-0 flex-1"
+						/>
+						<CopyButton
+							:text="google.data.redirect_uri"
+							aria-label="Copy the callback URL"
+						/>
+					</div>
+				</div>
+
+				<div
+					v-if="connected && open && calendar"
+					class="flex flex-col gap-4 border-t border-outline-gray-2 px-3.5 py-3"
+				>
+					<div class="flex flex-col gap-0.5">
+						<span class="text-sm text-ink-gray-5">Calendar</span>
+						<span class="text-base text-ink-gray-8">{{ calendarLabel }}</span>
+					</div>
+					<label class="flex items-center justify-between gap-3">
+						<span class="flex flex-col gap-0.5">
+							<span class="text-base text-ink-gray-8">Bring Google events in</span>
+							<span class="text-sm text-ink-gray-5"
+								>Your Google meetings count as busy when someone schedules an
+								interview</span
+							>
+						</span>
+						<Switch
+							:model-value="calendar.pull"
+							:disabled="saving"
+							@update:model-value="setSync('pull', $event)"
+						/>
+					</label>
+					<label class="flex items-center justify-between gap-3">
+						<span class="flex flex-col gap-0.5">
+							<span class="text-base text-ink-gray-8"
+								>Send interviews to Google</span
+							>
+							<span class="text-sm text-ink-gray-5"
+								>Interview invites go out from your calendar</span
+							>
+						</span>
+						<Switch
+							:model-value="calendar.push"
+							:disabled="saving"
+							@update:model-value="setSync('push', $event)"
+						/>
+					</label>
+					<Alert
+						v-if="syncError"
+						class="dark:!bg-surface-gray-2"
+						theme="red"
+						:title="syncError"
+					>
+						<template #description>
+							<template v-if="google.data.can_set_up">
+								Connect again. If it is still not working, go to
+								<a
+									:href="GOOGLE_SETTINGS_DESK"
+									target="_blank"
+									rel="noopener"
+									class="text-ink-gray-8 underline underline-offset-2 hover:text-ink-gray-9"
+									>Google Settings</a
+								>.
+							</template>
+							<template v-else>
+								Connect again. If it is still not working, ask your administrator
+								to check Google Settings.
+							</template>
+						</template>
+						<template #actions>
+							<Button label="Connect again" :loading="connecting" @click="connect" />
+							<Button
+								variant="ghost"
+								label="Open in Desk"
+								icon-right="lucide-external-link"
+								@click="openDesk(googleCalendarDesk(calendar.name))"
+							/>
+						</template>
+					</Alert>
+					<div class="flex flex-wrap items-center gap-2">
+						<Button
+							label="Sync now"
+							icon-left="lucide-refresh-cw"
+							:loading="syncing"
+							:disabled="!calendar.pull"
+							@click="sync"
+						/>
+						<Button
+							variant="ghost"
+							label="Open in Desk"
+							icon-right="lucide-external-link"
+							@click="openDesk(googleCalendarDesk(calendar.name))"
+						/>
+						<Button
+							class="ml-auto"
+							variant="ghost"
+							theme="red"
+							label="Disconnect"
+							:loading="disconnecting"
+							@click="disconnect"
+						/>
+					</div>
+				</div>
+			</div>
+		</SettingsSection>
+		<SettingsSection title="Appointments">
+			<div
+				class="flex items-center gap-3 rounded-4 border border-outline-gray-2 px-3.5 py-3"
+			>
+				<!-- frappe_appointment's logo, served by the app; without it, a plain icon. -->
+				<img
+					v-if="appointment"
+					:src="FRAPPE_APPOINTMENT_LOGO"
+					alt=""
+					class="size-8 shrink-0 rounded-4"
+				/>
+				<span
+					v-else
+					class="flex size-8 shrink-0 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-7"
+					aria-hidden="true"
+				>
+					<span class="lucide-calendar-check size-4" />
+				</span>
+				<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+					<span class="flex items-center gap-1.5">
+						<span class="text-base font-medium text-ink-gray-9"
+							>Frappe Appointment</span
+						>
+						<Badge
+							:theme="appointment ? 'green' : 'gray'"
+							:label="appointment ? 'Installed' : 'Not installed'"
+						/>
+					</span>
+					<span class="text-xs text-ink-gray-5">{{
+						appointment
+							? "Candidates book their own interview time through appointment groups. Their Google Meet or Zoom link is created automatically."
+							: "Install frappe_appointment to let candidates book their own interview time, with the meeting link created automatically."
+					}}</span>
+				</span>
+			</div>
+		</SettingsSection>
+	</SettingsPage>
+	<SettingsFooter note="Only you can see and change your connected calendar" />
+</template>

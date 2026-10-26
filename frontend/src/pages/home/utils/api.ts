@@ -40,14 +40,14 @@ type InterviewRow = {
 export type Interviews = {
   rows: (InterviewRow & {
     status: string;
+    /** The job's stage that uses the Interview Type, for the bar color the Calendar uses too. */
+    round: string | null;
     from_time: string | null;
     to_time: string | null;
     /** `accepted`: accepted the calendar invite of the interview. */
     interviewers: (Person & { accepted: boolean })[];
   })[];
 };
-
-export type InterviewDays = { days: Record<string, number> };
 
 export type OutOfOffice = {
   total: number;
@@ -62,8 +62,6 @@ export type ApplicantsToReview = {
     job_title: string | null;
     job_name: string | null;
     source: string | null;
-    /** A fraction of 5 stars, 0 when not rated. */
-    applicant_rating: number | null;
     /** 0 to 100, null when no match provider could score the candidate. */
     match_score: number | null;
     /** Applied within the New window of Next Hire Settings. */

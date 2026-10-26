@@ -6,8 +6,8 @@ import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
 import { DocType } from "../../../constants";
-import { canCreate } from "../../../data/boot";
-import { deskUrl } from "../../../data/desk";
+import { canWrite } from "../../../data/boot";
+import { interviewRoute, scheduleRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { useQueryState } from "../../../data/query";
 import type { Interview, Interviews } from "../utils/api";
@@ -33,10 +33,8 @@ const selected = computed<Interview | null>(
 	() => rows.value.find((row) => row.name === selectedName.value) ?? rows.value[0] ?? null
 );
 
-const scheduleUrl = computed(
-	() => `${deskUrl(DocType.INTERVIEW)}?job_applicant=${encodeURIComponent(props.name)}`
-);
-const canSchedule = canCreate(DocType.INTERVIEW);
+const scheduleTo = computed(() => scheduleRoute(props.name));
+const canSchedule = canWrite(DocType.INTERVIEW);
 
 function tile(interview: Interview) {
 	if (!interview.date) return null;
@@ -76,7 +74,7 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 					v-if="canSchedule"
 					icon-left="lucide-calendar-plus"
 					label="Schedule interview"
-					:href="scheduleUrl"
+					:route="scheduleTo"
 				/>
 			</div>
 
@@ -105,12 +103,10 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 					:key="interview.name"
 					class="relative flex items-center gap-3 px-3 py-2.5 hover:bg-surface-gray-1"
 				>
-					<a
-						:href="deskUrl(DocType.INTERVIEW, interview.name)"
-						target="_blank"
-						rel="noopener"
+					<RouterLink
+						:to="interviewRoute(interview.name, interview.date)"
 						class="absolute inset-0"
-						:aria-label="`Open ${interview.title || 'interview'} in Desk`"
+						:aria-label="`Open ${interview.title || 'interview'} on the calendar`"
 					/>
 					<span
 						class="flex h-11 w-10 shrink-0 flex-col items-center justify-center rounded-4 border border-outline-gray-2 bg-surface-base"

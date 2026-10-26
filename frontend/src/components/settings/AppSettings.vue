@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { computed, watch } from "vue";
 import {
 	Button,
 	SettingsContent,
@@ -14,14 +14,33 @@ import PageMessage from "../PageMessage.vue";
 import GeneralPanel from "./GeneralPanel.vue";
 import StagesPanel from "./StagesPanel.vue";
 import FunnelPanel from "./FunnelPanel.vue";
+import IntegrationsPanel from "./IntegrationsPanel.vue";
+import { DocType } from "../../constants";
+import { canRead } from "../../data/boot";
 import { useSettings } from "../../data/settings";
+import { settingsTab } from "../../data/settingsDialog";
 
 const open = defineModel<boolean>("open", { required: true });
 
-const tab = ref("general");
+// The open panel is shared, so a page can open Settings at one (`openSettings`).
+const tab = settingsTab;
 
-const settings = useSettings();
-watch(open, (isOpen, wasOpen) => isOpen && wasOpen === false && settings.reload());
+// Everyone opens Settings for Integrations (their own Google Calendar);
+// the workspace panels need read on Next Hire Settings.
+const workspace = canRead(DocType.NEXT_HIRE_SETTINGS);
+const WORKSPACE_TABS = ["general", "stages", "funnel"];
+const onWorkspaceTab = computed(() => WORKSPACE_TABS.includes(tab.value));
+
+const settings = useSettings(() => workspace);
+watch(
+	open,
+	(isOpen, wasOpen) => {
+		if (!isOpen) return;
+		if (!workspace && onWorkspaceTab.value) tab.value = "integrations";
+		if (workspace && wasOpen === false) settings.reload();
+	},
+	{ immediate: true }
+);
 </script>
 
 <template>
@@ -31,7 +50,7 @@ watch(open, (isOpen, wasOpen) => isOpen && wasOpen === false && settings.reload(
 				Settings
 			</span>
 			<SettingsNavGroup label="Workspace">
-				<SettingsNavItem value="general">
+				<SettingsNavItem v-if="workspace" value="general">
 					<template #prefix>
 						<span
 							class="lucide-settings-2 size-4 text-ink-gray-6"
@@ -57,22 +76,31 @@ watch(open, (isOpen, wasOpen) => isOpen && wasOpen === false && settings.reload(
 					</template>
 					Recruitment funnel
 				</SettingsNavItem>
+				<SettingsNavItem value="integrations">
+					<template #prefix>
+						<span class="lucide-plug size-4 text-ink-gray-6" aria-hidden="true" />
+					</template>
+					Integrations
+				</SettingsNavItem>
 			</SettingsNavGroup>
 		</SettingsSidebar>
 
 		<SettingsContent>
-			<div v-if="settings.pending" class="flex flex-1 items-center justify-center">
+			<div
+				v-if="workspace && onWorkspaceTab && settings.pending"
+				class="flex flex-1 items-center justify-center"
+			>
 				<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the settings" />
 			</div>
 			<PageMessage
-				v-else-if="!settings.data"
+				v-else-if="workspace && onWorkspaceTab && !settings.data"
 				icon="lucide-settings"
 				title="Could not load the settings"
 				:description="settings.error?.message ?? 'Try again.'"
 			>
 				<Button label="Try again" @click="settings.reload()" />
 			</PageMessage>
-			<template v-else>
+			<template v-else-if="settings.data">
 				<SettingsPanel value="general">
 					<GeneralPanel :settings="settings.data" @saved="settings.reload()" />
 				</SettingsPanel>
@@ -83,6 +111,9 @@ watch(open, (isOpen, wasOpen) => isOpen && wasOpen === false && settings.reload(
 					<FunnelPanel :funnel="settings.data.funnel" @changed="settings.reload()" />
 				</SettingsPanel>
 			</template>
+			<SettingsPanel value="integrations">
+				<IntegrationsPanel />
+			</SettingsPanel>
 		</SettingsContent>
 	</SettingsDialog>
 </template>

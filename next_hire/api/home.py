@@ -6,18 +6,15 @@ query conditions apply. The jobs card uses `next_hire.api.jobs.get_jobs`.
 """
 
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate, now_datetime, strip_html, today
 
 from next_hire.constants import (
-	COMMUNICATION,
 	EMPLOYEE,
-	EVENT,
-	EVENT_ATTENDING,
-	EVENT_PARTICIPANTS,
+	EMPLOYEE_ACTIVE,
 	HIRING_DOCTYPES,
 	HR_SETTINGS,
 	INTERVIEW,
@@ -45,11 +42,17 @@ from next_hire.utils import (
 	NOT_CANCELLED,
 	SUBMITTED,
 	Period,
+	accepted_invites,
+	check_once_a_day,
 	check_read,
+	clock_time,
 	count,
 	count_by,
+	interview_ended,
 	interview_panels,
+	interview_rounds,
 	page_size,
+	round_of,
 	submitted_feedback,
 	user_info,
 )
@@ -157,14 +160,17 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 	)
 	panels = interview_panels([row.name for row in interviews])
 	people = user_info(user for users in panels.values() for user in users)
-	accepted = _accepted_invites([row.name for row in interviews])
+	accepted = accepted_invites([row.name for row in interviews])
+	rounds = interview_rounds(interviews)
 	return {
 		"rows": [
 			{
 				**_interview_row(row),
 				"status": row.status,
-				"from_time": _time(row.from_time),
-				"to_time": _time(row.to_time),
+				# The stage the interview belongs to, for the bar color the Calendar uses too.
+				"round": round_of(row, rounds),
+				"from_time": clock_time(row.from_time),
+				"to_time": clock_time(row.to_time),
 				"interviewers": [
 					{**people[user], "accepted": (row.name, user) in accepted}
 					for user in panels.get(row.name, [])
@@ -253,7 +259,6 @@ def get_applicants_to_review(limit: int = 4) -> dict:
 			"job_title",
 			"job_title.job_title as job_name",
 			"source",
-			"applicant_rating",
 			"custom_nh_match_score as match_score",
 			"custom_nh_match_details as match_details",
 			"creation",
@@ -438,7 +443,9 @@ def get_time_off() -> dict:
 	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
 
 	# The user's own Employee record.
-	employee = frappe.db.get_value(EMPLOYEE, {"user_id": frappe.session.user, "status": "Active"}, "name")
+	employee = frappe.db.get_value(
+		EMPLOYEE, {"user_id": frappe.session.user, "status": EMPLOYEE_ACTIVE}, "name"
+	)
 	if not employee:
 		return {"employee": None, "rows": []}
 
@@ -469,7 +476,7 @@ def nudge_offer(name: str) -> None:
 		frappe.throw(_("Only an offer waiting for a reply can be nudged"))
 	if not offer.applicant_email:
 		frappe.throw(_("The offer has no candidate email"))
-	_check_once_a_day(JOB_OFFER, name, offer.applicant_email)
+	check_once_a_day(JOB_OFFER, name, offer.applicant_email, template)
 	send_template(template, [offer.applicant_email], offer.as_dict(), JOB_OFFER, name)
 
 
@@ -489,63 +496,9 @@ def remind_feedback(interview: str, interviewer: str) -> None:
 	email = frappe.db.get_value(USER, interviewer, "email")
 	if not email:
 		frappe.throw(_("{0} has no email address").format(interviewer))
-	_check_once_a_day(INTERVIEW, interview, email)
+	check_once_a_day(INTERVIEW, interview, email, template)
 	doc = frappe.get_doc(INTERVIEW, interview)
 	send_template(template, [email], doc.as_dict(), INTERVIEW, interview)
-
-
-def _check_once_a_day(doctype: str, name: str, email: str) -> None:
-	"""Refuse a second reminder to the same person about the same document within a day."""
-	since = now_datetime() - timedelta(days=1)
-	if frappe.db.exists(
-		COMMUNICATION,
-		{
-			"reference_doctype": doctype,
-			"reference_name": name,
-			"sent_or_received": "Sent",
-			"recipients": ["like", f"%{email}%"],
-			"creation": [">=", since],
-		},
-	):
-		frappe.throw(_("A reminder was already sent to {0} in the last 24 hours").format(email))
-
-
-def _accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
-	"""The (interview, interviewer) pairs who accepted the calendar invite.
-
-	Reads the stock Event linked to the interview (`reference_doctype` Interview) and
-	its participants marked Attending "Yes". Event and its participants are read
-	without their permissions, the same as `submitted_feedback`: only who accepted
-	is returned, for interviews the user can read.
-	"""
-	if not interview_names:
-		return set()
-	events = {
-		row.name: row.reference_docname
-		for row in frappe.get_all(
-			EVENT,
-			fields=["name", "reference_docname"],
-			filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
-		)
-	}
-	if not events:
-		return set()
-	rows = frappe.get_all(
-		EVENT_PARTICIPANTS,
-		fields=["parent", "email"],
-		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": EVENT_ATTENDING},
-	)
-	emails = {row.email for row in rows if row.email}
-	users = (
-		dict(
-			frappe.get_all(
-				USER, fields=["email", "name"], filters={"email": ["in", list(emails)]}, as_list=True
-			)
-		)
-		if emails
-		else {}
-	)
-	return {(events[row.parent], users.get(row.email, row.email)) for row in rows}
 
 
 # Interview fields every interview row shows. The applicant name and job title come
@@ -589,15 +542,7 @@ def _held_interviews() -> list[frappe._dict]:
 		order_by="scheduled_on asc, to_time asc",
 		limit=MAX_REVIEW_INTERVIEWS,
 	)
-	return [row for row in interviews if _ended(row, now)]
-
-
-def _ended(interview: frappe._dict, now: datetime) -> bool:
-	day = getdate(interview.scheduled_on)
-	if day != now.date():
-		return day < now.date()
-	end = _as_time(interview.to_time)
-	return end is not None and datetime.combine(day, end) <= now
+	return [row for row in interviews if interview_ended(row, now)]
 
 
 def _average_feedback_days() -> float | None:
@@ -676,19 +621,3 @@ def _can_read(doctype: str) -> bool:
 
 def _metric(value, previous) -> dict:
 	return {"value": value, "previous": previous}
-
-
-def _as_time(value) -> time | None:
-	if value is None or value == "":
-		return None
-	if isinstance(value, time):
-		return value
-	if isinstance(value, timedelta):
-		return (datetime.min + value).time()
-	return get_datetime(f"2000-01-01 {value}").time()
-
-
-def _time(value) -> str | None:
-	"""A Time field as HH:MM."""
-	parsed = _as_time(value)
-	return parsed.strftime("%H:%M") if parsed else None

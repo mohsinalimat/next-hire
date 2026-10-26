@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.sessions import get_csrf_token
+from frappe.utils import get_system_timezone
 
 from next_hire.constants import (
 	APP_DOCTYPES,
@@ -11,6 +12,7 @@ from next_hire.constants import (
 	SYSTEM_USER,
 	USER,
 )
+from next_hire.integrations import frappe_appointment
 
 no_cache = 1
 
@@ -68,10 +70,15 @@ def get_boot() -> dict:
 			"can_read": _permitted("read"),
 			"can_write": _permitted("write"),
 			"can_create": _permitted("create"),
+			# Interview times are in the site's time zone, whatever the browser's is.
+			"time_zone": get_system_timezone(),
+			# Optional apps Next Hire works with when they are installed.
+			"frappe_appointment": frappe_appointment.installed(),
 		}
 	)
 	return boot
 
 
 def _permitted(ptype: str) -> list[str]:
-	return [doctype for doctype in APP_DOCTYPES if frappe.has_permission(doctype, ptype)]
+	doctypes = (*APP_DOCTYPES, *frappe_appointment.app_doctypes())
+	return [doctype for doctype in doctypes if frappe.has_permission(doctype, ptype)]

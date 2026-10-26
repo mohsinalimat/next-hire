@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Button, Spinner } from "frappe-ui";
-import { useHomeCall, type InterviewDays } from "../utils/api";
-import { isoDate } from "../../../data/format";
+import { useCachedCall } from "../data/call";
+import { isoDate, parseDate, siteToday } from "../data/format";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
 /** The selected day, YYYY-MM-DD. Clicking a day selects it. */
 const selected = defineModel<string>({ required: true });
 
-// Months from the current month. The arrows move it.
-const offset = ref(0);
-const month = computed(() => {
-	const now = new Date();
-	return new Date(now.getFullYear(), now.getMonth() + offset.value, 1);
-});
+// The month shown: the selected day's month, until the arrows move it. A new
+// selected day (for example from the Calendar's Next button) shows its month again.
+function monthOf(iso: string): Date {
+	const date = iso ? parseDate(iso) : new Date();
+	return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+const month = ref(monthOf(selected.value));
+watch(selected, (iso) => (month.value = monthOf(iso)));
+function moveMonth(step: number) {
+	month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1);
+}
 
 // A Monday-first grid of whole weeks around the month.
 const cells = computed(() => {
@@ -28,12 +33,15 @@ const cells = computed(() => {
 	});
 });
 
-const days = useHomeCall<InterviewDays>("get_interview_days", () => ({
-	from_date: cells.value[0].iso,
-	to_date: cells.value[cells.value.length - 1].iso,
-}));
+const days = useCachedCall<{ days: Record<string, number> }>(
+	"next_hire.api.home.get_interview_days",
+	() => ({
+		from_date: cells.value[0].iso,
+		to_date: cells.value[cells.value.length - 1].iso,
+	})
+);
 
-const today = isoDate(new Date());
+const today = siteToday();
 
 // Today stays red, the board's mark. Another selected day is solid gray.
 function dayTheme(iso: string): "red" | "gray" {
@@ -57,7 +65,7 @@ function cellLabel(cell: { date: Date; iso: string }): string {
 <template>
 	<div class="flex flex-col gap-1.5">
 		<div class="flex items-center justify-between">
-			<Button variant="ghost" aria-label="Previous month" @click="offset--">
+			<Button variant="ghost" aria-label="Previous month" @click="moveMonth(-1)">
 				<span class="lucide-chevron-left size-4" aria-hidden="true" />
 			</Button>
 			<span class="flex items-center gap-1.5 text-base font-medium text-ink-gray-9">
@@ -68,7 +76,7 @@ function cellLabel(cell: { date: Date; iso: string }): string {
 					aria-label="Loading"
 				/>
 			</span>
-			<Button variant="ghost" aria-label="Next month" @click="offset++">
+			<Button variant="ghost" aria-label="Next month" @click="moveMonth(1)">
 				<span class="lucide-chevron-right size-4" aria-hidden="true" />
 			</Button>
 		</div>

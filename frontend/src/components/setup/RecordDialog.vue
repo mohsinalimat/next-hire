@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { Badge, Button, call, Dialog, Spinner, TextInput, toast } from "frappe-ui";
 import RecordFormBody from "../settings/RecordFormBody.vue";
 import SettingsField from "../settings/SettingsField.vue";
+import { refreshAll } from "../../data/call";
 import { showError } from "../../data/notify";
 import {
 	CANCEL_RECORD,
@@ -15,11 +16,6 @@ import {
 import { RECORD_STATES, type RecordState } from "../../data/records";
 import { useFormScript } from "../../data/formScripts";
 
-/**
- * One record of a Setup page, or a new one when `name` is null: the form with the
- * fields Desk shows, then Save, and for a submittable doctype (Staffing Plan) Submit
- * and Cancel, as in Desk. A submitted record is read only.
- */
 const props = defineProps<{
 	doctype: string;
 	/** "Staffing plan", for the title and the messages. */
@@ -31,7 +27,6 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [name: string]; deleted: [] }>();
 const open = defineModel<boolean>("open", { default: false });
 
-// The plan on screen: a new plan becomes its name once it is created.
 const current = ref<string | null>(props.name);
 watch(
 	() => [open.value, props.name] as const,
@@ -55,14 +50,13 @@ const {
 	missing,
 	ready,
 } = useRecordEditor(form);
-/** A field changes; a link fills the fields Desk fetches from it. */
+
 async function setField(fieldname: string, value: unknown) {
 	values.value[fieldname] = value;
 	const fetched = await fetchFrom(form.data?.fields ?? [], fieldname, value, values.value);
 	if (values.value[fieldname] === value) Object.assign(values.value, fetched);
 }
 
-// What the doctype's Desk form fills as you type (Staffing Plan's positions and costs).
 useFormScript(() => props.doctype, values);
 
 const state = computed<RecordState>(() =>
@@ -75,6 +69,8 @@ async function run(action: NonNullable<typeof busy.value>, work: () => Promise<v
 	busy.value = action;
 	try {
 		await work();
+		// Other pages may show this record (a stage, a type): bring them up to date.
+		refreshAll();
 	} catch (error) {
 		showError(error, `Could not ${action} the ${props.label.toLowerCase()}`);
 	} finally {
@@ -159,9 +155,6 @@ function remove() {
 		<p v-else-if="!form.data" class="py-10 text-center text-p-base text-ink-gray-6">
 			{{ form.error?.message ?? `Could not open the ${label.toLowerCase()}.` }}
 		</p>
-		<!-- The form scrolls inside, so a long record keeps the actions on screen. A
-		     scroll box clips what is drawn past its edges, so a 4px gutter (offset by a
-		     negative margin) keeps the controls' borders and focus rings whole. -->
 		<div v-else class="-m-1 flex max-h-[calc(100dvh-16rem)] flex-col overflow-y-auto p-1">
 			<SettingsField v-if="form.data.needs_name" label="Name" required class="mb-2">
 				<TextInput

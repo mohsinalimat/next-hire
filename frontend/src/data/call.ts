@@ -18,6 +18,19 @@ export const API = "/api/v2/method/";
 const MAX_CACHED = 50;
 const cache = shallowReactive(new Map<string, { data: unknown; at: number }>());
 
+// Bumped by `refreshAll` after a change that other pages may show (a setting, a
+// record in Setup): every call on screen then fetches its answer again, quietly.
+const generation = ref(0);
+
+/**
+ * Fetch every call on screen again, quietly (the cached answer stays until the new
+ * one comes). Run it after saving a setting or a Setup record, so every page shows
+ * the change without a page reload.
+ */
+export function refreshAll(): void {
+  generation.value++;
+}
+
 function cacheKey(method: string, params: Record<string, unknown>): string {
   return `${method}:${JSON.stringify(params)}`;
 }
@@ -90,6 +103,8 @@ export function useCachedCall<T>(
   const error = shallowRef<Error | null>(null);
   const fetching = ref(false);
   const version = ref(0);
+  // The cache key of the answer on screen.
+  const shownKey = ref<string | null>(null);
   let latest = 0;
   // Callers of `reload()` waiting for the next answer.
   let waiting: (() => void)[] = [];
@@ -102,10 +117,14 @@ export function useCachedCall<T>(
   // The source is a string: an array would be a new value on every run, so any
   // change the params read (for example another URL key) would send the request again.
   watch(
-    () => (enabled() ? `${version.value}|${cacheKey(method, params())}` : null),
+    () =>
+      enabled()
+        ? `${version.value}.${generation.value}|${cacheKey(method, params())}`
+        : null,
     async (source) => {
       if (source === null) return;
       const key = source.slice(source.indexOf("|") + 1);
+      shownKey.value = key;
       const run = ++latest;
       const hit = cache.get(key);
       if (hit) {
@@ -138,6 +157,15 @@ export function useCachedCall<T>(
       }
     },
     { immediate: true }
+  );
+
+  // Another call for the same method and params got a newer answer (for example
+  // Settings reloaded what the Calendar also shows): show it here too.
+  watch(
+    () => (shownKey.value ? cache.get(shownKey.value) : undefined),
+    (entry) => {
+      if (entry && entry.data !== data.value) data.value = entry.data as T;
+    }
   );
 
   return reactive({

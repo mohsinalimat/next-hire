@@ -31,7 +31,7 @@ import {
 import { useSort } from "../../data/sort";
 
 /**
- * A Setup page: the records of one hiring doctype (the route's `meta.setup`), with
+ * A Setup page: the records of one doctype (the route's `meta.setup`), with
  * a search box, the Filter menu with Desk's fields and operators, Desk's sorts, and a dialog to create and edit one.
  * The page title is the header's breadcrumb only.
  */
@@ -123,14 +123,17 @@ watch(
 	},
 	{ immediate: true }
 );
+// The row's link keeps the page's search, filters and sort, so opening a record (and
+// closing it) leaves the list as it was.
 function rowRoute(row: RecordListRow) {
-	return recordRoute(page.value.name, row.name);
+	const target = recordRoute(page.value.name, row.name);
+	return { ...target, query: { ...route.query, ...target.query } };
 }
 </script>
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Setup' }]" />
+		<Breadcrumbs :items="[{ label: page.section }]" />
 		<Button
 			v-if="canCreateRecord"
 			variant="solid"

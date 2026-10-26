@@ -3,10 +3,11 @@ import SortControl from "../../components/SortControl.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import { useSort } from "../../data/sort";
 import { computed, ref, type Ref } from "vue";
-import { Breadcrumbs, Button, Combobox, PageHeader, TabButtons } from "frappe-ui";
+import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
 import BulkEditDialog from "./components/BulkEditDialog.vue";
 import BulkScheduleDialog from "./components/BulkScheduleDialog.vue";
+import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import DebouncedInput from "../../components/DebouncedInput.vue";
@@ -33,16 +34,17 @@ import {
 import { showError } from "../../data/notify";
 
 const job = useQueryState("job");
-const stage = useQueryState("stage");
+// The Overdue quick filter: candidates past their stage's time limit.
+const overdue = useQueryState<"" | "1">("overdue", "", ["", "1"]);
 const view = useQueryState("view", "list", ["list", "board"]);
 const { sort, order } = useSort(SORTS, "last_activity");
 
 const search = useQueryState("q");
 
-// The quick filters (search, job menu, status menu) and the Filter menu with every
-// Job Applicant field Desk's filter offers. The job and the status have their own
-// parameters (`job`, `status`), so the menu leaves those two fields out.
-const meta = useFilterMeta(DocType.JOB_APPLICANT, ["job_title", "status"]);
+// The quick filters (search, job menu, Overdue) and the Filter menu with every Job
+// Applicant field Desk's filter offers, Status included. The job has its own
+// parameter (`job`), so the menu leaves that field out.
+const meta = useFilterMeta(DocType.JOB_APPLICANT, ["job_title"]);
 const { rows: conditions, complete } = useFilterConditions();
 
 const filterRows = useFilterRows(
@@ -53,12 +55,19 @@ const filterRows = useFilterRows(
 	conditions
 );
 
-// The filters every call shares. The list adds the stage, a board column its status.
+// The filters every call shares. A board column adds its status.
 const params = computed(() => ({
 	job: job.value || undefined,
 	search: search.value || undefined,
 	conditions: complete.value.length ? JSON.stringify(complete.value) : undefined,
+	overdue: overdue.value || undefined,
 }));
+// A "Status is X" row in the Filter menu: the board shows only that column.
+const statusFilter = computed(
+	() =>
+		complete.value.find(([field, operator]) => field === "status" && operator === "=")?.[2] ??
+		""
+);
 
 const isList = computed(() => view.value === "list");
 // True once the list has shown its first rows.
@@ -70,21 +79,6 @@ const stages = useCandidatesCall<Stages>(
 	() => params.value,
 	() => !isList.value || listLoaded.value
 );
-// The status menu beside the job menu. Combobox values cannot be empty, so "All
-// active" (no status: every status except Accepted and Rejected) uses this one.
-const ALL_ACTIVE = "__all_active__";
-const statusOptions = computed(() => [
-	{ label: "All active", value: ALL_ACTIVE },
-	...(stages.data?.stages ?? []).map((row) => ({ label: row.status, value: row.status })),
-	// The status in the URL shows before the counts load.
-	...(stage.value && !stages.data ? [{ label: stage.value, value: stage.value }] : []),
-]);
-const statusMenu = computed({
-	get: () => stage.value || ALL_ACTIVE,
-	set: (value: string | number | null | undefined) =>
-		(stage.value = !value || value === ALL_ACTIVE ? "" : String(value)),
-});
-
 // From the job menu's own call: the open job count and the jobs it lists.
 const jobOptions = ref<JobOptions | null>(null);
 
@@ -113,7 +107,6 @@ const filterFields = computed<FilterField[]>(() => [
 ]);
 const listParams = computed(() => ({
 	...params.value,
-	status: stage.value || undefined,
 	sort: sort.value,
 	order: order.value,
 }));
@@ -144,7 +137,7 @@ const rejected = computed(
 	() => stages.data?.stages.find((row) => row.status === JobApplicantStatus.REJECTED)?.count ?? 0
 );
 
-const hasFilters = computed(() => Boolean(search.value || stage.value || complete.value.length));
+const hasFilters = computed(() => Boolean(search.value || overdue.value || complete.value.length));
 
 /** The list or the board on screen, for Refresh. */
 const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | null>(null);
@@ -153,6 +146,7 @@ const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | n
 const selection = ref<string[]>([]);
 const editOpen = ref(false);
 const scheduleOpen = ref(false);
+const rejectOpen = ref(false);
 const canSchedule = canWrite(DocType.INTERVIEW);
 function bulk(open: Ref<boolean>) {
 	if (selection.value.length > MAX_BULK_CANDIDATES) {
@@ -166,6 +160,7 @@ function bulk(open: Ref<boolean>) {
 }
 const bulkActions = computed(() => [
 	{ label: "Edit stage or status", icon: "lucide-pencil", onClick: () => bulk(editOpen) },
+	{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
 	...(canSchedule
 		? [
 				{
@@ -232,15 +227,14 @@ function refresh() {
 				class="min-w-30 flex-[0_1_13.75rem]"
 			/>
 			<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
-			<Combobox
-				v-model="statusMenu"
-				:options="statusOptions"
-				trigger="button"
-				hide-search
-				:loading="!stages.data && stages.fetching"
-				class="w-36 shrink-0"
-				aria-label="Status"
-			/>
+			<Button
+				:theme="overdue ? 'red' : 'gray'"
+				icon-left="lucide-clock"
+				:aria-pressed="Boolean(overdue)"
+				@click="overdue = overdue ? '' : '1'"
+			>
+				Overdue
+			</Button>
 			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
 			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
 			<TabButtons v-model="view" :options="views" aria-label="View" />
@@ -255,7 +249,7 @@ function refresh() {
 		v-model:selection="selection"
 		:selectable="canMove"
 		:params="listParams"
-		:empty-title="stage ? `No ${stage} candidates` : 'No candidates'"
+		:empty-title="overdue ? 'No overdue candidates' : 'No candidates'"
 		:empty-description="
 			hasFilters
 				? 'No candidate matches these filters.'
@@ -277,11 +271,12 @@ function refresh() {
 		ref="shown"
 		:stages="stages.data?.stages ?? []"
 		:params="{ ...params, sort, order }"
-		:stage="stage"
+		:stage="statusFilter"
 		:draggable="canMove"
 	/>
 
 	<BulkEditDialog v-model:open="editOpen" :names="selection" @done="afterBulk" />
+	<RejectDialog v-model:open="rejectOpen" :names="selection" @done="afterBulk" />
 	<BulkScheduleDialog
 		v-if="canSchedule"
 		v-model:open="scheduleOpen"

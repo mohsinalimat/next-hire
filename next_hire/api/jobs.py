@@ -16,6 +16,7 @@ from frappe.utils.html_utils import sanitize_html
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
 	EMPLOYEE,
+	EMPLOYEE_ACTIVE,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
 	INTERVIEW_PIPELINE_TEMPLATE,
@@ -298,7 +299,7 @@ def get_referrer(name: str, user: str) -> dict:
 	"""The Employee a referral link of job `name` credits for `user`: their active
 	Employee, or None. Only its ID, which the link carries anyway."""
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
-	employee = frappe.db.get_value(EMPLOYEE, {"user_id": user, "status": "Active"}, "name")
+	employee = frappe.db.get_value(EMPLOYEE, {"user_id": user, "status": EMPLOYEE_ACTIVE}, "name")
 	return {"employee": employee}
 
 
@@ -313,7 +314,7 @@ def _careers(job: frappe._dict) -> dict | None:
 		"url": url,
 		"referral_parameter": get_settings().referral_parameter or None,
 		"employee": frappe.db.get_value(
-			EMPLOYEE, {"user_id": frappe.session.user, "status": "Active"}, "name"
+			EMPLOYEE, {"user_id": frappe.session.user, "status": EMPLOYEE_ACTIVE}, "name"
 		),
 	}
 

@@ -7,6 +7,14 @@ export const boot = {
   get fullName(): string {
     return window.full_name ?? window.user ?? "";
   },
+  /** The site's time zone, which interview dates and times are in. */
+  get timeZone(): string | undefined {
+    return window.time_zone;
+  },
+  /** frappe_appointment is installed: candidate booking pages and Zoom meetings. */
+  get frappeAppointment(): boolean {
+    return Boolean(window.frappe_appointment);
+  },
 };
 
 // Set before the app mounts, when the server refuses the boot data with a

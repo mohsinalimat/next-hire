@@ -14,6 +14,8 @@ from frappe.permissions import add_permission, update_permission_property
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
 	EMAIL_TEMPLATE,
+	EVENT,
+	EVENT_PARTICIPANTS,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_PIPELINE_TEMPLATE,
@@ -26,14 +28,29 @@ from next_hire.constants import (
 	JOB_OPENING_STAGE,
 	JOB_TYPE_DEFAULT,
 	JOB_TYPES,
+	MEETING_TYPES,
 	NEXT_HIRE_SETTINGS,
+	REJECTION_REASON,
 	USER,
 )
+from next_hire.integrations.frappe_appointment import link_existing_bookings
 
 PRIORITIES = ("Low", "Medium", "High", "Urgent")
 WORK_MODES = ("In-Office", "Hybrid", "Remote")
 
 CUSTOM_FIELDS = {
+	EVENT: [
+		{
+			"fieldname": "custom_nh_meeting_type",
+			"fieldtype": "Select",
+			"label": "Meeting Type",
+			"options": "\n" + "\n".join(MEETING_TYPES),
+			"insert_after": "location",
+			"read_only": 1,
+			"hidden": 1,
+			"description": "Where an interview happens, as picked in Next Hire's Calendar.",
+		},
+	],
 	JOB_OPENING: [
 		{
 			"fieldname": "custom_nh_work_mode",
@@ -173,7 +190,7 @@ CUSTOM_FIELDS = {
 			"options": "URL",
 			"label": "Scheduler Link",
 			"insert_after": "designation",
-			"description": "The page where candidates book this interview, for example a frappe_appointment booking page. Stage emails can use {{ interview_type.custom_nh_scheduler_link }}.",
+			"description": "The page where candidates book this interview.Stage emails can use {{ interview_type.custom_nh_scheduler_link }}.",
 		},
 		{
 			"fieldname": "custom_nh_questions",
@@ -193,6 +210,15 @@ CUSTOM_FIELDS = {
 			"insert_after": "status",
 			"in_standard_filter": 1,
 			"search_index": 1,
+		},
+		{
+			"fieldname": "custom_nh_rejection_reason",
+			"fieldtype": "Link",
+			"label": "Rejection Reason",
+			"options": REJECTION_REASON,
+			"insert_after": "status",
+			"depends_on": "eval:doc.status == 'Rejected'",
+			"description": "Why the candidate was rejected. Only the hiring team sees it.",
 		},
 		{
 			"fieldname": "custom_nh_stage_since",
@@ -295,11 +321,15 @@ JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True
 INDEXES = {
 	# Candidates per job and status: the Jobs table, the stage counts and the subtitles.
 	# New and last application per job: the Jobs table.
-	JOB_APPLICANT: [("job_title", "status"), ("job_title", "creation")],
+	# The candidate picker matches the start of a name.
+	JOB_APPLICANT: [("job_title", "status"), ("job_title", "creation"), ("applicant_name",)],
 	# Next steps, interview counts per job, and the schedule by date.
 	INTERVIEW: [("job_applicant",), ("job_opening",), ("scheduled_on",)],
 	INTERVIEW_FEEDBACK: [("interview",), ("job_applicant",)],
 	JOB_OFFER: [("job_applicant",)],
+	# The Calendar finds each interview's Event, and the Events and invites in a range.
+	EVENT: [("reference_doctype", "reference_docname"), ("starts_on",)],
+	EVENT_PARTICIPANTS: [("email",)],
 }
 
 
@@ -317,6 +347,7 @@ def after_migrate():
 	make_permissions()
 	make_indexes()
 	store_settings_defaults()
+	link_existing_bookings()
 
 
 def store_settings_defaults():
@@ -338,6 +369,10 @@ PROPERTY_SETTERS = (
 	# HRMS fills the Staffing Plan from the company and designation. The job form lets
 	# HR pick another submitted plan of the company; Next Hire checks it (pipeline.py).
 	(JOB_OPENING, "staffing_plan", "read_only", "0", "Check"),
+	# Source Name is the employee who referred the candidate. Without this, an HR user whose
+	# Employee User Permission applies to all doctypes (the HRMS default) cannot open any
+	# candidate referred by someone else. Access stays with Job Applicant's own permissions.
+	(JOB_APPLICANT, "source_name", "ignore_user_permissions", "1", "Check"),
 )
 
 

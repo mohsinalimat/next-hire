@@ -1,6 +1,8 @@
 // Date and time labels shared by Home, Jobs and Candidates. Frappe sends dates as
 // "YYYY-MM-DD" and datetimes as "YYYY-MM-DD HH:MM:SS.ffffff", in the site time zone.
 
+import { boot } from "./boot";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function parseDate(value: string): Date {
@@ -13,6 +15,43 @@ export function isoDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Today and the minutes since midnight on the site's clock. Interview dates and times
+ * are in the site's time zone, so a browser in another zone compares against this,
+ * not its own clock.
+ */
+export function siteNow(): { date: string; minutes: number } {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: boot.timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date());
+  } catch {
+    // An unknown zone: fall back to the browser's clock.
+    const now = new Date();
+    return {
+      date: isoDate(now),
+      minutes: now.getHours() * 60 + now.getMinutes(),
+    };
+  }
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)?.value ?? "0";
+  return {
+    date: `${part("year")}-${part("month")}-${part("day")}`,
+    minutes: Number(part("hour")) * 60 + Number(part("minute")),
+  };
+}
+
+export function siteToday(): string {
+  return siteNow().date;
 }
 
 /** Whole days from the date to today. Negative for a future date. */
@@ -86,4 +125,46 @@ export function relativeTime(value: string | null | undefined): string {
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/** Plain text as HTML for a comment or an email: escaped, with line breaks kept. */
+export function textToHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  return escaped
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${paragraph.replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+/**
+ * A whole number grouped as a Frappe number format writes it (`Currency.number_format`
+ * or the site's): "#,##,###.##" groups by lakhs (1,20,000), "#.###,##" uses dots
+ * (120.000), "# ###.##" spaces. Decimals are dropped: salaries show whole amounts.
+ */
+export function formatNumber(value: number, format = "#,###.##"): string {
+  const indian = format.startsWith("#,##,###");
+  // The group separator is what follows the first "#" ("," "." " " "'" or ", ").
+  const separator = /^#([^#]+)#/.exec(format)?.[1] ?? ",";
+  const digits = String(Math.round(Math.abs(value)));
+  const groups: string[] = [];
+  let rest = digits;
+  if (indian && rest.length > 3) {
+    groups.unshift(rest.slice(-3));
+    rest = rest.slice(0, -3);
+    while (rest.length > 2) {
+      groups.unshift(rest.slice(-2));
+      rest = rest.slice(0, -2);
+    }
+  } else {
+    while (rest.length > 3) {
+      groups.unshift(rest.slice(-3));
+      rest = rest.slice(0, -3);
+    }
+  }
+  if (rest) groups.unshift(rest);
+  return `${value < 0 ? "-" : ""}${groups.join(separator)}`;
 }

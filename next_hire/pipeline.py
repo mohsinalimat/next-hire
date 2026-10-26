@@ -369,6 +369,52 @@ def create_stage_interview(doc, stage: str) -> str | None:
 	return interview.name
 
 
+def stage_interview(name: str, stage: str, send_emails: bool):
+	"""The candidate's Interview for `stage`, to schedule: moving them there creates it,
+	and a candidate already there keeps the undecided one they have. Bulk schedule
+	and the Calendar's Schedule interview use it."""
+	doc = frappe.get_doc(JOB_APPLICANT, name)
+	interview_type = frappe.db.get_value(
+		JOB_OPENING_STAGE,
+		{
+			"parent": doc.job_title,
+			"parenttype": JOB_OPENING,
+			"parentfield": "custom_nh_stages",
+			"stage": stage,
+		},
+		"interview_type",
+	)
+	if not interview_type:
+		frappe.throw(_("Stage {0} of this job has no Interview Type").format(stage))
+	if doc.custom_nh_stage != stage:
+		doc.custom_nh_stage = stage
+		doc.flags.send_stage_emails = send_emails
+		doc.save()
+		if doc.flags.stage_interview:
+			return frappe.get_doc(INTERVIEW, doc.flags.stage_interview)
+	existing = frappe.get_list(
+		INTERVIEW,
+		filters=[
+			["job_applicant", "=", name],
+			["job_opening", "=", doc.job_title],
+			["interview_type", "=", interview_type],
+			["status", "in", INTERVIEW_UNDECIDED],
+			# A draft: a submitted Interview is decided, a cancelled one is gone.
+			["docstatus", "=", 0],
+		],
+		pluck="name",
+		order_by="creation desc",
+		limit=1,
+	)
+	if existing:
+		return frappe.get_doc(INTERVIEW, existing[0])
+	# In the stage without an Interview: the type was set later, or it was deleted or
+	# cancelled. Make it now, unless a submitted one has decided the stage.
+	if created := create_stage_interview(doc, stage):
+		return frappe.get_doc(INTERVIEW, created)
+	frappe.throw(_("Has a decided {0} interview already").format(interview_type))
+
+
 def _stage_emails_on_change(doc, stage: str) -> None:
 	"""Send the stage emails, or ask first, per Next Hire Settings.
 

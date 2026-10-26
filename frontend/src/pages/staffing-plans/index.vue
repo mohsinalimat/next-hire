@@ -106,8 +106,11 @@ watch(
 	{ immediate: true }
 );
 
+// The row's link keeps the page's search, filters and sort, so opening a plan (and
+// closing it) leaves the list as it was.
 function rowRoute(row: PlanRow) {
-	return planRoute(row.name);
+	const target = planRoute(row.name);
+	return { ...target, query: { ...route.query, ...target.query } };
 }
 
 function money(row: PlanRow): string {
@@ -123,7 +126,7 @@ const hasFilters = computed(
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Setup' }]" />
+		<Breadcrumbs :items="[{ label: 'Planning' }]" />
 		<div class="flex items-center gap-2">
 			<Button
 				v-if="canCreatePlan"
@@ -135,7 +138,7 @@ const hasFilters = computed(
 		</div>
 	</PageHeader>
 
-	<!-- The header names the section (Setup); the page names itself here, beside its tools. -->
+	<!-- The header names the section (Planning); the page names itself here, beside its tools. -->
 	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
 		<h1 class="truncate text-xl font-semibold text-ink-gray-9">Staffing plans</h1>
 		<div class="flex flex-wrap items-center justify-end gap-2">

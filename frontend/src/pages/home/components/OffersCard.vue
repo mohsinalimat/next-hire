@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Avatar, Badge, Button } from "frappe-ui";
+import ConfirmSend from "../../../components/ConfirmSend.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { sendReminder, useHomeCall, type Offers } from "../utils/api";
 import { DocType } from "../../../constants";
-import { deskUrl } from "../../../data/desk";
+import { openRecord } from "../../../data/recordDialog";
 import { plural, shortDate } from "../../../data/format";
 
 // Waiting longer than this many days shows in red.
@@ -16,15 +17,12 @@ const LATE_REPLY_DAYS = 5;
 const EXPIRY_WARNING_DAYS = 3;
 
 const offers = useHomeCall<Offers>("get_offers", () => ({ limit: 3 }));
-const nudging = ref<string | null>(null);
-
-async function nudge(name: string) {
-	nudging.value = name;
-	try {
-		await sendReminder("nudge_offer", { name });
-	} finally {
-		nudging.value = null;
-	}
+// Nudge emails the candidate, so it asks first.
+const nudgeOpen = ref(false);
+const nudgeRow = ref<{ name: string; applicant_name: string } | null>(null);
+function askNudge(row: { name: string; applicant_name: string }) {
+	nudgeRow.value = row;
+	nudgeOpen.value = true;
 }
 
 function expiry(days: number): { label: string; theme: "red" | "amber" | "gray" } {
@@ -74,12 +72,11 @@ const hasHistory = computed(
 					:key="row.name"
 					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5"
 				>
-					<a
-						:href="deskUrl(DocType.JOB_OFFER, row.name)"
-						target="_blank"
-						rel="noopener"
+					<button
+						type="button"
 						class="absolute inset-0"
 						:aria-label="`Open the offer to ${row.applicant_name}`"
+						@click="openRecord(DocType.JOB_OFFER, row.name, offers.reload)"
 					/>
 					<Avatar :label="row.applicant_name" size="lg" theme="blue" />
 					<span class="flex min-w-0 grow flex-col gap-1">
@@ -114,9 +111,7 @@ const hasHistory = computed(
 						class="relative shrink-0"
 						label="Nudge"
 						icon-left="lucide-bell-ring"
-						:loading="nudging === row.name"
-						:disabled="nudging !== null"
-						@click="nudge(row.name)"
+						@click="askNudge(row)"
 					/>
 				</div>
 				<div v-if="history && hasHistory" class="mt-auto flex flex-col gap-1.5 pt-3">
@@ -136,5 +131,12 @@ const hasHistory = computed(
 				</div>
 			</div>
 		</DataState>
+		<ConfirmSend
+			v-if="nudgeRow"
+			v-model:open="nudgeOpen"
+			:title="`Nudge ${nudgeRow.applicant_name}?`"
+			:message="`This emails the job offer reminder to ${nudgeRow.applicant_name}. They can get one a day at most.`"
+			:send="() => sendReminder('nudge_offer', { name: nudgeRow!.name })"
+		/>
 	</SectionCard>
 </template>

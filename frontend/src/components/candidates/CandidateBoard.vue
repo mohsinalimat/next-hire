@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import BoardColumn from "./BoardColumn.vue";
+import RejectDialog from "./RejectDialog.vue";
+import { JobApplicantStatus } from "../../constants";
 import { type Candidate, type Stages } from "../../data/candidates";
 import { setApplicantStatus } from "../../data/applicant";
 
@@ -35,6 +37,17 @@ function setColumnRef(status: string, element: unknown) {
 	columnRefs[status] = element as ColumnHandle | null;
 }
 
+const rejectOpen = ref(false);
+const rejecting = ref<{ candidate: Candidate; from: string } | null>(null);
+function rejected(changed: number) {
+	const pending = rejecting.value;
+	if (!pending || !changed) return;
+	const row = columnRefs[pending.from]?.take(pending.candidate.name) ?? pending.candidate;
+	columnRefs[JobApplicantStatus.REJECTED]?.put({ ...row, status: JobApplicantStatus.REJECTED });
+	shiftCount(pending.from, -1);
+	shiftCount(JobApplicantStatus.REJECTED, 1);
+}
+
 // Column counts moved by the board before the server confirms. New stage counts reset them.
 const countOffsets = ref<Record<string, number>>({});
 watch(
@@ -61,6 +74,13 @@ const saving = ref(0);
  */
 async function move(candidate: Candidate, from: string, to: string) {
 	if (moving.value.includes(candidate.name)) return;
+	// A rejection needs its reason (and maybe its email): the Reject dialog asks first,
+	// and the card moves only once it is rejected.
+	if (to === JobApplicantStatus.REJECTED) {
+		rejecting.value = { candidate, from };
+		rejectOpen.value = true;
+		return;
+	}
 	const source = columnRefs[from];
 	const target = columnRefs[to];
 	const row = source?.take(candidate.name) ?? candidate;
@@ -106,4 +126,11 @@ defineExpose({
 			/>
 		</div>
 	</div>
+	<RejectDialog
+		v-if="rejecting"
+		v-model:open="rejectOpen"
+		:names="[rejecting.candidate.name]"
+		:applicant-name="rejecting.candidate.applicant_name"
+		@done="rejected"
+	/>
 </template>

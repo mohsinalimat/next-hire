@@ -1,9 +1,14 @@
 export const APP_ROUTE = "/next-hire";
 export const LOGIN_ROUTE = "/login";
 export const DESK_ROUTE = "/desk";
+/** frappe_appointment's own logo, served by the app when it is installed. */
+export const FRAPPE_APPOINTMENT_LOGO =
+  "/assets/frappe_appointment/frappe-appointment-logo.png";
 export const GUEST = "Guest";
 
 export const LOGO_PATH = "images/logo.svg";
+export const GOOGLE_LOGO = "/assets/frappe/icons/social/google.svg";
+export const ZOOM_LOGO_PATH = "images/zoom.svg";
 
 export const DocType = {
   TODO: "ToDo",
@@ -24,6 +29,10 @@ export const DocType = {
   INTERVIEW_PIPELINE_TEMPLATE: "Interview Pipeline Template",
   INTERVIEW_QUESTION: "Interview Question",
   EMAIL_TEMPLATE: "Email Template",
+  REJECTION_REASON: "Rejection Reason",
+  // frappe_appointment's, shown only when it is installed.
+  APPOINTMENT_GROUP: "Appointment Group",
+  USER_APPOINTMENT_AVAILABILITY: "User Appointment Availability",
 } as const;
 
 export type DocTypeName = typeof DocType[keyof typeof DocType];
@@ -55,6 +64,12 @@ export const InterviewStatus = {
   CLEARED: "Cleared",
   REJECTED: "Rejected",
 } as const;
+
+/** Interview statuses that wait for a decision: it can still be rescheduled or cancelled. */
+export const INTERVIEW_UNDECIDED: readonly string[] = [
+  InterviewStatus.PENDING,
+  InterviewStatus.UNDER_REVIEW,
+];
 
 export const TodoStatus = {
   OPEN: "Open",
@@ -90,10 +105,14 @@ export const LinkDocType = {
   CURRENCY: "Currency",
   COMPANY: "Company",
   ROLE: "Role",
+  COUNTRY: "Country",
+  EMPLOYEE: "Employee",
+  JOB_APPLICANT_SOURCE: "Job Applicant Source",
+  JOB_APPLICANT: "Job Applicant",
 } as const;
 
-/** The Job Opening priority that shows the Urgent badge. */
-export const PRIORITY_URGENT = "Urgent";
+/** The Job Applicant source a referral sets; Source Name is then the referring employee. */
+export const EMPLOYEE_REFERRAL_SOURCE = "Employee Referral";
 
 /** Next Hire Settings stage_email_mode values. */
 export const StageEmailMode = {

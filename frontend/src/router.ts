@@ -31,6 +31,21 @@ declare module "vue-router" {
 
 const ComingSoon = () => import("./pages/ComingSoon.vue");
 
+function recordPageRoute(page: SetupPage): RouteRecordRaw {
+  return {
+    path: `/setup/${page.path}`,
+    name: page.name,
+    component: () => import("./pages/setup/index.vue"),
+    meta: {
+      doctype: page.doctype,
+      title: page.plural,
+      fill: true,
+      setup: page,
+      nav: { label: page.plural, icon: page.icon, section: page.section },
+    },
+  };
+}
+
 const routes: RouteRecordRaw[] = [
   {
     path: "/",
@@ -94,11 +109,27 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/calendar",
     name: "Calendar",
-    component: ComingSoon,
+    component: () => import("./pages/calendar/index.vue"),
     meta: {
       doctype: DocType.INTERVIEW,
       title: "Calendar",
+      fill: true,
       nav: { label: "Calendar", icon: "lucide-calendar" },
+    },
+  },
+  {
+    path: "/staffing-plans",
+    name: "StaffingPlans",
+    component: () => import("./pages/staffing-plans/index.vue"),
+    meta: {
+      doctype: DocType.STAFFING_PLAN,
+      title: "Staffing plans",
+      fill: true,
+      nav: {
+        label: "Staffing plans",
+        icon: "lucide-clipboard-list",
+        section: "Planning",
+      },
     },
   },
   {
@@ -115,35 +146,7 @@ const routes: RouteRecordRaw[] = [
       },
     },
   },
-  {
-    path: "/setup/staffing-plans",
-    name: "StaffingPlans",
-    component: () => import("./pages/staffing-plans/index.vue"),
-    meta: {
-      doctype: DocType.STAFFING_PLAN,
-      title: "Staffing plans",
-      fill: true,
-      nav: {
-        label: "Staffing plans",
-        icon: "lucide-clipboard-list",
-        section: "Setup",
-      },
-    },
-  },
-  ...SETUP_PAGES.map(
-    (page): RouteRecordRaw => ({
-      path: `/setup/${page.path}`,
-      name: page.name,
-      component: () => import("./pages/setup/index.vue"),
-      meta: {
-        doctype: page.doctype,
-        title: page.plural,
-        fill: true,
-        setup: page,
-        nav: { label: page.plural, icon: page.icon, section: "Setup" },
-      },
-    })
-  ),
+  ...SETUP_PAGES.map(recordPageRoute),
   {
     path: "/:path(.*)*",
     name: "NotFound",

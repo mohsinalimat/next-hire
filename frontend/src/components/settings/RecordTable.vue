@@ -222,13 +222,7 @@ async function fillFetched(index: number, fieldname: string, next: unknown) {
 			</div>
 		</template>
 		<div v-if="!disabled" class="pt-2">
-			<Button
-				variant="ghost"
-				icon-left="lucide-plus"
-				label="Add row"
-				class="-ml-2"
-				@click="addRow"
-			/>
+			<Button variant="ghost" icon-left="lucide-plus" label="Add row" @click="addRow" />
 		</div>
 	</div>
 </template>

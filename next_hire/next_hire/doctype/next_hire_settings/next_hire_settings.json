@@ -9,8 +9,14 @@
   "offers_section",
   "offer_expiry_days",
   "offer_reminder_template",
+  "rejections_section",
+  "rejection_email_template",
   "stage_emails_section",
   "stage_email_mode",
+  "scheduling_section",
+  "interview_day_start",
+  "interview_day_end",
+  "slot_interval",
   "jobs_section",
   "hiring_manager_role",
   "default_pipeline_template",
@@ -56,6 +62,18 @@
    "description": "Sent to the candidate by the Nudge button on offers waiting for a reply. Rendered with the Job Offer."
   },
   {
+   "fieldname": "rejections_section",
+   "fieldtype": "Section Break",
+   "label": "Rejections"
+  },
+  {
+   "fieldname": "rejection_email_template",
+   "fieldtype": "Link",
+   "label": "Rejection Email Template",
+   "options": "Email Template",
+   "description": "The email a rejected candidate gets when their rejection reason has none of its own."
+  },
+  {
    "fieldname": "stage_emails_section",
    "fieldtype": "Section Break",
    "label": "Stage Emails"
@@ -67,6 +85,36 @@
    "options": "Ask before sending\nSend automatically",
    "default": "Ask before sending",
    "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
+  },
+  {
+   "fieldname": "scheduling_section",
+   "fieldtype": "Section Break",
+   "label": "Interview Scheduling"
+  },
+  {
+   "fieldname": "interview_day_start",
+   "fieldtype": "Time",
+   "label": "Day Starts",
+   "default": "09:00:00",
+   "reqd": 1,
+   "description": "The first start time Schedule interview and Reschedule offer."
+  },
+  {
+   "fieldname": "interview_day_end",
+   "fieldtype": "Time",
+   "label": "Day Ends",
+   "default": "19:00:00",
+   "reqd": 1,
+   "description": "Interviews end by this time."
+  },
+  {
+   "fieldname": "slot_interval",
+   "fieldtype": "Select",
+   "label": "Start Times Every (Minutes)",
+   "options": "15\n30\n60",
+   "default": "30",
+   "reqd": 1,
+   "description": "The gap between the start times offered."
   },
   {
    "fieldname": "jobs_section",
@@ -138,7 +186,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-10-21 12:00:00.000000",
+ "modified": "2026-10-23 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

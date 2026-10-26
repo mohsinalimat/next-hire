@@ -20,13 +20,6 @@ export async function setApplicantStatus(
   }
 }
 
-/** Applicant Rating as stars out of 5, from the stored fraction. Null when not rated. */
-export function ratingStars(
-  fraction: number | null | undefined
-): number | null {
-  return fraction ? Math.round(fraction * 50) / 10 : null;
-}
-
 /**
  * Moves the candidate to another stage of their job. The server checks the stage.
  * `sendEmails` is the user's answer to "Send the stage emails?"; leave it out to let

@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import validate_url
+from frappe.utils import get_time, validate_url
 
 from next_hire.constants import JOB_APPLICANT
 
@@ -13,6 +13,7 @@ class NextHireSettings(Document):
 	def validate(self):
 		self.validate_assignment_status()
 		self.validate_careers_site()
+		self.validate_scheduling_hours()
 
 	def validate_assignment_status(self):
 		"""The assignment status is one of the site's Job Applicant statuses."""
@@ -26,6 +27,14 @@ class NextHireSettings(Document):
 					frappe.bold(self.assignment_status), ", ".join(option for option in options if option)
 				)
 			)
+
+	def validate_scheduling_hours(self):
+		"""The scheduling day ends after it starts, with room for one start time."""
+		if not (self.interview_day_start and self.interview_day_end):
+			return
+		start, end = get_time(self.interview_day_start), get_time(self.interview_day_end)
+		if (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute) < int(self.slot_interval or 30):
+			frappe.throw(_("Day Ends must be after Day Starts"))
 
 	def validate_careers_site(self):
 		"""The careers site is an http or https address, stored without a trailing slash.

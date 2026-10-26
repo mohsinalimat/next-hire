@@ -1,24 +1,22 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Avatar, Badge, Button } from "frappe-ui";
+import ConfirmSend from "../../../components/ConfirmSend.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { sendReminder, useHomeCall, type PendingFeedback } from "../utils/api";
-import { DocType } from "../../../constants";
-import { deskUrl } from "../../../data/desk";
+import { candidateRoute } from "../../../data/candidates";
 import { plural } from "../../../data/format";
 
 const feedback = useHomeCall<PendingFeedback>("get_pending_feedback", () => ({ limit: 5 }));
-const reminding = ref<string | null>(null);
-
-async function remind(interview: string, interviewer: string) {
-	reminding.value = `${interview}-${interviewer}`;
-	try {
-		await sendReminder("remind_feedback", { interview, interviewer });
-	} finally {
-		reminding.value = null;
-	}
+// Remind emails the panel member, so it asks first.
+type Row = PendingFeedback["rows"][number];
+const remindOpen = ref(false);
+const remindRow = ref<Row | null>(null);
+function askRemind(row: Row) {
+	remindRow.value = row;
+	remindOpen.value = true;
 }
 
 function late(days: number): string {
@@ -52,12 +50,13 @@ function late(days: number): string {
 					:key="`${row.name}-${row.interviewer.user}`"
 					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
 				>
-					<a
-						:href="deskUrl(DocType.INTERVIEW, row.name)"
-						target="_blank"
-						rel="noopener"
+					<RouterLink
+						:to="{
+							...candidateRoute(row.job_applicant),
+							query: { tab: 'evaluation' },
+						}"
 						class="absolute inset-0"
-						:aria-label="`Open the interview with ${row.applicant_name}`"
+						:aria-label="`Open the evaluation of ${row.applicant_name}`"
 					/>
 					<Avatar
 						:label="row.interviewer.full_name"
@@ -83,12 +82,23 @@ function late(days: number): string {
 						class="relative shrink-0"
 						label="Remind"
 						icon-left="lucide-bell-ring"
-						:loading="reminding === `${row.name}-${row.interviewer.user}`"
-						:disabled="reminding !== null"
-						@click="remind(row.name, row.interviewer.user)"
+						@click="askRemind(row)"
 					/>
 				</div>
 			</div>
 		</DataState>
+		<ConfirmSend
+			v-if="remindRow"
+			v-model:open="remindOpen"
+			:title="`Remind ${remindRow.interviewer.full_name}?`"
+			:message="`This emails the feedback reminder to ${remindRow.interviewer.full_name} about ${remindRow.applicant_name}'s interview. They can get one a day at most.`"
+			:send="
+				() =>
+					sendReminder('remind_feedback', {
+						interview: remindRow!.name,
+						interviewer: remindRow!.interviewer.user,
+					})
+			"
+		/>
 	</SectionCard>
 </template>

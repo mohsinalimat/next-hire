@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Button, Dialog, TextInput, toast } from "frappe-ui";
+import { Button, Dialog, TextInput } from "frappe-ui";
+import CopyButton from "../../../components/CopyButton.vue";
 import LinkCombobox from "../../../components/LinkCombobox.vue";
 import SettingsField from "../../../components/settings/SettingsField.vue";
 import { LinkDocType } from "../../../constants";
@@ -43,15 +44,6 @@ const link = computed(() => {
 	url.searchParams.set(props.careers.referral_parameter, employee.value);
 	return url.toString();
 });
-
-async function copy() {
-	try {
-		await window.navigator.clipboard.writeText(link.value);
-		toast.success("Referral link copied");
-	} catch {
-		toast.error(`Could not copy. The link is ${link.value}`);
-	}
-}
 </script>
 
 <template>
@@ -97,14 +89,7 @@ async function copy() {
 		<template #actions>
 			<div class="flex justify-end gap-2">
 				<Button label="Close" @click="open = false" />
-				<Button
-					variant="solid"
-					icon-left="lucide-copy"
-					label="Copy link"
-					:disabled="!link"
-					:loading="looking"
-					@click="copy"
-				/>
+				<CopyButton variant="solid" label="Copy link" :text="link" :disabled="looking" />
 			</div>
 		</template>
 	</Dialog>

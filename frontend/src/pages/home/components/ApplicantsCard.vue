@@ -5,11 +5,11 @@ import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useHomeCall, type ApplicantsToReview } from "../utils/api";
 import { JobApplicantStatus } from "../../../constants";
-import { ratingStars } from "../../../data/applicant";
 import { candidateRoute } from "../../../data/candidates";
 import { relativeTime } from "../../../data/format";
 
-const RING_LENGTH = 113.1;
+// The ring's circumference: 2π times its radius (18).
+const RING_LENGTH = 2 * Math.PI * 18;
 // A match at or above this percent shows green.
 const GOOD_MATCH = 70;
 
@@ -20,8 +20,10 @@ const applicants = useHomeCall<ApplicantsToReview>("get_applicants_to_review", (
 type Row = ApplicantsToReview["rows"][number];
 
 function ring(row: Row) {
-	const score = row.match_score ?? 0;
+	const score = Math.min(Math.max(row.match_score ?? 0, 0), 100);
 	return {
+		// A score under 1% draws no arc: its round ends would still paint a dot.
+		show: Math.round(score) > 0,
 		dash: `${(score / 100) * RING_LENGTH} ${RING_LENGTH}`,
 		color: score >= GOOD_MATCH ? "var(--surface-green-7)" : "var(--surface-amber-6)",
 	};
@@ -55,7 +57,8 @@ function ring(row: Row) {
 					:key="row.name"
 					class="flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
 				>
-					<span class="relative size-10 shrink-0">
+					<!-- The avatar is centred in the ring, whatever its size. -->
+					<span class="relative grid size-10 shrink-0 place-items-center">
 						<svg
 							v-if="row.match_score != null"
 							viewBox="0 0 40 40"
@@ -71,6 +74,7 @@ function ring(row: Row) {
 								stroke-width="2.5"
 							/>
 							<circle
+								v-if="ring(row).show"
 								cx="20"
 								cy="20"
 								r="18"
@@ -81,11 +85,7 @@ function ring(row: Row) {
 								:stroke-dasharray="ring(row).dash"
 							/>
 						</svg>
-						<Avatar
-							:label="row.applicant_name"
-							size="lg"
-							class="absolute inset-[5px]"
-						/>
+						<Avatar :label="row.applicant_name" size="lg" />
 					</span>
 					<RouterLink
 						:to="candidateRoute(row.name)"
@@ -100,11 +100,6 @@ function ring(row: Row) {
 								size="sm"
 								:theme="row.match_score >= GOOD_MATCH ? 'green' : 'gray'"
 								:label="`${Math.round(row.match_score)}% match`"
-							/>
-							<Badge
-								v-else-if="ratingStars(row.applicant_rating)"
-								size="sm"
-								:label="`${ratingStars(row.applicant_rating)}/5`"
 							/>
 							<Badge v-if="row.is_new" size="sm" theme="blue" label="New" />
 						</span>

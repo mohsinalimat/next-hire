@@ -8,6 +8,7 @@ import {
 	type BulkOptions,
 	type BulkResult,
 } from "../../../data/candidates";
+import { JobApplicantStatus } from "../../../constants";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
 
@@ -56,7 +57,10 @@ const valueOptions = computed(() => {
 	const data = options.value;
 	if (!data) return [];
 	if (field.value === "status")
-		return data.statuses.map((status) => ({ label: status, value: status }));
+		// Rejecting needs a reason: the Reject action does it.
+		return data.statuses
+			.filter((status) => status !== JobApplicantStatus.REJECTED)
+			.map((status) => ({ label: status, value: status }));
 	return data.stages.map((row) => ({
 		label:
 			row.candidates === data.total

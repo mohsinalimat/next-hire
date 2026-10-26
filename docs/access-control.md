@@ -13,6 +13,8 @@ Next Hire uses the standard Frappe doctype permissions. It has no role map of it
 | `can_read` | The doctypes in `APP_DOCTYPES` (in `next_hire/constants.py`) that the user can read |
 | `can_write` | The doctypes in `APP_DOCTYPES` that the user can change |
 | `can_create` | The doctypes in `APP_DOCTYPES` that the user can create |
+| `frappe_appointment` | True when frappe_appointment is installed. With it, `can_read`, `can_write` and `can_create` also list its Appointment Group and User Appointment Availability, by its own permissions: Appointment Manager or System Manager for appointment groups, anyone for their own availability. Next Hire adds no permissions for them; the Administrator gives HR the Appointment Manager role |
+| `time_zone` | The site's time zone (System Settings). Interview dates and times are in it, so the frontend reads "now" on that clock (`siteNow` in `data/format.ts`) |
 
 `frappe.has_permission` builds the lists, so they follow the role permissions, user permissions and permission hooks on each doctype.
 
@@ -78,9 +80,13 @@ With the stock HRMS permissions, an Interviewer sees Home (schedule, calendar, t
 
 Job Opening is not an entry doctype. Many sites give it public (Guest) read for a job board, and every logged-in user has the Guest role. Website users never get in, whatever the doctype permissions say.
 
+Field permission levels are followed too: the Candidate page sends a candidate's expected salary only to users who can read the salary fields' level (`can_see_salary` in `candidate.py`). careers keeps those fields on level 1, so on such a site the roles with level-1 read on Job Applicant see salary, in Next Hire as in Desk.
+
 Stage Log follows its Job Applicant. Its role rules give HR User and HR Manager read, but `permission_query_conditions` and `has_permission` (`stage_log.py`) also require read on the log's applicant. So a recruiter limited to some jobs or applicants by user permissions reads only those candidates' history. A deleted Job Applicant takes its Stage Logs with it (`on_applicant_trash` in `pipeline.py`), so the link never blocks a delete or a personal data deletion request. `next_hire/tests/test_stage_log.py` covers both.
 
 `TestPageEntry` in `next_hire/tests/test_boot.py` covers the gates: the guest redirect, a denied user on the page and on `get_context_for_dev`, and the developer mode check. The other tests compare the boot lists with `frappe.has_permission`. They do not assume the stock role permissions, so they pass on a site that changes them.
+
+Job Applicant's Source Name (`source_name`, the employee who referred the candidate) ignores user permissions (a property setter in `setup.PROPERTY_SETTERS`). HRMS gives an employee's user an Employee User Permission that applies to all doctypes, so without it an HR user could not open any candidate referred by someone else. Access to the candidate still follows Job Applicant's role permissions and its other user permissions; the referrer's Employee record keeps its own permissions.
 
 ## How a page load is checked
 

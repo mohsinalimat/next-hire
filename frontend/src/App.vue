@@ -4,6 +4,7 @@ import { useRoute, type RouteLocationNormalizedLoaded } from "vue-router";
 import { DesktopShell, FrappeUIProvider } from "frappe-ui";
 import AppSidebar from "./components/AppSidebar.vue";
 import PageLoading from "./components/PageLoading.vue";
+import RecordDialogHost from "./components/setup/RecordDialogHost.vue";
 import { hasAppAccess, isLoaded } from "./data/boot";
 import { appError } from "./data/error";
 import ErrorPage from "./pages/ErrorPage.vue";
@@ -48,6 +49,7 @@ function pageKey(current: RouteLocationNormalizedLoaded): string {
 					<component :is="Component" :key="pageKey(current)" />
 				</RouterView>
 			</DesktopShell>
+			<RecordDialogHost v-if="ready && hasAppAccess()" />
 		</div>
 	</FrappeUIProvider>
 </template>

@@ -5,11 +5,13 @@ const API = "next_hire.api.records.";
 export const GET_RECORDS = API + "get_records";
 export const GET_RECORDS_COUNT = API + "get_records_count";
 
-/** A Setup page: one hiring doctype, listed with Desk's filters, opened in a dialog. */
+/** A Setup page: one doctype, listed with Desk's filters, opened in a dialog. */
 export type SetupPage = {
   /** The route name and the path under /setup. */
   name: string;
   path: string;
+  /** The sidebar section and the page's breadcrumb. */
+  section: "Setup" | "Frappe Appointment";
   doctype: DocTypeName;
   /** "Branch", for "New branch". */
   label: string;
@@ -30,6 +32,7 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Branches",
     icon: "lucide-map-pin",
     description: "A place a job is located, such as an office.",
+    section: "Setup",
   },
   {
     name: "Skills",
@@ -39,6 +42,7 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Skills",
     icon: "lucide-sparkles",
     description: "A skill designations ask for and resumes are matched on.",
+    section: "Setup",
   },
   {
     name: "Designations",
@@ -48,6 +52,7 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Designations",
     icon: "lucide-badge",
     description: "A role a job hires for, with the skills it needs.",
+    section: "Setup",
   },
   {
     name: "InterviewTypes",
@@ -57,6 +62,7 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Interview types",
     icon: "lucide-users",
     description: "An interview round, with its interviewers and questions.",
+    section: "Setup",
   },
   {
     name: "InterviewQuestions",
@@ -67,6 +73,7 @@ export const SETUP_PAGES: SetupPage[] = [
     icon: "lucide-message-circle-question",
     description:
       "A question interviewers can ask, tagged with the skill it checks.",
+    section: "Setup",
   },
   {
     name: "PipelineTemplates",
@@ -76,6 +83,7 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Pipeline templates",
     icon: "lucide-workflow",
     description: "A list of stages a job's pipeline can start from.",
+    section: "Setup",
   },
   {
     name: "EmailTemplates",
@@ -85,6 +93,43 @@ export const SETUP_PAGES: SetupPage[] = [
     plural: "Email templates",
     icon: "lucide-mail",
     description: "An email the stages, reminders and offers send.",
+    section: "Setup",
+  },
+  {
+    name: "RejectionReasons",
+    path: "rejection-reasons",
+    doctype: DocType.REJECTION_REASON,
+    label: "Rejection reason",
+    plural: "Rejection reasons",
+    icon: "lucide-ban",
+    description:
+      "Why a candidate is rejected, with the email they get. Only the hiring team sees the reason.",
+    section: "Setup",
+  },
+  // frappe_appointment's, under its own names: listed only when it is installed and the
+  // user can read them (Appointment Manager or System Manager; anyone for their own
+  // availability).
+  {
+    name: "AppointmentGroups",
+    path: "appointment-groups",
+    doctype: DocType.APPOINTMENT_GROUP,
+    label: "Appointment group",
+    plural: "Appointment groups",
+    icon: "lucide-calendar-check",
+    description:
+      "A booking page where candidates pick their own interview time, from the free times of its members.",
+    section: "Frappe Appointment",
+  },
+  {
+    name: "AppointmentAvailability",
+    path: "appointment-availability",
+    doctype: DocType.USER_APPOINTMENT_AVAILABILITY,
+    label: "Appointment availability",
+    plural: "Appointment availability",
+    icon: "lucide-clock",
+    description:
+      "An interviewer's working hours and Google Calendar, which appointment groups offer times from.",
+    section: "Frappe Appointment",
   },
 ];
 

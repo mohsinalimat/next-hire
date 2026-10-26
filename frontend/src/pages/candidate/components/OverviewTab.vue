@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Badge, Button } from "frappe-ui";
+import { computed, ref, watch } from "vue";
+import { Badge, Button, Spinner } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import AvatarRow from "./AvatarRow.vue";
 import { DocType } from "../../../constants";
-import { deskUrl } from "../../../data/desk";
+import { openRecord } from "../../../data/recordDialog";
+import { interviewRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { nextInterview, type Candidate, type Interviews } from "../utils/api";
 
@@ -38,6 +39,34 @@ const resumePreview = computed(() => {
 	const url = props.candidate.resume_attachment;
 	return url && /\.pdf$/i.test(url) ? url : null;
 });
+// The attached file can be gone (deleted, or its storage moved): check it before the
+// preview shows, so the tab never embeds the server's "Not Found" page. Only the
+// status is read; the download is cancelled.
+const resumeFile = ref<"checking" | "found" | "missing" | null>(null);
+watch(
+	() => props.candidate.resume_attachment,
+	async (url) => {
+		if (!url) return (resumeFile.value = null);
+		resumeFile.value = "checking";
+		const controller = new AbortController();
+		try {
+			const response = await fetch(url, { signal: controller.signal });
+			if (url !== props.candidate.resume_attachment) return;
+			resumeFile.value = response.ok ? "found" : "missing";
+		} catch {
+			if (url === props.candidate.resume_attachment) resumeFile.value = "missing";
+		} finally {
+			controller.abort();
+		}
+	},
+	{ immediate: true }
+);
+// "Open resume": not for a missing file, nor a resume link that is the same address.
+const resumeUrl = computed(() => {
+	const { resume_attachment: file, resume_link: link } = props.candidate;
+	if (resumeFile.value !== "missing") return file || link;
+	return link && link !== file ? link : null;
+});
 const offers = computed(() => props.interviews?.offers ?? []);
 const match = computed(() => props.candidate.match);
 </script>
@@ -65,11 +94,7 @@ const match = computed(() => props.candidate.match);
 				<span class="text-sm text-ink-gray-7">{{ when }}</span>
 				<AvatarRow v-if="next.panel.length" :people="next.panel" class="mt-1" />
 			</div>
-			<Button
-				label="Open interview"
-				icon-right="lucide-arrow-up-right"
-				:href="deskUrl(DocType.INTERVIEW, next.name)"
-			/>
+			<Button label="Open interview" :route="interviewRoute(next.name, next.date)" />
 		</section>
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18.75rem),1fr))] gap-4">
@@ -90,11 +115,10 @@ const match = computed(() => props.candidate.match);
 						:key="offer.name"
 						class="flex items-center justify-between gap-2 py-2 first:pt-0"
 					>
-						<a
-							:href="deskUrl(DocType.JOB_OFFER, offer.name)"
-							target="_blank"
-							rel="noopener"
-							class="flex min-w-0 flex-col hover:underline"
+						<button
+							type="button"
+							class="flex min-w-0 flex-col text-left hover:underline"
+							@click="openRecord(DocType.JOB_OFFER, offer.name)"
 						>
 							<span class="truncate text-ink-gray-9">{{
 								offer.designation || offer.name
@@ -104,7 +128,7 @@ const match = computed(() => props.candidate.match);
 									? `Offered ${shortDate(offer.offer_date)}`
 									: "Draft"
 							}}</span>
-						</a>
+						</button>
 						<StatusBadge :doctype="DocType.JOB_OFFER" :status="offer.status" />
 					</li>
 				</ul>
@@ -168,15 +192,18 @@ const match = computed(() => props.candidate.match);
 		</SectionCard>
 
 		<SectionCard title="Resume">
-			<template v-if="candidate.resume_attachment || candidate.resume_link" #actions>
-				<Button
-					icon-right="lucide-arrow-up-right"
-					label="Open resume"
-					:href="candidate.resume_attachment || candidate.resume_link || undefined"
-				/>
+			<template v-if="resumeUrl && resumeFile !== 'checking'" #actions>
+				<Button icon-right="lucide-arrow-up-right" label="Open resume" :href="resumeUrl" />
 			</template>
+			<div v-if="resumeFile === 'checking'" class="flex justify-center py-10">
+				<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the resume" />
+			</div>
+			<p v-else-if="resumeFile === 'missing'" class="text-ink-gray-5">
+				The resume file could not be found. It may have been moved or deleted; attach it
+				again on the candidate.
+			</p>
 			<iframe
-				v-if="resumePreview"
+				v-else-if="resumePreview"
 				:src="resumePreview"
 				:title="`Resume of ${candidate.applicant_name}`"
 				class="h-[45rem] w-full rounded-4 border border-outline-gray-1"

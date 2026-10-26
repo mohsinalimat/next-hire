@@ -1,16 +1,22 @@
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import add_months, cint, getdate, sbool, today
+from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, today
 
 from next_hire.constants import (
+	COMMUNICATION,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
+	EMPLOYEE,
+	EMPLOYEE_ACTIVE,
+	EVENT,
+	EVENT_ATTENDING,
+	EVENT_PARTICIPANTS,
 	INTERVIEW,
 	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
@@ -18,6 +24,7 @@ from next_hire.constants import (
 	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
+	JOB_OPENING_STAGE,
 	USER,
 )
 
@@ -202,18 +209,39 @@ def active_statuses() -> list[str]:
 
 
 def user_info(users) -> dict[str, dict]:
-	"""Full name and image of each user, for avatars.
+	"""Full name, image and designation of each user, for avatars and panel rows.
 
 	Reads User without the doctype permissions: Desk shows the name and image of
-	any user to every desk user, and this returns nothing more.
+	any user to every desk user, and this returns nothing more. The designation is
+	the one on the user's active Employee, read the same way: only that one field.
 	"""
 	names = sorted({user for user in users if user})
 	if not names:
 		return {}
+	designations = designations_of(names)
 	return {
-		row.name: {"user": row.name, "full_name": row.full_name or row.name, "image": row.user_image}
+		row.name: {
+			"user": row.name,
+			"full_name": row.full_name or row.name,
+			"image": row.user_image,
+			"designation": designations.get(row.name),
+		}
 		for row in frappe.get_all(
 			USER, fields=["name", "full_name", "user_image"], filters={"name": ["in", names]}
+		)
+	}
+
+
+def designations_of(users: list[str]) -> dict[str, str]:
+	"""The designation of each user's active Employee."""
+	if not users:
+		return {}
+	return {
+		row.user_id: row.designation
+		for row in frappe.get_all(
+			EMPLOYEE,
+			fields=["user_id", "designation"],
+			filters={"user_id": ["in", users], "status": EMPLOYEE_ACTIVE, "designation": ["is", "set"]},
 		)
 	}
 
@@ -238,6 +266,37 @@ def submitted_feedback(interview_names: list[str]) -> set[tuple[str, str]]:
 	}
 
 
+def interview_rounds(rows) -> dict[tuple[str, str], str]:
+	"""The round of each (job, Interview Type): the job's stage that uses the type.
+	Interview Types are often per job ("QA Engineer | HM Technical Interview"); the
+	stage ("HM Technical Interview") names the round the same way across jobs.
+
+	Reads the stage rows without Job Opening permissions: only stage names of the
+	jobs of interviews the user can read are returned."""
+	jobs = {row.job_opening for row in rows if row.get("job_opening")}
+	if not jobs:
+		return {}
+	return {
+		(row.parent, row.interview_type): row.stage
+		for row in frappe.get_all(
+			JOB_OPENING_STAGE,
+			fields=["parent", "stage", "interview_type"],
+			filters={
+				"parent": ["in", list(jobs)],
+				"parenttype": JOB_OPENING,
+				"parentfield": "custom_nh_stages",
+				"interview_type": ["is", "set"],
+			},
+			order_by="idx asc",
+		)
+	}
+
+
+def round_of(row, rounds: dict[tuple[str, str], str]) -> str | None:
+	"""The interview's round, else its Interview Type."""
+	return rounds.get((row.get("job_opening"), row.get("interview_type"))) or row.get("interview_type")
+
+
 def interview_panels(interview_names: list[str]) -> dict[str, list[str]]:
 	"""The interviewers of each interview, in the order of the panel table."""
 	if not interview_names:
@@ -253,6 +312,88 @@ def interview_panels(interview_names: list[str]) -> dict[str, list[str]]:
 		if row.interviewer and row.interviewer not in panels[row.parent]:
 			panels[row.parent].append(row.interviewer)
 	return panels
+
+
+def check_once_a_day(doctype: str, name: str, email: str, template: str) -> None:
+	"""Refuse a second reminder to the same person about the same document within a day.
+	Only an email sent with that reminder's `template` counts, not any other email
+	about the document (a reschedule, a stage email)."""
+	since = now_datetime() - timedelta(days=1)
+	if frappe.db.exists(
+		COMMUNICATION,
+		{
+			"reference_doctype": doctype,
+			"reference_name": name,
+			"email_template": template,
+			"sent_or_received": "Sent",
+			"recipients": ["like", f"%{email}%"],
+			"creation": [">=", since],
+		},
+	):
+		frappe.throw(_("A reminder was already sent to {0} in the last 24 hours").format(email))
+
+
+def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
+	"""The (interview, interviewer) pairs who accepted the calendar invite.
+
+	Reads the stock Event linked to the interview (`reference_doctype` Interview) and
+	its participants marked Attending "Yes". Event and its participants are read
+	without their permissions, the same as `submitted_feedback`: only who accepted
+	is returned, for interviews the user can read.
+	"""
+	if not interview_names:
+		return set()
+	events = {
+		row.name: row.reference_docname
+		for row in frappe.get_all(
+			EVENT,
+			fields=["name", "reference_docname"],
+			filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
+		)
+	}
+	if not events:
+		return set()
+	rows = frappe.get_all(
+		EVENT_PARTICIPANTS,
+		fields=["parent", "email"],
+		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": EVENT_ATTENDING},
+	)
+	emails = {row.email for row in rows if row.email}
+	users = (
+		dict(
+			frappe.get_all(
+				USER, fields=["email", "name"], filters={"email": ["in", list(emails)]}, as_list=True
+			)
+		)
+		if emails
+		else {}
+	)
+	return {(events[row.parent], users.get(row.email, row.email)) for row in rows}
+
+
+def as_time(value) -> time | None:
+	if value is None or value == "":
+		return None
+	if isinstance(value, time):
+		return value
+	if isinstance(value, timedelta):
+		return (datetime.min + value).time()
+	return get_datetime(f"2000-01-01 {value}").time()
+
+
+def interview_ended(interview: frappe._dict, now: datetime) -> bool:
+	"""True once the interview's day is past, or its end time has passed today."""
+	day = getdate(interview.scheduled_on)
+	if day != now.date():
+		return day < now.date()
+	end = as_time(interview.to_time)
+	return end is not None and datetime.combine(day, end) <= now
+
+
+def clock_time(value) -> str | None:
+	"""A Time field as HH:MM."""
+	parsed = as_time(value)
+	return parsed.strftime("%H:%M") if parsed else None
 
 
 def first_assignee(assign: str | None) -> str | None:

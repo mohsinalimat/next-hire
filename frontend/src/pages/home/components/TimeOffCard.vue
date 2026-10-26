@@ -69,7 +69,7 @@ function days(value: number): string {
 			v-if="canRequest && timeOff.data?.employee"
 			class="w-full"
 			theme="green"
-			variant="solid"
+			variant="subtle"
 			icon-left="lucide-plus"
 			label="Request time off"
 			:href="deskUrl(DocType.LEAVE_APPLICATION)"

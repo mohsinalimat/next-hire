@@ -30,10 +30,33 @@ type Form = SettingsValues & Reminders;
 /** HR Settings' default for Remind Before. */
 const DEFAULT_REMIND_BEFORE = "00:15:00";
 
+/** Office hours Schedule interview uses when none are saved. */
+const DEFAULT_DAY_START = "09:00";
+const DEFAULT_DAY_END = "19:00";
+const SLOT_INTERVALS = ["15", "30", "60"].map((value) => ({
+	label: `${value} minutes`,
+	value,
+}));
+
+/** A Time field's value ("9:00:00") as the picker's "09:00". */
+function hhmm(value: string | null | undefined, fallback: string): string {
+	if (!value) return fallback;
+	const [hours, minutes = "00"] = value.split(":");
+	return `${hours.padStart(2, "0")}:${minutes.padStart(2, "0")}`;
+}
+
+function minutesOf(value: string): number {
+	const [hours, minutes] = value.split(":").map(Number);
+	return hours * 60 + minutes;
+}
+
 function fromSettings(data: Settings): Form {
 	const reminders = data.reminders;
 	return {
 		...data.settings,
+		interview_day_start: hhmm(data.settings.interview_day_start, DEFAULT_DAY_START),
+		interview_day_end: hhmm(data.settings.interview_day_end, DEFAULT_DAY_END),
+		slot_interval: data.settings.slot_interval || "30",
 		interview_enabled: Boolean(reminders?.interview_enabled),
 		interview_template: reminders?.interview_template ?? null,
 		remind_before: reminders?.remind_before ?? DEFAULT_REMIND_BEFORE,
@@ -87,9 +110,17 @@ const saved = computed(() => JSON.stringify(fromSettings(props.settings)));
 const changed = computed(() => JSON.stringify(form.value) !== saved.value);
 const canWriteReminders = computed(() => Boolean(props.settings.reminders?.can_write));
 const editable = computed(() => props.settings.can_write || canWriteReminders.value);
+/** The scheduling day ends after it starts, with room for one start time. */
+const hoursValid = computed(
+	() =>
+		minutesOf(form.value.interview_day_end ?? DEFAULT_DAY_END) -
+			minutesOf(form.value.interview_day_start ?? DEFAULT_DAY_START) >=
+		Number(form.value.slot_interval || 30)
+);
 /** HR Settings needs a template for a reminder that is on. */
 const ready = computed(
 	() =>
+		hoursValid.value &&
 		(!form.value.interview_enabled || Boolean(form.value.interview_template)) &&
 		(!form.value.feedback_enabled || Boolean(form.value.feedback_template))
 );
@@ -114,9 +145,15 @@ async function save() {
 						fresh_days: values.fresh_days ?? 0,
 						offer_expiry_days: values.offer_expiry_days,
 						offer_reminder_template: values.offer_reminder_template,
+						rejection_email_template: values.rejection_email_template,
 						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
 						hiring_manager_role: values.hiring_manager_role,
 						default_pipeline_template: values.default_pipeline_template,
+						interview_day_start: `${
+							values.interview_day_start ?? DEFAULT_DAY_START
+						}:00`,
+						interview_day_end: `${values.interview_day_end ?? DEFAULT_DAY_END}:00`,
+						slot_interval: values.slot_interval || "30",
 						assignment_stage: values.assignment_stage,
 						assignment_status: values.assignment_stage
 							? values.assignment_status
@@ -196,6 +233,68 @@ async function save() {
 					<LinkCombobox
 						v-model="form.offer_reminder_template"
 						:doctype="EMAIL_TEMPLATE"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection title="Rejections">
+			<div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+				<SettingsField
+					label="Rejection email"
+					description="Reject sends it to the candidate when their reason has no email of its own. It is rendered with the Job Applicant."
+				>
+					<LinkCombobox
+						v-model="form.rejection_email_template"
+						:doctype="EMAIL_TEMPLATE"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection title="Interview scheduling">
+			<div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+				<SettingsField
+					label="Day starts"
+					description="The first start time Schedule interview and Reschedule offer."
+				>
+					<TimePicker
+						:model-value="form.interview_day_start ?? DEFAULT_DAY_START"
+						:interval="30"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(value: string) =>
+								(form.interview_day_start = value ? value.slice(0, 5) : DEFAULT_DAY_START)
+						"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Day ends"
+					:description="
+						hoursValid
+							? 'Interviews end by this time.'
+							: 'Day ends must be after Day starts, by at least one gap.'
+					"
+				>
+					<TimePicker
+						:model-value="form.interview_day_end ?? DEFAULT_DAY_END"
+						:interval="30"
+						:disabled="!settings.can_write"
+						@update:model-value="
+							(value: string) =>
+								(form.interview_day_end = value ? value.slice(0, 5) : DEFAULT_DAY_END)
+						"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Start times every"
+					description="The gap between the start times offered."
+				>
+					<Select
+						v-model="form.slot_interval"
+						:options="SLOT_INTERVALS"
 						:disabled="!settings.can_write"
 					/>
 				</SettingsField>
@@ -309,11 +408,7 @@ async function save() {
 			</div>
 		</SettingsSection>
 
-		<SettingsSection
-			v-if="settings.reminders"
-			title="Interview reminders"
-			description="These are the HRMS settings in HR Settings, shared with Desk."
-		>
+		<SettingsSection v-if="settings.reminders" title="Reminders">
 			<SettingsRow
 				title="Interview reminder"
 				description="HRMS emails the template to the candidate and the interview panel before each pending interview."

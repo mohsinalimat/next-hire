@@ -1,3 +1,4 @@
+import { formatNumber } from "../../../data/format";
 import { useCachedCall } from "../../../data/call";
 import type { Person } from "../../../data/people";
 
@@ -35,9 +36,9 @@ export type Candidate = {
   status: string;
   source: string | null;
   source_name: string | null;
+  /** Who referred the candidate (Source Name, an Employee), with their name. */
+  referrer: { employee: string; name: string; image: string | null } | null;
   employee_referral: string | null;
-  /** Stars out of 5. */
-  rating: number | null;
   cover_letter: string | null;
   resume_attachment: string | null;
   resume_link: string | null;
@@ -46,17 +47,24 @@ export type Candidate = {
   upper_range: number | null;
   creation: string;
   modified: string;
-  job: { name: string; title: string; salary_per: string | null } | null;
-  owner: Person | null;
+  job: { name: string; title: string } | null;
   journey: Journey;
   status_since: string;
   can_write: boolean;
   can_email: boolean;
+  /** May read the salary fields (their permission level), as Desk shows them. */
+  can_see_salary: boolean;
+  /** The salary currency's number format (Frappe's), such as "#,##,###.##". */
+  salary_format: string | null;
+  /** Fields this user may edit in the profile panel (`EDITABLE_FIELDS`). */
+  editable: string[];
   /** The candidate's current stage, one of `stages`. */
   stage: string | null;
   stage_since: string | null;
   /** The stages of the candidate's job, in order. Empty when the job has none. */
   stages: { stage: string; time_limit: number | null; has_email: boolean }[];
+  /** The site's Job Applicant statuses, for Change status. */
+  statuses: string[];
   /** Ask "Send the stage emails?" before moving to a stage with email. */
   ask_stage_emails: boolean;
   /** Skills found in the resume. */
@@ -139,6 +147,7 @@ export type Documents = { resume_link: string | null; rows: Document[] };
 export type ActivityItem =
   | { kind: "applied"; on: string; by: string }
   | { kind: "status"; on: string; by: string; from: string; to: string }
+  | { kind: "stage"; on: string; by: string; from: string; to: string }
   | { kind: "note"; on: string; by: string; text: string | null }
   | Email
   | {
@@ -188,21 +197,17 @@ export function nextInterview(interviews: Interview[] | null | undefined) {
   );
 }
 
-/** "INR 30,000 – 40,000 / month", or null without an amount. */
+/** "INR 30,000 – 40,000" (one amount when only one is set), or null without an amount. */
 export function expectedSalary(candidate: Candidate): string | null {
   const amounts = [candidate.lower_range, candidate.upper_range].filter(
     (value): value is number => Boolean(value)
   );
   if (!amounts.length) return null;
+  // Grouped as the currency writes numbers: INR as 1,20,000.
   const range = amounts
-    .map((value) =>
-      value.toLocaleString(undefined, { maximumFractionDigits: 0 })
-    )
+    .map((value) => formatNumber(value, candidate.salary_format ?? undefined))
     .join(" – ");
-  const period = candidate.job?.salary_per
-    ? ` / ${candidate.job.salary_per.toLowerCase()}`
-    : "";
-  return `${candidate.currency ?? ""} ${range}${period}`.trim();
+  return `${candidate.currency ?? ""} ${range}`.trim();
 }
 
 /** "182 KB". */
@@ -218,21 +223,20 @@ export function fileSize(bytes: number): string {
   return `${size.toFixed(unit && size < 10 ? 1 : 0)} ${units[unit]}`;
 }
 
-/** Plain text as HTML for a comment or an email: escaped, with line breaks kept. */
-export function textToHtml(text: string): string {
-  const escaped = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-  return escaped
-    .split(/\n{2,}/)
-    .map((paragraph) => `<p>${paragraph.replace(/\n/g, "<br>")}</p>`)
-    .join("");
-}
-
 /** Interview Feedback result colors. */
 export const RESULT_THEMES: Record<string, "green" | "red" | "gray"> = {
   Cleared: "green",
   Rejected: "red",
+};
+
+/** A profile panel field the user edits in place (`ProfileField`). */
+export type FieldEdit = {
+  field: string;
+  kind: "text" | "email" | "phone" | "number" | "link";
+  value: string | number | null;
+  /** For a link: the doctype it picks from, and the label of the current value. */
+  doctype?: string;
+  valueLabel?: string | null;
+  /** For a person link: the photo of the current value. */
+  valueImage?: string | null;
 };

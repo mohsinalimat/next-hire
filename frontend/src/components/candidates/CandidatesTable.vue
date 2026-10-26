@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Rating } from "frappe-ui";
+import { Avatar } from "frappe-ui";
 import TableFooter from "../TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../DataTable.vue";
 import StatusBadge from "../StatusBadge.vue";
@@ -33,8 +33,8 @@ const selection = defineModel<string[]>("selection", { default: () => [] });
 const ALL_COLUMNS: DataTableColumn[] = [
 	{ key: "candidate", label: "Candidate", width: "minmax(11.875rem,1.7fr)" },
 	{ key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
-	{ key: "stage", label: "Status", width: "9.5rem" },
-	{ key: "rating", label: "Rating", width: "88px", minWidth: 88, align: "center" },
+	{ key: "stage", label: "Stage", width: "9.5rem" },
+	{ key: "status", label: "Status", width: "9.5rem" },
 	{ key: "source", label: "Source", width: "8rem" },
 	{ key: "applied", label: "Applied", width: "7rem" },
 	{ key: "next_step", label: "Next step", width: "minmax(10.625rem,1.5fr)" },
@@ -47,10 +47,6 @@ const columns = computed(() =>
 
 function rowRoute(row: Candidate) {
 	return candidateRoute(row.name);
-}
-
-function halfStars(rating: number): number {
-	return Math.round(rating * 2) / 2;
 }
 
 const pageLength = ref(20);
@@ -68,6 +64,7 @@ const count = useListCount(
 		status: props.params.status,
 		search: props.params.search,
 		conditions: props.params.conditions,
+		overdue: props.params.overdue,
 	}),
 	() => candidates.hasMore && !candidates.fetching
 );
@@ -131,32 +128,25 @@ defineExpose({
 				<span v-else-if="column.key === 'role'" class="truncate text-ink-gray-8">
 					{{ row.job_title || "—" }}
 				</span>
+				<span v-else-if="column.key === 'stage'" class="truncate text-ink-gray-8">
+					{{ row.stage || "—" }}
+				</span>
 				<StatusBadge
-					v-else-if="column.key === 'stage'"
+					v-else-if="column.key === 'status'"
 					:doctype="DocType.JOB_APPLICANT"
 					:status="row.status"
 				/>
-				<template v-else-if="column.key === 'rating'">
-					<span v-if="row.rating" class="block min-w-0 max-w-full overflow-hidden">
-						<Rating
-							:model-value="halfStars(row.rating)"
-							:max="Math.ceil(halfStars(row.rating))"
-							:step="0.5"
-							size="sm"
-							disabled
-							:title="`${halfStars(row.rating)} out of 5`"
-							:aria-label="`Rating ${halfStars(row.rating)} out of 5`"
-						/>
-					</span>
-					<span v-else class="text-ink-gray-4">—</span>
-				</template>
 				<span v-else-if="column.key === 'source'" class="truncate">{{
 					row.source || "—"
 				}}</span>
 				<span v-else-if="column.key === 'applied'" class="whitespace-nowrap tabular-nums">
 					{{ shortDate(row.applied_on) }}
 				</span>
-				<NextStep v-else-if="column.key === 'next_step'" :step="row.next_step" />
+				<NextStep
+					v-else-if="column.key === 'next_step'"
+					:step="row.next_step"
+					:overdue-days="row.overdue_days"
+				/>
 				<span v-else-if="column.key === 'last_activity'" class="whitespace-nowrap">
 					{{ relativeTime(row.last_activity) }}
 				</span>

@@ -1,7 +1,8 @@
 """The Setup pages: the masters a job needs (Branch, Skill, Designation, Interview
-Type, Interview Question, Interview Pipeline Template, Email Template) and Staffing Plan, listed, created
-and edited in Next Hire, so HR never opens Desk for them. Staffing Plan also has
-Submit and Cancel.
+Type, Interview Question, Interview Pipeline Template, Email Template) and Staffing
+Plan, listed, created and edited in Next Hire, so HR never opens Desk for them. The
+same form opens a Job Offer or a ToDo in place from Home and the Candidate page.
+Submittable records also have Submit and Cancel.
 
 The form follows the doctype meta as Desk does: every field that is not hidden, in
 Desk's order, with its label, type, options, required mark, show-when rules and the
@@ -21,10 +22,14 @@ from next_hire.constants import (
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_QUESTION,
 	INTERVIEW_TYPE,
+	JOB_OFFER,
+	REJECTION_REASON,
 	SKILL,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
+	TODO,
 )
+from next_hire.integrations import frappe_appointment
 from next_hire.utils import MAX_LIST_ROWS, count, field_filters, list_count, page_size, paged
 
 # The Setup pages' doctypes, in the sidebar's order.
@@ -36,13 +41,18 @@ RECORD_DOCTYPES = (
 	INTERVIEW_QUESTION,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	EMAIL_TEMPLATE,
+	REJECTION_REASON,
 )
-# The doctypes whose form these endpoints serve: the Settings records and the pages' own.
-FORM_DOCTYPES = (*RECORD_DOCTYPES, STAFFING_PLAN)
+# Records the app opens in place, from Home and the Candidate page, with no page of their own.
+IN_PLACE_DOCTYPES = (JOB_OFFER, TODO)
+# The doctypes whose form these endpoints serve: the Setup records, the in-place records and Staffing Plan.
+FORM_DOCTYPES = (*RECORD_DOCTYPES, *IN_PLACE_DOCTYPES, STAFFING_PLAN)
 # Layout fields: a section or tab starts a titled group, a column break is ignored.
 GROUP_TYPES = ("Section Break", "Tab Break")
 LAYOUT_TYPES = (*GROUP_TYPES, "Column Break")
 TABLE_TYPES = ("Table", "Table MultiSelect")
+# Interview Type's booking page link (`setup.py`).
+SCHEDULER_LINK = "custom_nh_scheduler_link"
 # Plural labels that are not the label plus "s".
 PLURALS = {BRANCH: "Branches"}
 # Field types that hold no value of their own.
@@ -149,20 +159,27 @@ def _title_field(meta) -> str | None:
 
 def _list_columns(meta, title: str | None) -> list[dict]:
 	"""The doctype's In List View fields the user can read, after the title, as Desk's
-	list view shows them."""
+	list view shows them. A `status` Select comes first, as Desk's status indicator."""
 	readable = meta.get_permlevel_access("read")
 	# A doctype named after a field ("field:question") shows that field as the Name already.
 	named_by = (
 		(meta.autoname or "").removeprefix("field:") if (meta.autoname or "").startswith("field:") else None
 	)
-	return [
-		{"fieldname": df.fieldname, "label": _(df.label), "fieldtype": df.fieldtype}
+	status = meta.get_field("status")
+	shown = [
+		df
 		for df in meta.fields
 		if df.in_list_view
-		and df.fieldname not in (title, named_by)
+		and df.fieldname not in (title, named_by, "status")
 		and df.fieldtype in LIST_COLUMN_TYPES
 		and df.permlevel in readable
-	][:MAX_LIST_COLUMNS]
+	]
+	if status and status.fieldtype == "Select" and status.permlevel in readable:
+		shown.insert(0, status)
+	return [
+		{"fieldname": df.fieldname, "label": _(df.label), "fieldtype": df.fieldtype}
+		for df in shown[:MAX_LIST_COLUMNS]
+	]
 
 
 @frappe.whitelist(methods=["GET"])
@@ -282,8 +299,14 @@ def _staffing_counts(doc) -> None:
 BEFORE_SAVE = {STAFFING_PLAN: _staffing_counts}
 
 
+def form_doctypes() -> tuple[str, ...]:
+	"""The doctypes these endpoints serve: FORM_DOCTYPES, and frappe_appointment's
+	booking pages and interviewer availability when it is installed."""
+	return (*FORM_DOCTYPES, *frappe_appointment.app_doctypes())
+
+
 def _check_doctype(doctype: str) -> None:
-	if doctype not in FORM_DOCTYPES:
+	if doctype not in form_doctypes():
 		frappe.throw(_("{0} is not a hiring record").format(doctype), frappe.PermissionError)
 
 
@@ -302,6 +325,12 @@ def _form_fields(meta, doc) -> list[dict]:
 				fields.append({"fieldtype": df.fieldtype, "label": _(df.label)})
 			continue
 		field = _field(df, doc)
+		if df.fieldname == SCHEDULER_LINK and meta.name == INTERVIEW_TYPE and frappe_appointment.installed():
+			# Pick a booking page instead of pasting its link.
+			field.update(
+				fieldtype="Select",
+				options=frappe_appointment.booking_page_options(doc.get(SCHEDULER_LINK) if doc else None),
+			)
 		if df.fieldtype in TABLE_TYPES:
 			child_meta = frappe.get_meta(df.options)
 			stock_only = df.options in STOCK_ONLY_TABLES

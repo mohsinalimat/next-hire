@@ -18,6 +18,8 @@ from frappe.utils import cint, flt, getdate, strip_html, today
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
+	CURRENCY,
+	EMPLOYEE,
 	FILE,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
@@ -36,7 +38,7 @@ from next_hire.settings import get_settings
 from next_hire.utils import (
 	NOT_CANCELLED,
 	SUBMITTED,
-	first_assignee,
+	applicant_status_options,
 	interview_panels,
 	page_size,
 	submitted_feedback,
@@ -73,7 +75,6 @@ APPLICANT_FIELDS = [
 	"creation",
 	"modified",
 	"owner",
-	"_assign",
 	"custom_nh_stage",
 	"custom_nh_stage_since",
 	"custom_nh_skills",
@@ -83,43 +84,67 @@ APPLICANT_FIELDS = [
 
 
 # Sent only to users who may email the candidate. See `get_candidate`.
-PRIVATE_FIELDS = ("email_id", "phone_number", "currency", "lower_range", "upper_range")
+CONTACT_FIELDS = ("email_id", "phone_number")
+# The expected salary: sent only to users who may read these fields (their permission
+# level), so a site decides who sees salary in Role Permission Manager, as in Desk.
+SALARY_FIELDS = ("currency", "lower_range", "upper_range")
+# The fields the profile panel edits in place, as Desk's form does. Saved with
+# `frappe.client.set_value`, so Frappe checks the permissions and validates.
+EDITABLE_FIELDS = (
+	*CONTACT_FIELDS,
+	"country",
+	"designation",
+	*SALARY_FIELDS,
+	"source",
+	"source_name",
+)
 
 
 @frappe.whitelist(methods=["GET"])
 def get_candidate(name: str) -> dict:
 	"""The profile: applicant fields, the job, the stage journey and the latest email.
 
-	Contact details, the expected salary and emails go only to users who may email the
-	candidate (`can_email`). In stock HRMS those are the recruiting roles. An interviewer
-	who can read applicants on a site does not get them.
+	Contact details and emails go only to users who may email the candidate
+	(`can_email`); in stock HRMS those are the recruiting roles, so an interviewer who
+	can read applicants on a site does not get them. The expected salary goes only to
+	users who may read the salary fields (`can_see_salary`): the fields' permission
+	level, as Desk shows them. A site that keeps salary on level 1 and gives level 1
+	read to a role (for example "Interviewer with Salary Access") decides it there.
 	"""
 	_check_applicant(name)
 	applicant = frappe.db.get_value(JOB_APPLICANT, name, APPLICANT_FIELDS, as_dict=True)
 	can_email = _can_email(name)
 	if not can_email:
-		applicant.update({field: None for field in PRIVATE_FIELDS})
-	assignee = first_assignee(applicant._assign)
+		applicant.update({field: None for field in CONTACT_FIELDS})
+	can_see_salary = _can_read_fields(SALARY_FIELDS)
+	if not can_see_salary:
+		applicant.update({field: None for field in SALARY_FIELDS})
 	history = _status_history(applicant)
 	return {
 		**{
 			field: applicant[field]
 			for field in APPLICANT_FIELDS
-			if field not in ("_assign", "owner") and not field.startswith("custom_nh_")
+			if field != "owner" and not field.startswith("custom_nh_")
 		},
 		"stage": applicant.custom_nh_stage,
 		"stage_since": applicant.custom_nh_stage_since,
 		"stages": _stages(applicant.job_title),
+		# The site's Job Applicant statuses, for Change status.
+		"statuses": applicant_status_options(),
 		"skills": applicant_skills(applicant),
 		"match": _match(applicant),
-		"rating": _stars(applicant.applicant_rating),
 		"cover_letter": unescape(strip_html(applicant.cover_letter or "")).strip() or None,
 		"job": _job(applicant.job_title),
-		"owner": user_info([assignee]).get(assignee) if assignee else None,
+		"referrer": _referrer(applicant.source_name),
 		"journey": _journey(applicant),
 		"status_since": history[-1]["on"] if history else applicant.creation,
 		"can_write": bool(frappe.has_permission(JOB_APPLICANT, "write", doc=name)),
 		"can_email": can_email,
+		"can_see_salary": can_see_salary,
+		# How the expected salary's currency writes numbers ("#,##,###.##" for INR), as Desk does.
+		"salary_format": _number_format(applicant.currency) if can_see_salary else None,
+		# The fields this user may edit in the profile panel.
+		"editable": _editable_fields(name, can_email),
 		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
 		"ask_stage_emails": get_settings().stage_email_mode != STAGE_EMAIL_AUTO,
 	}
@@ -177,8 +202,8 @@ def get_documents(name: str) -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def get_activity(name: str, limit: int = 50) -> dict:
-	"""What happened to the candidate, newest first: application, status changes, notes,
-	emails, interviews, feedback and offers. At most `limit` items."""
+	"""What happened to the candidate, newest first: application, status and stage changes,
+	notes, emails, interviews, feedback and offers. At most `limit` items."""
 	_check_applicant(name)
 	limit = page_size(limit, MAX_ACTIVITY)
 	applicant = frappe.db.get_value(
@@ -189,6 +214,23 @@ def get_activity(name: str, limit: int = 50) -> dict:
 		{"kind": "status", "on": row["on"], "by": row["by"], "from": row["from"], "to": row["status"]}
 		for row in _status_history(applicant)
 		if row["from"]
+	]
+	# Stage moves, from the Stage Log. Its first row (no from_stage) is the application.
+	items += [
+		{
+			"kind": "stage",
+			"on": row.changed_on,
+			"by": row.changed_by,
+			"from": row.from_stage,
+			"to": row.to_stage,
+		}
+		for row in frappe.get_list(
+			STAGE_LOG,
+			fields=["changed_on", "changed_by", "from_stage", "to_stage"],
+			filters={"applicant": name, "from_stage": ["is", "set"]},
+			order_by="changed_on desc",
+			limit=limit,
+		)
 	]
 	items += _notes(name, limit)
 	if _can_email(name):
@@ -241,6 +283,16 @@ def set_stage(name: str, stage: str, send_emails: int | str | None = None) -> di
 	return {"interview": doc.flags.get("stage_interview")}
 
 
+def _referrer(employee: str | None) -> dict | None:
+	"""The employee in Source Name (who referred the candidate, as the careers referral
+	link sets it), with their name and photo. Read without Employee permissions: the
+	candidate already links the employee, and only the name and photo are shown."""
+	if not employee:
+		return None
+	row = frappe.db.get_value(EMPLOYEE, employee, ["employee_name", "image"], as_dict=True) or {}
+	return {"employee": employee, "name": row.get("employee_name") or employee, "image": row.get("image")}
+
+
 def _match(applicant: frappe._dict) -> dict:
 	"""The match score and each provider's result. The score is None, not 0, when no
 	provider could score the candidate: a Percent column stores an empty value as 0."""
@@ -261,6 +313,40 @@ def _can_email(name: str) -> bool:
 	return bool(frappe.has_permission(JOB_APPLICANT, "email", doc=name))
 
 
+def _can_read_fields(fieldnames: tuple[str, ...]) -> bool:
+	"""The user may read every one of these Job Applicant fields: their permission
+	levels. Read on the document itself is checked by `_check_applicant`."""
+	meta = frappe.get_meta(JOB_APPLICANT)
+	levels = meta.get_permlevel_access("read")
+	return all(
+		(df := meta.get_field(fieldname)) is None or df.permlevel in levels for fieldname in fieldnames
+	)
+
+
+def _number_format(currency: str | None) -> str:
+	"""The currency's number format (Currency `number_format`), else the site's."""
+	return (currency and frappe.db.get_value(CURRENCY, currency, "number_format")) or (
+		frappe.db.get_default("number_format") or "#,###.##"
+	)
+
+
+def _editable_fields(name: str, can_email: bool) -> list[str]:
+	"""EDITABLE_FIELDS the user may change: write on the candidate, and each field's
+	permission level for write, as Desk allows. Contact details only for users who see them."""
+	if not frappe.has_permission(JOB_APPLICANT, "write", doc=name):
+		return []
+	meta = frappe.get_meta(JOB_APPLICANT)
+	levels = meta.get_permlevel_access("write")
+	return [
+		fieldname
+		for fieldname in EDITABLE_FIELDS
+		if (df := meta.get_field(fieldname))
+		and df.permlevel in levels
+		and not df.read_only
+		and (can_email or fieldname not in CONTACT_FIELDS)
+	]
+
+
 def _check_applicant(name: str) -> None:
 	if not frappe.db.exists(JOB_APPLICANT, name):
 		frappe.throw(_("Job Applicant {0} not found").format(name), frappe.DoesNotExistError)
@@ -270,10 +356,10 @@ def _check_applicant(name: str) -> None:
 def _job(job_name: str | None) -> dict | None:
 	if not job_name or not frappe.has_permission(JOB_OPENING, "read", doc=job_name):
 		return None
-	job = frappe.db.get_value(JOB_OPENING, job_name, ["name", "job_title", "salary_per"], as_dict=True)
+	job = frappe.db.get_value(JOB_OPENING, job_name, ["name", "job_title"], as_dict=True)
 	if not job:
 		return None
-	return {"name": job.name, "title": job.job_title or job.name, "salary_per": job.salary_per}
+	return {"name": job.name, "title": job.job_title or job.name}
 
 
 def _status_history(applicant: frappe._dict) -> list[dict]:

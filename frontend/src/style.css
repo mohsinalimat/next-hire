@@ -37,3 +37,13 @@
 [data-slot="item"][data-state="checked"][data-highlighted]:has(input[type="checkbox"]) {
 	@apply bg-surface-alpha-gray-2;
 }
+
+/*
+ * frappe-ui SidebarItem writes its label as `truncate leading-tighter`: a 1.15 line
+ * height with overflow hidden, while Inter's glyphs stand about 1.21 tall, so the
+ * bottom of g, p and y is cut off. A pixel of padding above and below widens the box
+ * that clips them, without changing the line height or the 28px item.
+ */
+.group\/sidebar-item .truncate.leading-tighter {
+	padding-block: 1px;
+}

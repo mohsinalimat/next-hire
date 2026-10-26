@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { Badge } from "frappe-ui";
 import type { NextStep } from "../../data/candidates";
 import { weekdayDate } from "../../data/format";
 
-const props = defineProps<{ step: NextStep | null }>();
+const props = defineProps<{
+	step: NextStep | null;
+	/** Days past the stage's time limit: a red badge before the step, as on the board. */
+	overdueDays?: number | null;
+}>();
 
 const text = computed(() => {
 	const step = props.step;
@@ -18,8 +23,16 @@ const text = computed(() => {
 </script>
 
 <template>
+	<span v-if="overdueDays" class="flex min-w-0 items-center gap-1.5">
+		<Badge theme="red" :label="`${overdueDays}d overdue`" class="shrink-0">
+			<template #prefix>
+				<span class="lucide-clock size-3" aria-hidden="true" />
+			</template>
+		</Badge>
+		<span v-if="text" class="truncate text-ink-gray-7" :title="text">{{ text }}</span>
+	</span>
 	<span
-		v-if="text"
+		v-else-if="text"
 		class="flex min-w-0 items-center gap-1.5"
 		:class="step?.kind === 'feedback' ? 'text-ink-amber-8' : 'text-ink-gray-7'"
 	>

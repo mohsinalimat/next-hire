@@ -7,13 +7,13 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
-from next_hire.api import candidate, candidates, home, jobs
+from next_hire.api import calendar, candidate, candidates, home, jobs
 from next_hire.constants import JOB_APPLICANT, JOB_OPENING
 from next_hire.matching import calculate_match
 from next_hire.resume import find_skills
 from next_hire.settings import fresh_since
 from next_hire.tests.test_boot import make_user
-from next_hire.utils import MAX_LIST_ROWS, first_assignee, list_count, paged
+from next_hire.utils import MAX_LIST_ROWS, first_assignee, interview_ended, list_count, paged
 
 # Endpoints that need no arguments, with the doctype each one checks first.
 READ_ENDPOINTS = (
@@ -23,6 +23,7 @@ READ_ENDPOINTS = (
 	(home.get_offers, "Job Offer"),
 	(home.get_pending_feedback, "Interview"),
 	(home.get_evaluations, "Interview"),
+	(calendar.get_actions, "Interview"),
 	(jobs.get_summary, JOB_OPENING),
 	(jobs.get_candidate_totals, JOB_OPENING),
 	(jobs.get_jobs, JOB_OPENING),
@@ -74,6 +75,13 @@ class TestPageAccess(IntegrationTestCase):
 			candidates.get_candidates(sort="salary")
 		with self.assertRaises(frappe.ValidationError):
 			home.get_interviews(when="tomorrow")
+
+	def test_calendar_range_is_capped(self):
+		start = date(2026, 10, 1)
+		last = start + timedelta(days=calendar.MAX_CALENDAR_DAYS - 1)
+		self.assertIn("events", calendar.get_events(str(start), str(last)))
+		with self.assertRaises(frappe.ValidationError):
+			calendar.get_events(str(start), str(last + timedelta(days=1)))
 
 	def test_detail_pages_refuse_unknown_records(self):
 		with self.assertRaises(frappe.DoesNotExistError):
@@ -200,12 +208,16 @@ class TestPageHelpers(IntegrationTestCase):
 
 	def test_interview_ends_after_its_end_time(self):
 		now = datetime(2026, 10, 12, 12, 0)
-		self.assertTrue(home._ended(frappe._dict(scheduled_on=date(2026, 10, 11), to_time=None), now))
-		self.assertTrue(home._ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time="11:30:00"), now))
-		self.assertFalse(home._ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time="12:30:00"), now))
-		self.assertFalse(home._ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time=None), now))
+		self.assertTrue(interview_ended(frappe._dict(scheduled_on=date(2026, 10, 11), to_time=None), now))
 		self.assertTrue(
-			home._ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time=timedelta(hours=9)), now)
+			interview_ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time="11:30:00"), now)
+		)
+		self.assertFalse(
+			interview_ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time="12:30:00"), now)
+		)
+		self.assertFalse(interview_ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time=None), now))
+		self.assertTrue(
+			interview_ended(frappe._dict(scheduled_on=date(2026, 10, 12), to_time=timedelta(hours=9)), now)
 		)
 
 	def test_task_title_is_plain_text(self):
@@ -309,6 +321,39 @@ class TestMatching(IntegrationTestCase):
 
 
 class TestCandidateHelpers(IntegrationTestCase):
+	def test_editable_fields_follow_write_and_contact_access(self):
+		name = frappe.db.get_value(JOB_APPLICANT, {}, "name")
+		if not name:
+			self.skipTest("No Job Applicant on this site")
+		editable = candidate._editable_fields(name, can_email=True)
+		self.assertIn("country", editable)
+		self.assertNotIn("email_id", candidate._editable_fields(name, can_email=False))
+		with set_user(make_user("nh-no-hiring-role@example.com", [])):
+			self.assertEqual(candidate._editable_fields(name, can_email=True), [])
+
+	def test_a_status_filter_row_replaces_the_active_default(self):
+		self.assertTrue(candidates._filters_status('[["status", "=", "Rejected"]]'))
+		self.assertFalse(candidates._filters_status('[["status", "=", ""]]'))
+		self.assertFalse(candidates._filters_status(None))
+		filters = candidates._list_filters("nh-any-job", None, '[["status", "=", "Rejected"]]')
+		self.assertNotIn(["status", "not in", candidates.JOB_APPLICANT_CLOSED], filters)
+
+	def test_overdue_days_past_the_stage_limit(self):
+		now = datetime(2026, 10, 23, 12, 0)
+		limits = {("JOB", "Screening"): 3}
+		row = frappe._dict(job_title="JOB", custom_nh_stage="Screening")
+		row.custom_nh_stage_since = now - timedelta(days=5)
+		self.assertEqual(candidates._overdue_days(row, limits, now), 2)
+		row.custom_nh_stage_since = now - timedelta(days=2)
+		self.assertIsNone(candidates._overdue_days(row, limits, now))
+		row.custom_nh_stage = "Offer"
+		self.assertIsNone(candidates._overdue_days(row, limits, now))
+
+	def test_referrer_does_not_hide_the_candidate(self):
+		# An Employee User Permission must not hide candidates referred by another employee.
+		field = frappe.get_meta(JOB_APPLICANT).get_field("source_name")
+		self.assertTrue(field.ignore_user_permissions)
+
 	def test_version_changes_are_parsed(self):
 		data = '{"changed": [["status", "Open", "Hold"], ["notes", "", "x"], ["bad"]]}'
 		self.assertEqual(candidate._changed(data), [["status", "Open", "Hold"], ["notes", "", "x"]])

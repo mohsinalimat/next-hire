@@ -143,9 +143,6 @@ const moreActions = computed(() => [
 				@click="referralOpen = true"
 			/>
 			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
-			<Dropdown :options="moreActions" align="end">
-				<Button variant="ghost" icon="lucide-ellipsis" aria-label="More actions" />
-			</Dropdown>
 			<Button
 				v-if="canAddCandidate"
 				variant="solid"
@@ -153,6 +150,10 @@ const moreActions = computed(() => [
 				label="Add candidate"
 				:href="addCandidateUrl"
 			/>
+			<!-- The More menu is the header's last item, with the subtle background. -->
+			<Dropdown :options="moreActions" align="end">
+				<Button icon="lucide-ellipsis" aria-label="More actions" />
+			</Dropdown>
 		</div>
 	</PageHeader>
 

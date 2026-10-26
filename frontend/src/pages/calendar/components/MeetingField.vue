@@ -1,0 +1,72 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { Select, TextInput } from "frappe-ui";
+import CopyButton from "../../../components/CopyButton.vue";
+import MeetingLogo from "./MeetingLogo.vue";
+import { MEETING_TYPES, type MeetingType } from "../utils/api";
+
+/**
+ * Where the interview happens: a meeting type and the link HR pastes for it. Next Hire
+ * creates no meeting link; booking pages (frappe_appointment) make their own.
+ */
+withDefaults(defineProps<{ row?: boolean }>(), { row: false });
+const type = defineModel<MeetingType | null>("type", { required: true });
+const detail = defineModel<string>("detail", { required: true });
+
+const NONE = "__none__";
+const options = [
+	{ label: "Not set", value: NONE },
+	...MEETING_TYPES.map((item) => ({ label: item.label, value: item.value })),
+];
+const selected = computed({
+	get: () => type.value ?? NONE,
+	set: (value: string) => (type.value = value === NONE ? null : (value as MeetingType)),
+});
+const current = computed(() => MEETING_TYPES.find((item) => item.value === type.value));
+</script>
+
+<template>
+	<div v-if="row" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
+		<div class="flex flex-col gap-1.5">
+			<span class="text-sm text-ink-gray-7">Meeting type</span>
+			<Select v-model="selected" :options="options" aria-label="Meeting type">
+				<template #item-prefix="{ item }">
+					<MeetingLogo :type="String(item.value)" />
+				</template>
+			</Select>
+		</div>
+		<div v-if="current" class="flex min-w-0 flex-col gap-1.5">
+			<span class="text-sm text-ink-gray-7">Meeting link</span>
+			<span class="flex gap-1.5">
+				<TextInput
+					v-model="detail"
+					:placeholder="current.placeholder"
+					class="min-w-0 flex-1"
+					aria-label="Meeting link"
+				>
+					<template #prefix>
+						<MeetingLogo :type="type" />
+					</template>
+				</TextInput>
+				<CopyButton v-if="detail" :text="detail" aria-label="Copy link" />
+			</span>
+			<span class="text-xs text-ink-gray-5">The link goes in the invite</span>
+		</div>
+	</div>
+
+	<div v-else class="flex flex-col gap-1.5">
+		<span class="text-sm text-ink-gray-6">Meeting type</span>
+		<Select v-model="selected" :options="options" aria-label="Meeting type">
+			<template #item-prefix="{ item }">
+				<MeetingLogo :type="String(item.value)" />
+			</template>
+		</Select>
+		<TextInput
+			v-if="current"
+			v-model="detail"
+			:placeholder="current.placeholder"
+			aria-label="Meeting link"
+		/>
+		<span v-if="current" class="text-sm text-ink-gray-5">The link goes in the invite</span>
+	</div>
+</template>

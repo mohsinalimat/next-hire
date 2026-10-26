@@ -1,0 +1,265 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { Button, Checkbox, Dialog, Select, Textarea, TextInput } from "frappe-ui";
+import LinkCombobox from "../../../components/LinkCombobox.vue";
+import MeetingField from "./MeetingField.vue";
+import PanelTimeline from "./PanelTimeline.vue";
+import SlotPicker from "./SlotPicker.vue";
+import { longDate, siteToday, timeRange, weekdayDate } from "../../../data/format";
+import { showError } from "../../../data/notify";
+import { personOf, type Person } from "../../../data/people";
+import { minutes } from "../utils/dates";
+import { clock, workingDays } from "../utils/slots";
+import {
+	meetingProblem,
+	rescheduleInterview,
+	type CalendarEvent,
+	type MeetingType,
+} from "../utils/api";
+import DialogBody from "../../../components/DialogBody.vue";
+
+const props = defineProps<{ event: CalendarEvent }>();
+const open = defineModel<boolean>("open", { default: false });
+const emit = defineEmits<{ rescheduled: [date: string, notify: boolean] }>();
+
+const REASONS = [
+	"Interviewer unavailable",
+	"Candidate asked to move it",
+	"Panel is changing",
+	"Clashes with another interview",
+	"Other",
+];
+
+const day = ref(props.event.date);
+const start = ref<number | null>(null);
+const duration = ref(60);
+const panel = ref<Person[]>([]);
+const reason = ref(REASONS[0]);
+const otherReason = ref("");
+const meetingType = ref<MeetingType | null>(null);
+const meetingDetail = ref("");
+const notify = ref(true);
+const note = ref("");
+/** Who is busy at the picked time, by name (from the time picker). */
+const clash = ref<string[]>([]);
+
+// Each opening starts from the interview as it is now.
+watch(
+	open,
+	(isOpen) => {
+		if (!isOpen) return;
+		const event = props.event;
+		// A past interview moves to a day from today on.
+		const firstDay = workingDays(siteToday(), 1)[0];
+		day.value = event.date < firstDay ? firstDay : event.date;
+		start.value = null;
+		duration.value =
+			event.from_time && event.to_time
+				? Math.max(minutes(event.to_time) - minutes(event.from_time), 15)
+				: 60;
+		panel.value = event.panel.map(({ user, full_name, image }) => ({
+			user,
+			full_name,
+			image,
+		}));
+		reason.value = REASONS[0];
+		otherReason.value = "";
+		meetingType.value = event.meeting_type;
+		// The pasted link; an older Google Meet interview has its link as `meeting_link`.
+		meetingDetail.value = event.location ?? event.meeting_link ?? "";
+		notify.value = true;
+		note.value = "";
+	},
+	{ immediate: true }
+);
+
+/** What the meeting type still needs (a link, a number, an address). */
+// A booked interview keeps the meeting frappe_appointment made: only its time moves.
+const problem = computed(() =>
+	props.event.booked ? null : meetingProblem(meetingType.value, meetingDetail.value)
+);
+
+const addUser = ref<string | null>(null);
+watch(addUser, async (user) => {
+	if (!user) return;
+	addUser.value = null;
+	if (panel.value.some((person) => person.user === user)) return;
+	panel.value = [...panel.value, await personOf(user)];
+});
+const users = computed(() => panel.value.map((person) => person.user));
+const names = computed(() =>
+	Object.fromEntries(panel.value.map((person) => [person.user, person.full_name]))
+);
+
+const current = computed(
+	() =>
+		`${longDate(props.event.date)}${
+			props.event.from_time
+				? ` · ${timeRange(props.event.from_time, props.event.to_time)}`
+				: ""
+		}`
+);
+const summary = computed(() => {
+	if (start.value == null) return "Pick a time";
+	const when = `New time: ${weekdayDate(day.value)} · ${timeRange(
+		clock(start.value),
+		clock(start.value + duration.value)
+	)}`;
+	if (problem.value) return problem.value;
+	return clash.value.length ? `${when} · ${clash.value.join(", ")} will have a clash` : when;
+});
+const saveLabel = computed(() =>
+	clash.value.length
+		? "Reschedule anyway"
+		: notify.value
+		? "Reschedule and notify"
+		: "Reschedule"
+);
+const firstName = computed(() => props.event.applicant_name.split(" ")[0]);
+const notifyText = computed(() => {
+	const others = props.event.panel.length;
+	const who = `${props.event.applicant_name} and ${others} ${
+		others === 1 ? "panelist" : "panelists"
+	}`;
+	return props.event.invited
+		? `${who} get an updated invite`
+		: `${who} get an email with the new time`;
+});
+const reasonText = computed(() =>
+	reason.value === "Other" ? otherReason.value.trim() : reason.value
+);
+const reasonOptions = REASONS.map((label) => ({ label, value: label }));
+
+const saving = ref(false);
+async function save() {
+	if (start.value == null || !panel.value.length || !reasonText.value) return;
+	saving.value = true;
+	try {
+		const result = await rescheduleInterview({
+			interview: props.event.name,
+			scheduled_on: day.value,
+			from_time: clock(start.value),
+			to_time: clock(start.value + duration.value),
+			interviewers: users.value,
+			reason: reasonText.value,
+			note: note.value.trim() || null,
+			notify: notify.value,
+			meeting_type: meetingType.value,
+			location: meetingDetail.value || null,
+		});
+		// The Calendar shows the toast, with Undo: this dialog closes now.
+		open.value = false;
+		emit("rescheduled", result.date, notify.value);
+	} catch (error) {
+		showError(error, "Could not reschedule the interview");
+	} finally {
+		saving.value = false;
+	}
+}
+</script>
+
+<template>
+	<!-- The canvas "Calendar · Reschedule modal" board: one column, 672px wide. -->
+	<Dialog v-model:open="open" title="Reschedule interview" size="2xl" :dismissible="!saving">
+		<Dialog.Description class="-mt-2 mb-1 text-p-base text-ink-gray-6">
+			{{ [event.applicant_name, event.round].filter(Boolean).join(" · ") }} · currently
+			<span class="line-through">{{ current }}</span>
+		</Dialog.Description>
+		<DialogBody>
+			<div class="flex flex-col gap-5 py-2">
+				<SlotPicker
+					v-model:day="day"
+					v-model:start="start"
+					v-model:duration="duration"
+					v-model:clash="clash"
+					variant="modal"
+					:users="users"
+					:names="names"
+					:applicant="event.job_applicant"
+					:applicant-name="event.applicant_name"
+					:exclude="event.name"
+				/>
+
+				<PanelTimeline
+					:day="day"
+					:start="start"
+					:duration="duration"
+					:panel="panel"
+					:exclude="event.name"
+					@remove="(user) => (panel = panel.filter((person) => person.user !== user))"
+				>
+					<template #add>
+						<div class="w-48">
+							<LinkCombobox
+								v-model="addUser"
+								doctype="User"
+								placeholder="Add interviewer"
+								hiring-first
+							/>
+						</div>
+					</template>
+				</PanelTimeline>
+
+				<div class="flex flex-col gap-1.5">
+					<span class="text-sm text-ink-gray-7">Reason</span>
+					<Select v-model="reason" :options="reasonOptions" aria-label="Reason" />
+				</div>
+				<div v-if="reason === 'Other'" class="-mt-1.5 flex flex-col gap-1.5">
+					<span class="text-sm text-ink-gray-7">Tell us more</span>
+					<TextInput
+						v-model="otherReason"
+						placeholder="e.g. Panel moved to a client visit"
+						aria-label="Tell us more"
+					/>
+				</div>
+
+				<p v-if="event.booked" class="text-p-sm text-ink-gray-6">
+					{{ firstName }} booked this time through Frappe Appointment, which moves the
+					meeting and emails everyone the new time.
+				</p>
+				<MeetingField
+					v-else
+					v-model:type="meetingType"
+					v-model:detail="meetingDetail"
+					row
+				/>
+
+				<div v-if="!event.booked" class="flex flex-col gap-2.5">
+					<Checkbox v-model="notify" label="Email the new time to everyone">
+						<template #description>{{ notifyText }}</template>
+					</Checkbox>
+					<div v-if="notify" class="ps-6">
+						<Textarea
+							v-model="note"
+							:rows="2"
+							:placeholder="`Add a note for ${firstName} (optional), e.g. Sorry for the change, the panel had a conflict`"
+							aria-label="Note"
+						/>
+					</div>
+				</div>
+			</div>
+		</DialogBody>
+
+		<template #actions>
+			<div class="flex items-center justify-between gap-2">
+				<span
+					class="min-w-0 truncate text-sm"
+					:class="clash.length || problem ? 'text-ink-amber-8' : 'text-ink-gray-6'"
+					>{{ summary }}</span
+				>
+				<span class="flex shrink-0 gap-2">
+					<Button label="Cancel" :disabled="saving" @click="open = false" />
+					<Button
+						variant="solid"
+						:label="saveLabel"
+						:disabled="
+							start == null || !panel.length || !reasonText || Boolean(problem)
+						"
+						:loading="saving"
+						@click="save"
+					/>
+				</span>
+			</div>
+		</template>
+	</Dialog>
+</template>

@@ -172,6 +172,11 @@ doc_events = {
 		"on_update_after_submit": _applicant_updated,
 		"on_trash": "next_hire.pipeline.on_applicant_trash",
 	},
+	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
+	"Event": {
+		"after_insert": "next_hire.integrations.frappe_appointment.link_booking",
+		"on_update": "next_hire.integrations.frappe_appointment.link_booking",
+	},
 }
 
 # Scheduled Tasks

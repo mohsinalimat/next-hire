@@ -5,6 +5,7 @@ import LinkCombobox from "../LinkCombobox.vue";
 import RichTextField from "../jobs/RichTextField.vue";
 import RecordTable from "./RecordTable.vue";
 import StagesEditor from "../jobs/StagesEditor.vue";
+import AttachField from "./AttachField.vue";
 import { JOB_OPENING_STAGE } from "../../constants";
 import type { StageRow } from "../../data/jobForm";
 import SettingsField from "./SettingsField.vue";
@@ -34,7 +35,16 @@ const CodeField = defineAsyncComponent({
 	},
 });
 
-const TEXT_TYPES = ["Data", "Dynamic Link", "Datetime", "Time", "Phone", "Password", "Read Only"];
+const TEXT_TYPES = [
+	"Data",
+	"Dynamic Link",
+	"Datetime",
+	"Time",
+	"Phone",
+	"Password",
+	"Read Only",
+	"Color",
+];
 const NUMBER_TYPES = ["Int", "Float", "Currency", "Percent"];
 const LONG_TEXT_TYPES = ["Small Text", "Text", "Long Text"];
 const CODE_TYPES = ["Code", "HTML Editor", "JSON", "Markdown Editor"];
@@ -51,6 +61,7 @@ const kind = computed(() => {
 	if (t === "Date") return "date";
 	if (t === "Rating") return "rating";
 	if (t === "HTML") return "html";
+	if (t === "Attach" || t === "Attach Image") return "attach";
 	if (t === "Table" || t === "Table MultiSelect") return "table";
 	if (RICH_TYPES.includes(t)) return "rich";
 	if (CODE_TYPES.includes(t)) return "code";
@@ -191,6 +202,13 @@ const html = computed(() => (typeof props.field.options === "string" ? props.fie
 			:class="cell"
 			:disabled="disabled"
 			@update:model-value="(date?: string) => (value = date || null)"
+		/>
+		<AttachField
+			v-else-if="kind === 'attach'"
+			:model-value="text || null"
+			:file-types="field.fieldtype === 'Attach Image' ? 'image/*' : undefined"
+			:disabled="disabled"
+			@update:model-value="(url: string | null) => (value = url)"
 		/>
 		<Rating v-else-if="kind === 'rating'" v-model="stars" :max="STARS" :disabled="disabled" />
 		<!-- A list of stages (a pipeline template) uses the job form's stage editor. -->

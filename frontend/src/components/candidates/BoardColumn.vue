@@ -30,7 +30,6 @@ const props = withDefaults(
 const emit = defineEmits<{ drop: [candidate: Candidate, from: string, to: string] }>();
 
 const CARDS = 10;
-const GOOD_RATING = 4;
 const DOTS: Record<string, string> = {
 	gray: "bg-surface-gray-6",
 	blue: "bg-surface-blue-6",
@@ -163,12 +162,6 @@ function onDrop(event: DragEvent) {
 							row.designation
 						}}</span>
 					</span>
-					<Badge
-						v-if="row.rating"
-						:theme="row.rating >= GOOD_RATING ? 'green' : 'gray'"
-						:label="`${row.rating}/5`"
-						class="tabular-nums"
-					/>
 				</span>
 				<Badge
 					v-if="showJob && row.job_title"

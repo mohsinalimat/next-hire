@@ -9,14 +9,20 @@ REDIRECT_STATUS = 302
 
 USER = "User"
 HAS_ROLE = "Has Role"
+# The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
+HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
 TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
 JOB_OFFER = "Job Offer"
+EMPLOYEE_REFERRAL = "Employee Referral"
+# Employee status of someone still working here.
+EMPLOYEE_ACTIVE = "Active"
 INTERVIEW = "Interview"
 INTERVIEW_FEEDBACK = "Interview Feedback"
 INTERVIEW_DETAIL = "Interview Detail"
 LEAVE_APPLICATION = "Leave Application"
+CURRENCY = "Currency"
 EMPLOYEE = "Employee"
 SKILL_ASSESSMENT = "Skill Assessment"
 COMMUNICATION = "Communication"
@@ -25,6 +31,7 @@ FILE = "File"
 VERSION = "Version"
 EVENT = "Event"
 EVENT_PARTICIPANTS = "Event Participants"
+GOOGLE_CALENDAR = "Google Calendar"
 EMAIL_TEMPLATE = "Email Template"
 HR_SETTINGS = "HR Settings"
 STAFFING_PLAN = "Staffing Plan"
@@ -40,6 +47,7 @@ INTERVIEW_TYPE_PANEL = "Interviewer"
 # Next Hire's own doctypes.
 NEXT_HIRE_SETTINGS = "Next Hire Settings"
 INTERVIEW_STAGE = "Interview Stage"
+REJECTION_REASON = "Rejection Reason"
 JOB_OPENING_STAGE = "Job Opening Stage"
 APPLICATION_FORM_FIELD = "Application Form Field"
 STAGE_LOG = "Stage Log"
@@ -66,6 +74,7 @@ APP_DOCTYPES = (
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_QUESTION,
 	EMAIL_TEMPLATE,
+	REJECTION_REASON,
 )
 
 # Stock HRMS recruitment doctypes. A ToDo linked to one of these is a hiring task.
@@ -74,7 +83,7 @@ HIRING_DOCTYPES = (
 	"Job Requisition",
 	JOB_OPENING,
 	JOB_APPLICANT,
-	"Employee Referral",
+	EMPLOYEE_REFERRAL,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	JOB_OFFER,
@@ -96,6 +105,20 @@ INTERVIEW_CLEARED = "Cleared"
 INTERVIEW_CANCELLED = "Cancelled"
 # An interview in these states still waits for a decision.
 INTERVIEW_UNDECIDED = ("Pending", "Under Review")
+
+# Where an interview happens, kept on its Event (`custom_nh_meeting_type`): the
+# providers frappe_appointment has (Google Meet, Zoom, Custom as Other link: Teams or
+# any other tool). HR pastes the link for each; Next Hire creates none. It is kept in
+# the Event's location.
+MEETING_TYPES = ("google_meet", "zoom", "link")
+
+# frappe_appointment, the optional open-source app for candidate self-booking and Zoom
+# (`next_hire/integrations/frappe_appointment.py`). Next Hire works without it.
+FRAPPE_APPOINTMENT = "frappe_appointment"
+APPOINTMENT_GROUP = "Appointment Group"
+USER_APPOINTMENT_AVAILABILITY = "User Appointment Availability"
+# A booking page's public path, followed by the Appointment Group's name.
+BOOKING_PAGE_ROUTE = "/schedule/gr/"
 JOB_APPLICANT_OPEN = "Open"
 # HRMS sets the applicant to the offer status when the offer is accepted or rejected.
 JOB_APPLICANT_HIRED = "Accepted"

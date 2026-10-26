@@ -28,6 +28,7 @@ watch(
 const ICONS: Record<ActivityItem["kind"], string> = {
 	applied: "lucide-file-text",
 	status: "lucide-arrow-right-left",
+	stage: "lucide-milestone",
 	note: "lucide-sticky-note",
 	email: "lucide-mail",
 	interview: "lucide-calendar",
@@ -52,6 +53,8 @@ function action(item: ActivityItem): string {
 			return "applied";
 		case "status":
 			return "changed the status";
+		case "stage":
+			return "moved the candidate";
 		case "note":
 			return "added a note";
 		case "email":
@@ -150,6 +153,11 @@ function time(value: string): string {
 										:doctype="DocType.JOB_APPLICANT"
 										:status="item.to"
 									/>
+								</template>
+								<template v-else-if="item.kind === 'stage'">
+									<Badge theme="gray" :label="item.from" />
+									<span class="lucide-arrow-right size-3" aria-label="to" />
+									<Badge theme="gray" :label="item.to" />
 								</template>
 								<StatusBadge
 									v-else-if="item.kind === 'offer'"
