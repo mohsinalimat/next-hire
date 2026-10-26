@@ -2,7 +2,7 @@
 
 What this page shows, the endpoints it calls and how its numbers are calculated. Rules that apply to every page are in [docs/architecture.md](../../../../docs/architecture.md) and [docs/frontend.md](../../../../docs/frontend.md).
 
-Route: `/staffing-plans` (sidebar: Planning, as in HRMS's Recruitment sidebar; `/setup/staffing-plans` redirects here), for users who can read Staffing Plan. A plan is the stock HRMS Staffing Plan: the positions a company plans to fill per designation, for a period. A job follows a plan through its `staffing_plan` field.
+Route: `/staffing-plans` (sidebar: Planning, as in HRMS's Recruitment sidebar, for users who can read Staffing Plan. A plan is the stock HRMS Staffing Plan: the positions a company plans to fill per designation, for a period. A job follows a plan through its `staffing_plan` field.
 
 ## API
 
