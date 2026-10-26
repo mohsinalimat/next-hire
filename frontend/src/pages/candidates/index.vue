@@ -46,6 +46,17 @@ const search = useQueryState("q");
 // parameter (`job`), so the menu leaves that field out.
 const meta = useFilterMeta(DocType.JOB_APPLICANT, ["job_title"]);
 const { rows: conditions, complete } = useFilterConditions();
+// Older links (`?stage=Open`) meant the status: turn them into a Status row, unless
+// the link already has one.
+const legacyStatus = useQueryState("stage");
+if (legacyStatus.value) {
+	if (!conditions.value.some((row) => row.field === "status"))
+		conditions.value = [
+			...conditions.value,
+			{ field: "status", operator: "=", value: legacyStatus.value },
+		];
+	legacyStatus.value = "";
+}
 
 const filterRows = useFilterRows(
 	{

@@ -71,7 +71,7 @@ Put an endpoint's queries and calculations in its own API file, below the endpoi
 | `frontend/src/pages/job/` | Job page: `index.vue`, the summary strip and one component per tab, `utils/api.ts` (types, salary range) |
 | `frontend/src/pages/candidates/` | Candidates page: `index.vue`, the job menu and the bulk dialogs (`BulkEditDialog`, `BulkScheduleDialog`). The list, board and Filter menu are shared |
 | `frontend/src/pages/calendar/` | Calendar page: `index.vue`, one component per view, the side panel, the people menu, Schedule interview, Reschedule and Cancel, `utils/api.ts` (types, calls), `utils/dates.ts` (view ranges, event layout) and `utils/slots.ts` (free times) |
-| `frontend/src/pages/staffing-plans/` | Staffing plans page (`/setup/staffing-plans`) |
+| `frontend/src/pages/staffing-plans/` | Staffing plans page (`/staffing-plans`; the old `/setup/staffing-plans` redirects here with its query) |
 | `frontend/src/pages/setup/` | The other Setup pages, one component for every doctype of `SETUP_PAGES` (`data/setup.ts`) |
 | `frontend/src/components/setup/RecordDialog.vue` | The create and edit dialog of every Setup page: the record form, Save, Delete, and Submit and Cancel for a submittable doctype |
 | `frontend/src/pages/candidate/` | Candidate page: `index.vue`, the profile column, the candidate journey, one component per tab, the email dialog, `utils/api.ts` (types, `useCandidateCall`) |

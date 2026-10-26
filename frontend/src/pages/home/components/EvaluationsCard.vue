@@ -5,7 +5,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useHomeCall, type Evaluations } from "../utils/api";
-import { candidateRoute } from "../../../data/candidates";
+import { evaluationRoute } from "../utils/routes";
 import { useQueryState } from "../../../data/query";
 
 type Row = Evaluations["rows"][number];
@@ -89,10 +89,7 @@ const emptyText = computed(() =>
 						variant="subtle"
 						icon-left="lucide-circle-check"
 						label="Ready to decide"
-						:route="{
-							...candidateRoute(row.job_applicant),
-							query: { tab: 'evaluation' },
-						}"
+						:route="evaluationRoute(row)"
 					/>
 					<Badge v-else-if="!row.panel" label="No panel" />
 					<Badge v-else theme="amber" label="Waiting for panel" />

@@ -41,8 +41,10 @@ const resumePreview = computed(() => {
 });
 // The attached file can be gone (deleted, or its storage moved): check it before the
 // preview shows, so the tab never embeds the server's "Not Found" page. Only the
-// status is read; the download is cancelled.
-const resumeFile = ref<"checking" | "found" | "missing" | null>(null);
+// status is read; the download is cancelled. Only a 404 or 410 counts as missing: an
+// external file the browser may not probe (CORS) can still open, so it stays unknown.
+const resumeFile = ref<"checking" | "found" | "missing" | "unknown" | null>(null);
+const MISSING_STATUSES = [404, 410];
 watch(
 	() => props.candidate.resume_attachment,
 	async (url) => {
@@ -52,9 +54,13 @@ watch(
 		try {
 			const response = await fetch(url, { signal: controller.signal });
 			if (url !== props.candidate.resume_attachment) return;
-			resumeFile.value = response.ok ? "found" : "missing";
+			resumeFile.value = response.ok
+				? "found"
+				: MISSING_STATUSES.includes(response.status)
+				? "missing"
+				: "unknown";
 		} catch {
-			if (url === props.candidate.resume_attachment) resumeFile.value = "missing";
+			if (url === props.candidate.resume_attachment) resumeFile.value = "unknown";
 		} finally {
 			controller.abort();
 		}

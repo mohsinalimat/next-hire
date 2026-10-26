@@ -39,7 +39,10 @@ function ring(row: Row) {
 			<Button
 				variant="ghost"
 				label="View all →"
-				:route="{ name: 'Candidates', query: { stage: JobApplicantStatus.OPEN } }"
+				:route="{
+					name: 'Candidates',
+					query: { filters: JSON.stringify([['status', '=', JobApplicantStatus.OPEN]]) },
+				}"
 			/>
 		</template>
 		<DataState

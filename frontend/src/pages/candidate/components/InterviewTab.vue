@@ -5,7 +5,7 @@ import StatusBadge from "../../../components/StatusBadge.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
-import { DocType } from "../../../constants";
+import { DocType, InterviewStatus } from "../../../constants";
 import { canWrite } from "../../../data/boot";
 import { interviewRoute, scheduleRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
@@ -35,6 +35,14 @@ const selected = computed<Interview | null>(
 
 const scheduleTo = computed(() => scheduleRoute(props.name));
 const canSchedule = canWrite(DocType.INTERVIEW);
+// Where a row opens. The Calendar lists only dated interviews that are not cancelled:
+// an undated one opens Schedule interview (for users who can schedule), a cancelled
+// one has nowhere to open.
+function rowRoute(interview: Interview) {
+	if (interview.status === InterviewStatus.CANCELLED) return null;
+	if (!interview.date) return canSchedule ? scheduleTo.value : null;
+	return interviewRoute(interview.name, interview.date);
+}
 
 function tile(interview: Interview) {
 	if (!interview.date) return null;
@@ -104,9 +112,14 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 					class="relative flex items-center gap-3 px-3 py-2.5 hover:bg-surface-gray-1"
 				>
 					<RouterLink
-						:to="interviewRoute(interview.name, interview.date)"
+						v-if="rowRoute(interview)"
+						:to="rowRoute(interview)!"
 						class="absolute inset-0"
-						:aria-label="`Open ${interview.title || 'interview'} on the calendar`"
+						:aria-label="
+							interview.date
+								? `Open ${interview.title || 'interview'} on the calendar`
+								: `Schedule ${interview.title || 'the interview'}`
+						"
 					/>
 					<span
 						class="flex h-11 w-10 shrink-0 flex-col items-center justify-center rounded-4 border border-outline-gray-2 bg-surface-base"

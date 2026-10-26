@@ -69,18 +69,40 @@ class TestFrappeAppointment(IntegrationTestCase):
 			self.assertIn("fields", filters.get_filter_meta(doctype))
 
 	def test_scheduler_link_keeps_another_tools_link(self):
-		if not frappe_appointment.installed():
-			self.skipTest("frappe_appointment is not installed")
-		calendly = "https://calendly.com/acme/interview"
-		options = frappe_appointment.booking_page_options(calendly)
-		self.assertEqual(options[0], calendly)
-		# An encoded saved link to a listed page replaces it, so the page shows once.
-		first = frappe_appointment.booking_page_options(None)[0]
-		encoded = first.replace("|", "%7C")
-		with_encoded = frappe_appointment.booking_page_options(encoded)
+		# Fixed groups, so the test does not depend on the site's: one name has "|",
+		# which a saved link may encode.
+		groups = ["assignment | python interview", "hr call"]
+		with patch.object(frappe_appointment.frappe, "get_list", return_value=groups):
+			calendly = "https://calendly.com/acme/interview"
+			options = frappe_appointment.booking_page_options(calendly)
+			self.assertEqual(options[0], calendly)
+			# An encoded saved link to a listed page replaces it, so the page shows once.
+			first = frappe_appointment.booking_page_options(None)[0]
+			encoded = first.replace("|", "%7C").replace(" ", "%20")
+			self.assertNotEqual(encoded, first)
+			with_encoded = frappe_appointment.booking_page_options(encoded)
 		self.assertEqual(len(with_encoded), len(options) - 1)
 		self.assertIn(encoded, with_encoded)
 		self.assertTrue(all(url.startswith("http") for url in options))
-		form = records.get_record_form(INTERVIEW_TYPE)
-		field = next(f for f in form["fields"] if f.get("fieldname") == records.SCHEDULER_LINK)
-		self.assertEqual(field["fieldtype"], "Select")
+
+	def test_scheduler_link_is_a_picker_only_for_readers_of_groups(self):
+		if not frappe_appointment.installed():
+			self.skipTest("frappe_appointment is not installed")
+
+		def scheduler_link():
+			form = records.get_record_form(INTERVIEW_TYPE)
+			return next(f for f in form["fields"] if f.get("fieldname") == records.SCHEDULER_LINK)
+
+		with patch.object(
+			frappe_appointment, "booking_page_options", return_value=["https://x/schedule/gr/a"]
+		):
+			self.assertEqual(scheduler_link()["fieldtype"], "Select")
+		has_permission = frappe.has_permission
+		with patch.object(
+			records.frappe,
+			"has_permission",
+			side_effect=lambda doctype, *args, **kwargs: (
+				doctype != APPOINTMENT_GROUP and has_permission(doctype, *args, **kwargs)
+			),
+		):
+			self.assertNotEqual(scheduler_link()["fieldtype"], "Select")

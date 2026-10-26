@@ -63,6 +63,7 @@ export const InterviewStatus = {
   UNDER_REVIEW: "Under Review",
   CLEARED: "Cleared",
   REJECTED: "Rejected",
+  CANCELLED: "Cancelled",
 } as const;
 
 /** Interview statuses that wait for a decision: it can still be rescheduled or cancelled. */

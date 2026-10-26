@@ -6,7 +6,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { sendReminder, useHomeCall, type PendingFeedback } from "../utils/api";
-import { candidateRoute } from "../../../data/candidates";
+import { evaluationRoute } from "../utils/routes";
 import { plural } from "../../../data/format";
 
 const feedback = useHomeCall<PendingFeedback>("get_pending_feedback", () => ({ limit: 5 }));
@@ -44,17 +44,14 @@ function late(days: number): string {
 		>
 			<template #skeleton><SkeletonList :rows="4" lead="avatar" /></template>
 			<div class="flex flex-col">
-				<!-- The row opens the interview in Desk through a link under its content. -->
+				<!-- The row opens the evaluation through a link under its content. -->
 				<div
 					v-for="row in feedback.data?.rows"
 					:key="`${row.name}-${row.interviewer.user}`"
 					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
 				>
 					<RouterLink
-						:to="{
-							...candidateRoute(row.job_applicant),
-							query: { tab: 'evaluation' },
-						}"
+						:to="evaluationRoute(row)"
 						class="absolute inset-0"
 						:aria-label="`Open the evaluation of ${row.applicant_name}`"
 					/>

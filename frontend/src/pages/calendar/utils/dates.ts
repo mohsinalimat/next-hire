@@ -6,6 +6,13 @@ export type CalendarView = typeof VIEWS[number];
 
 export const AGENDA_DAYS = 14;
 
+/** A real day as YYYY-MM-DD: "2026-99-99" matches the pattern but is no date. */
+export function isIsoDay(value: string): boolean {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(value) && isoDate(parseDate(value)) === value
+  );
+}
+
 export function addDays(iso: string, days: number): string {
   const date = parseDate(iso);
   date.setDate(date.getDate() + days);
@@ -51,6 +58,8 @@ export function step(
 
 export function daysBetween(from: string, to: string): string[] {
   const days: string[] = [];
+  // An invalid day never moves forward: stop rather than loop forever.
+  if (!isIsoDay(from) || !isIsoDay(to)) return days;
   for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
   return days;
 }

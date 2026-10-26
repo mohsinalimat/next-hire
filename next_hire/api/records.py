@@ -15,6 +15,7 @@ from frappe import _
 from frappe.utils import cint
 
 from next_hire.constants import (
+	APPOINTMENT_GROUP,
 	BRANCH,
 	DESIGNATION,
 	DOCSTATUS_SUBMITTED,
@@ -325,8 +326,14 @@ def _form_fields(meta, doc) -> list[dict]:
 				fields.append({"fieldtype": df.fieldtype, "label": _(df.label)})
 			continue
 		field = _field(df, doc)
-		if df.fieldname == SCHEDULER_LINK and meta.name == INTERVIEW_TYPE and frappe_appointment.installed():
-			# Pick a booking page instead of pasting its link.
+		if (
+			df.fieldname == SCHEDULER_LINK
+			and meta.name == INTERVIEW_TYPE
+			and frappe_appointment.installed()
+			and frappe.has_permission(APPOINTMENT_GROUP, "read")
+		):
+			# Pick a booking page instead of pasting its link. Users who cannot read
+			# appointment groups keep the link field.
 			field.update(
 				fieldtype="Select",
 				options=frappe_appointment.booking_page_options(doc.get(SCHEDULER_LINK) if doc else None),

@@ -31,6 +31,7 @@ import {
 	AGENDA_DAYS,
 	VIEWS,
 	daysBetween,
+	isIsoDay,
 	step,
 	viewRange,
 	type CalendarView,
@@ -42,7 +43,7 @@ const today = siteToday();
 const view = useQueryState<CalendarView>("view", "week", VIEWS);
 const dateParam = useQueryState("date");
 const day = computed({
-	get: () => (/^\d{4}-\d{2}-\d{2}$/.test(dateParam.value) ? dateParam.value : today),
+	get: () => (isIsoDay(dateParam.value) ? dateParam.value : today),
 	set: (value: string) => (dateParam.value = value === today ? "" : value),
 });
 const weekends = useQueryState<"" | "1">("weekends", "", ["", "1"]);
