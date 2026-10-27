@@ -344,6 +344,7 @@ FORM_FIELDS = (
 	"custom_nh_benefits",
 	"custom_nh_pipeline_template",
 	"custom_nh_stages",
+	"custom_nh_reminder_email_template",
 	"custom_nh_application_form",
 	"custom_nh_assignment_required",
 	"custom_nh_assignment_instructions",

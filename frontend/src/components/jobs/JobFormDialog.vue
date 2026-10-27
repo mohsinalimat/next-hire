@@ -25,6 +25,7 @@ import RichTextField from "./RichTextField.vue";
 import ApplicationFormEditor from "./ApplicationFormEditor.vue";
 import {
 	DocType,
+	EMAIL_TEMPLATE,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	JobOpeningStatus,
 	LinkDocType,
@@ -774,6 +775,22 @@ async function save() {
 						@update:model-value="(rows) => setValue('custom_nh_stages', rows)"
 						:disabled="locked('custom_nh_stages')"
 					/>
+					<SettingsField
+						v-if="has('custom_nh_reminder_email_template')"
+						:label="label('custom_nh_reminder_email_template')"
+						description="Sent once to a stage's team for each candidate who stays in the stage past its time limit. A stage without a time limit or a team gets no reminder."
+						class="mt-4 sm:w-1/2"
+					>
+						<LinkCombobox
+							:model-value="values?.custom_nh_reminder_email_template ?? null"
+							:doctype="EMAIL_TEMPLATE"
+							placeholder="No reminder"
+							:disabled="locked('custom_nh_reminder_email_template')"
+							@update:model-value="
+								(value) => setValue('custom_nh_reminder_email_template', value)
+							"
+						/>
+					</SettingsField>
 				</TabPanel>
 
 				<TabPanel

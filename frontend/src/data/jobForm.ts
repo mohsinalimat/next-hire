@@ -99,6 +99,8 @@ export type JobFormValues = {
   /** The Interview Pipeline Template the stages were filled from. */
   custom_nh_pipeline_template: string | null;
   custom_nh_stages: StageRow[];
+  /** Sent to a stage's team about a candidate past the stage's time limit. */
+  custom_nh_reminder_email_template: string | null;
   custom_nh_application_form: QuestionRow[];
   [fieldname: string]: unknown;
 };
