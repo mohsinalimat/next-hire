@@ -98,11 +98,13 @@ function actionSub(action: Action): string {
 					"
 					aria-hidden="true"
 				/>
-				<span class="flex min-w-0 flex-col">
-					<span class="truncate text-base text-ink-gray-8">{{
+				<span class="flex min-w-0 flex-col gap-0.5">
+					<span class="break-words text-base text-ink-gray-8">{{
 						actionTitle(action)
 					}}</span>
-					<span class="truncate text-sm text-ink-gray-5">{{ actionSub(action) }}</span>
+					<span class="break-words text-sm text-ink-gray-5">{{
+						actionSub(action)
+					}}</span>
 				</span>
 			</button>
 		</div>

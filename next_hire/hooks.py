@@ -184,6 +184,8 @@ doc_events = {
 
 scheduler_events = {
 	"daily": ["next_hire.pipeline.send_overdue_reminders"],
+	# Who accepted the upcoming interviews' invites, read from Google.
+	"cron": {"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"]},
 }
 
 # Next Hire extension points

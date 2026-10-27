@@ -51,7 +51,7 @@ export type Interviews = {
 
 export type OutOfOffice = {
   total: number;
-  people: { employee: string; name: string }[];
+  people: { employee: string; name: string; image: string | null }[];
 };
 
 export type ApplicantsToReview = {

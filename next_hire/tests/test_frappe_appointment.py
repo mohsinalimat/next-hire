@@ -85,6 +85,48 @@ class TestFrappeAppointment(IntegrationTestCase):
 		self.assertIn(encoded, with_encoded)
 		self.assertTrue(all(url.startswith("http") for url in options))
 
+	def test_form_times_have_two_digit_hours(self):
+		from datetime import timedelta
+
+		time_field = {"fieldtype": "Time"}
+		self.assertEqual(records._form_value(time_field, timedelta(hours=9)), "09:00:00")
+		self.assertEqual(records._form_value(time_field, "9:05:00"), "09:05:00")
+		self.assertIsNone(records._form_value(time_field, None))
+		self.assertEqual(records._form_value({"fieldtype": "Data"}, "9:00"), "9:00")
+
+	def test_a_required_cell_left_empty_is_refused(self):
+		table = {
+			"label": "Appointment Time Slot",
+			"columns": [
+				{"fieldname": "day", "label": "Day", "fieldtype": "Select", "reqd": True},
+				{"fieldname": "start_time", "label": "Start Time", "fieldtype": "Time", "reqd": True},
+			],
+		}
+		records._check_required_cells(table, [{"day": "Monday", "start_time": "09:00:00"}])
+		with self.assertRaises(frappe.MandatoryError):
+			records._check_required_cells(table, [{"day": "Monday", "start_time": None}])
+
+	def test_booking_links_drop_the_default_port(self):
+		strip = frappe_appointment.without_default_port
+		self.assertEqual(strip("http://erp.localhost:80/schedule/gr/a"), "http://erp.localhost/schedule/gr/a")
+		self.assertEqual(
+			strip("https://erp.example.com:443/schedule/gr/a"), "https://erp.example.com/schedule/gr/a"
+		)
+		self.assertEqual(
+			strip("http://erp.localhost:8000/schedule/gr/a"), "http://erp.localhost:8000/schedule/gr/a"
+		)
+		with (
+			patch.object(frappe_appointment.frappe, "get_list", return_value=["hr-call"]),
+			patch.object(
+				frappe_appointment, "get_url", side_effect=lambda path: f"http://site.test:80{path}"
+			),
+		):
+			options = frappe_appointment.booking_page_options(None)
+			self.assertEqual(options, ["http://site.test/schedule/gr/hr-call"])
+			# A saved link with the default port is the same page: it shows once.
+			saved = "http://site.test:80/schedule/gr/hr-call"
+			self.assertEqual(frappe_appointment.booking_page_options(saved), [saved])
+
 	def test_scheduler_link_is_a_picker_only_for_readers_of_groups(self):
 		if not frappe_appointment.installed():
 			self.skipTest("frappe_appointment is not installed")

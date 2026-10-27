@@ -13,3 +13,22 @@ export function interviewRoute(name: string, date: string | null) {
 export function scheduleRoute(applicant: string) {
   return { name: "Calendar", query: { new: "1", applicant } };
 }
+
+/** How the candidate answered the invite, or booked the slot themselves. */
+export type CandidateReply =
+  | "accepted"
+  | "declined"
+  | "maybe"
+  | "booked"
+  | "no_reply";
+
+export const CANDIDATE_REPLY_BADGES: Record<
+  CandidateReply,
+  { label: string; theme: "green" | "red" | "amber" | "gray" }
+> = {
+  accepted: { label: "Accepted", theme: "green" },
+  booked: { label: "Booked", theme: "green" },
+  maybe: { label: "Maybe", theme: "amber" },
+  declined: { label: "Declined", theme: "red" },
+  no_reply: { label: "No reply", theme: "gray" },
+};

@@ -183,6 +183,7 @@ const nextName = computed(() => {
 						outOfOffice.data.people.map((person) => ({
 							key: person.employee,
 							name: person.name,
+							image: person.image,
 						}))
 					"
 					:total="outOfOffice.data.total"

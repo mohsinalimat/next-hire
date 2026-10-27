@@ -213,20 +213,29 @@ def get_out_of_office() -> dict:
 		order_by=None,
 	)
 	interviewers = {user for users in interview_panels(interviews).values() for user in users}
-	# Employee is read without its permissions: only the link from user to employee is
-	# used, to find the leave below, which is read with the user's permissions.
+	# Employee and Leave Application are read without their permissions, as the
+	# Calendar's free times do: only who is away today is returned, for the interviewers
+	# of interviews the user can read. Leave's status is permission level 1, which many
+	# sites give only to Leave Approver, so a permission-checked filter on it would fail.
 	employees = (
-		frappe.get_all(EMPLOYEE, filters={"user_id": ["in", list(interviewers)]}, pluck="name")
+		dict(
+			frappe.get_all(
+				EMPLOYEE,
+				filters={"user_id": ["in", list(interviewers)]},
+				fields=["name", "user_id"],
+				as_list=True,
+			)
+		)
 		if interviewers
-		else []
+		else {}
 	)
 	if not employees:
 		return {"total": 0, "people": []}
-	leaves = frappe.get_list(
+	leaves = frappe.get_all(
 		LEAVE_APPLICATION,
 		fields=["employee", "employee_name"],
 		filters=[
-			["employee", "in", employees],
+			["employee", "in", list(employees)],
 			["status", "=", LEAVE_APPROVED],
 			["from_date", "<=", current],
 			["to_date", ">=", current],
@@ -235,11 +244,17 @@ def get_out_of_office() -> dict:
 		order_by="employee_name asc",
 	)
 	people = {leave.employee: leave.employee_name for leave in leaves}
+	shown = list(people.items())[:MAX_OUT_OF_OFFICE_PEOPLE]
+	users = user_info(employees[employee] for employee, _name in shown)
 	return {
 		"total": len(people),
 		"people": [
-			{"employee": employee, "name": name}
-			for employee, name in list(people.items())[:MAX_OUT_OF_OFFICE_PEOPLE]
+			{
+				"employee": employee,
+				"name": name,
+				"image": users.get(employees[employee], {}).get("image"),
+			}
+			for employee, name in shown
 		],
 	}
 

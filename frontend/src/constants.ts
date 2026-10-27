@@ -91,6 +91,7 @@ export const JOB_APPLICANT_SOURCE = "Job Applicant Source";
 /** Not app doctypes: read by the Settings dialog through its own API. */
 export const INTERVIEW_STAGE = "Interview Stage";
 export const INTERVIEW_TYPE = "Interview Type";
+export const SCHEDULER_LINK = "custom_nh_scheduler_link";
 export const INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template";
 /** The child table of a job's stages and of a pipeline template's. */
 export const JOB_OPENING_STAGE = "Job Opening Stage";

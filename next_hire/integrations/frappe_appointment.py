@@ -15,13 +15,14 @@ Next Hire never writes frappe_appointment's own fields (`custom_meeting_provider
 `custom_meet_link`, `custom_meet_data`): they drive its Zoom and Google calls.
 """
 
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import frappe
 from frappe.utils import get_datetime, get_time, get_url, getdate
 
 from next_hire.constants import (
 	APPOINTMENT_GROUP,
+	APPOINTMENT_GROUP_MEMBER,
 	BOOKING_PAGE_ROUTE,
 	EVENT,
 	FRAPPE_APPOINTMENT,
@@ -57,7 +58,51 @@ def app_doctypes() -> tuple[str, ...]:
 
 def booking_page_url(group: str) -> str:
 	"""A booking page's public link."""
-	return get_url(f"{BOOKING_PAGE_ROUTE}{group}")
+	return without_default_port(get_url(f"{BOOKING_PAGE_ROUTE}{group}"))
+
+
+def without_default_port(url: str) -> str:
+	"""The URL without ":80" on http or ":443" on https. A site without `host_name`
+	gets the web server port in `get_url()`, and a candidate's link should not show it."""
+	parts = urlsplit(url)
+	if (parts.scheme, parts.port) in (("http", 80), ("https", 443)):
+		return urlunsplit(parts._replace(netloc=parts.hostname or ""))
+	return url
+
+
+def group_of(link: str | None) -> str | None:
+	"""The Appointment Group a booking page link points to, when it exists."""
+	if not link or BOOKING_PAGE_ROUTE not in link:
+		return None
+	name = unquote(urlsplit(link).path.split(BOOKING_PAGE_ROUTE, 1)[-1].strip("/"))
+	return name if name and frappe.db.exists(APPOINTMENT_GROUP, name) else None
+
+
+def panel_check(interviewers: list[str], group: str) -> dict:
+	"""How an Interview Type's panel differs from the members of its booking page. A
+	booking invites only the group's members, and free times count only its mandatory
+	members, so the two lists should hold the same people:
+
+	- `not_in_group`: on the panel, not in the group: they get no invite to a booking.
+	- `not_mandatory`: on the panel and in the group, not mandatory: their calendar is
+	  not checked for free times.
+	- `not_on_panel`: in the group, not on the panel: invited, but owe no feedback.
+
+	The caller checks that the user may read `group` (`group_of` finds it from a link)."""
+	members = frappe.get_all(
+		APPOINTMENT_GROUP_MEMBER,
+		filters={"parent": group, "parenttype": APPOINTMENT_GROUP},
+		fields=["user", "is_mandatory"],
+	)
+	in_group = {row.user for row in members if row.user}
+	mandatory = {row.user for row in members if row.user and row.is_mandatory}
+	panel = {user for user in interviewers if user}
+	return {
+		"group": group,
+		"not_in_group": sorted(panel - in_group),
+		"not_mandatory": sorted((panel & in_group) - mandatory),
+		"not_on_panel": sorted(in_group - panel),
+	}
 
 
 def booking_page_options(current: str | None) -> list[str]:
@@ -71,9 +116,10 @@ def booking_page_options(current: str | None) -> list[str]:
 	]
 	if not current:
 		return urls
-	# A saved link may encode the name ("assignment-%7C-python-interview"): it is the
-	# same page, kept as saved so the choice shows once.
-	same = next((url for url in urls if unquote(url) == unquote(current)), None)
+	# A saved link may encode the name ("assignment-%7C-python-interview") or carry the
+	# default port: it is the same page, kept as saved so the choice shows once.
+	saved = unquote(without_default_port(current))
+	same = next((url for url in urls if unquote(url) == saved), None)
 	if same:
 		return [current if url == same else url for url in urls]
 	return [current, *urls]

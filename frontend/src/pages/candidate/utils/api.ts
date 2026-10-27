@@ -1,15 +1,17 @@
 import { formatNumber } from "../../../data/format";
 import { useCachedCall } from "../../../data/call";
 import type { Person } from "../../../data/people";
+import type { CandidateReply } from "../../../data/interviews";
 
 const API = "next_hire.api.candidate.";
 
 /** Calls one Candidate page endpoint, and again every time its params change. See `useCachedCall`. */
 export function useCandidateCall<T>(
   method: string,
-  params: () => Record<string, unknown>
+  params: () => Record<string, unknown>,
+  enabled?: () => boolean
 ) {
-  return useCachedCall<T>(API + method, params);
+  return useCachedCall<T>(API + method, params, enabled);
 }
 
 export type Email = {
@@ -22,6 +24,21 @@ export type Email = {
   recipients: string | null;
   subject: string | null;
   text: string | null;
+  /** The Communication: "Read more" loads it whole (`get_email`). */
+  name: string;
+  /** The text is cut. */
+  more: boolean;
+};
+
+/** One email in full, for "Read more". `message` is sanitized HTML. */
+export type FullEmail = {
+  on: string;
+  sent: boolean;
+  sender: string | null;
+  sender_email: string | null;
+  recipients: string | null;
+  subject: string | null;
+  message: string;
 };
 
 export type Candidate = {
@@ -93,7 +110,7 @@ export type MatchResult = {
   missing?: string[];
 };
 
-export type PanelMember = Person & { submitted: boolean };
+export type PanelMember = Person & { submitted: boolean; accepted: boolean };
 
 export type Feedback = {
   name: string;
@@ -114,6 +131,7 @@ export type Interview = {
   status: string;
   upcoming: boolean;
   rating: number | null;
+  candidate_reply: CandidateReply | null;
   panel: PanelMember[];
   feedback: Feedback[];
 };

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
-import { Avatar, Badge } from "frappe-ui";
+import { computed, ref, watch } from "vue";
+import { Avatar, Badge, Button } from "frappe-ui";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
+import EmailReadDialog from "./EmailReadDialog.vue";
 import { DocType } from "../../../constants";
 import { daysAgo, parseDate, shortDate, timeLabel } from "../../../data/format";
 import { RESULT_THEMES, useCandidateCall, type Activity, type ActivityItem } from "../utils/api";
@@ -85,6 +86,15 @@ const groups = computed(() => {
 	}
 	return groups;
 });
+
+// An email's text shows 4 lines: longer ones, or ones the server cut, offer "Read more".
+const LONG_EMAIL = 300;
+const reading = ref<string | null>(null);
+const readOpen = ref(false);
+function read(communication: string) {
+	reading.value = communication;
+	readOpen.value = true;
+}
 
 function time(value: string): string {
 	return timeLabel(parseDate(value).toTimeString().slice(0, 5));
@@ -206,6 +216,14 @@ function time(value: string): string {
 								<p v-if="item.text" class="line-clamp-4 text-p-sm text-ink-gray-7">
 									{{ item.text }}
 								</p>
+								<Button
+									v-if="item.more || (item.text?.length ?? 0) > LONG_EMAIL"
+									class="self-start"
+									variant="ghost"
+									size="sm"
+									label="Read more"
+									@click="read(item.name)"
+								/>
 							</div>
 
 							<p
@@ -232,5 +250,6 @@ function time(value: string): string {
 				Showing the latest {{ LIMIT }} items.
 			</p>
 		</div>
+		<EmailReadDialog v-model:open="readOpen" :name="name" :communication="reading" />
 	</div>
 </template>

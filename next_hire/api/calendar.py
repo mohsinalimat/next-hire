@@ -19,6 +19,7 @@ from frappe.utils import cint, formatdate, get_datetime, getdate, now_datetime
 
 from next_hire.api.integrations import connected_calendars
 from next_hire.constants import (
+	APPOINTMENT_GROUP,
 	COMMUNICATION,
 	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
@@ -37,10 +38,12 @@ from next_hire.constants import (
 	LEAVE_APPLICATION,
 	LEAVE_APPROVED,
 	MEETING_TYPES,
+	SCHEDULER_LINK,
 	USER,
 )
 from next_hire.email import send_template
-from next_hire.integrations import frappe_appointment
+from next_hire.integrations import frappe_appointment, invite_replies
+from next_hire.integrations.invite_replies import interview_event as _interview_event
 from next_hire.pipeline import job_stages, stage_interview
 from next_hire.settings import get_settings
 from next_hire.utils import (
@@ -48,6 +51,7 @@ from next_hire.utils import (
 	Period,
 	accepted_invites,
 	as_time,
+	candidate_replies,
 	check_once_a_day,
 	check_read,
 	clock_time,
@@ -134,6 +138,7 @@ def get_events(from_date: str, to_date: str) -> dict:
 	panels = interview_panels(names)
 	people = user_info(user for users in panels.values() for user in users)
 	accepted = accepted_invites(names)
+	replies = candidate_replies(names)
 	submitted = submitted_feedback(names)
 	meetings = _meetings(names)
 	rounds = interview_rounds(rows)
@@ -169,6 +174,7 @@ def get_events(from_date: str, to_date: str) -> dict:
 				"from_time": clock_time(row.from_time),
 				"to_time": clock_time(row.to_time),
 				**meetings.get(row.name, NO_MEETING),
+				"candidate_reply": replies.get(row.name),
 				"panel": [
 					{
 						**people[user],
@@ -688,6 +694,64 @@ def _block(day, from_time, to_time) -> dict | None:
 	return {"date": str(day), "from": start.strftime("%H:%M"), "to": end.strftime("%H:%M")}
 
 
+@frappe.whitelist(methods=["GET"])
+def get_booking_panel_check(
+	interview_type: str | None = None,
+	scheduler_link: str | None = None,
+	interviewers: str | None = None,
+) -> dict | None:
+	"""How an Interview Type's panel differs from the members of its booking page (see
+	`frappe_appointment.panel_check`), with the people's names. With `interview_type`,
+	its saved panel and link; else `interviewers` (a JSON list of users) and
+	`scheduler_link`, for a form being edited. None when frappe_appointment is not
+	installed, the link is not a booking page, or the user cannot read that page."""
+	check_read(INTERVIEW_TYPE)
+	if not frappe_appointment.installed():
+		return None
+	if interview_type:
+		frappe.has_permission(INTERVIEW_TYPE, "read", doc=interview_type, throw=True)
+		scheduler_link = frappe.db.get_value(INTERVIEW_TYPE, interview_type, SCHEDULER_LINK)
+		users = frappe.get_all(
+			INTERVIEW_TYPE_PANEL,
+			filters={"parent": interview_type, "parenttype": INTERVIEW_TYPE},
+			pluck="user",
+		)
+	else:
+		users = frappe.parse_json(interviewers) if interviewers else []
+		if not isinstance(users, list) or not all(isinstance(user, str) for user in users):
+			frappe.throw(_("Interviewers must be a list of users"))
+	group = frappe_appointment.group_of(scheduler_link)
+	if not group or not frappe.has_permission(APPOINTMENT_GROUP, "read", doc=group):
+		return None
+	check = frappe_appointment.panel_check(users, group)
+	return {
+		**check,
+		"people": user_info(check["not_in_group"] + check["not_mandatory"] + check["not_on_panel"]),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def refresh_replies(interview: str) -> dict:
+	"""Read who accepted the interview's invite from Google now, when the user opens the
+	interview. `changed` tells the page to load the interview again."""
+	frappe.has_permission(INTERVIEW, "read", doc=interview, throw=True)
+	return {"changed": invite_replies.sync_interview(interview)}
+
+
+@frappe.whitelist(methods=["POST"])
+def respond_to_invite(interview: str, attending: str = "Yes") -> dict:
+	"""The user's own reply to an interview's invite, for an interview they are on the
+	panel of: kept on its Event and sent to Google through their connected calendar.
+	`google` is False when Google could not get it (no connected calendar)."""
+	if attending not in invite_replies.ATTENDING_TO_GOOGLE:
+		frappe.throw(_("Reply Yes, No or Maybe"))
+	frappe.has_permission(INTERVIEW, "read", doc=interview, throw=True)
+	user = frappe.session.user
+	if user not in interview_panels([interview]).get(interview, []):
+		frappe.throw(_("You are not on the panel of this interview"), frappe.PermissionError)
+	return {"attending": attending, "google": invite_replies.respond(interview, user, attending)}
+
+
 @frappe.whitelist(methods=["POST"])
 def schedule_interview(
 	applicant: str,
@@ -953,15 +1017,6 @@ def _save_quietly(event) -> None:
 			_("Google Calendar could not update the interview, error code {0}").format(err.resp.status)
 		)
 	event.db_set("google_meet_link", body.get("hangoutLink"), update_modified=False)
-
-
-def _interview_event(interview: str) -> str | None:
-	"""The interview's Event: the newest, if an older one is still linked."""
-	return frappe.db.get_value(
-		EVENT,
-		{"reference_doctype": INTERVIEW, "reference_docname": interview},
-		order_by="creation desc",
-	)
 
 
 def _google_calendar() -> str | None:

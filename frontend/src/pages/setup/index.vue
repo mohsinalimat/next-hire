@@ -17,7 +17,7 @@ import {
 	type FilterField,
 } from "../../data/filters";
 import { useQueryState } from "../../data/query";
-import { relativeTime, shortDate } from "../../data/format";
+import { durationLabel, relativeTime, shortDate } from "../../data/format";
 import { useListCount, usePagedCall } from "../../data/paged";
 import {
 	GET_RECORDS,
@@ -100,6 +100,7 @@ function cell(row: RecordListRow, fieldname: string): string {
 	const fieldtype = fieldtypes.value.get(fieldname);
 	if (fieldtype === "Check") return value ? "Yes" : "No";
 	if (fieldtype === "Date" || fieldtype === "Datetime") return shortDate(String(value));
+	if (fieldtype === "Duration") return durationLabel(Number(value));
 	return String(value);
 }
 

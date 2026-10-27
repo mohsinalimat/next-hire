@@ -43,6 +43,7 @@ BRANCH = "Branch"
 INTERVIEW_TYPE = "Interview Type"
 # The panel table of an Interview Type (a child doctype, not the Interviewer role).
 INTERVIEW_TYPE_PANEL = "Interviewer"
+SCHEDULER_LINK = "custom_nh_scheduler_link"
 
 # Next Hire's own doctypes.
 NEXT_HIRE_SETTINGS = "Next Hire Settings"
@@ -116,6 +117,8 @@ MEETING_TYPES = ("google_meet", "zoom", "link")
 # (`next_hire/integrations/frappe_appointment.py`). Next Hire works without it.
 FRAPPE_APPOINTMENT = "frappe_appointment"
 APPOINTMENT_GROUP = "Appointment Group"
+# An Appointment Group's member rows (frappe_appointment).
+APPOINTMENT_GROUP_MEMBER = "Members"
 USER_APPOINTMENT_AVAILABILITY = "User Appointment Availability"
 # A booking page's public path, followed by the Appointment Group's name.
 BOOKING_PAGE_ROUTE = "/schedule/gr/"

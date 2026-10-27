@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, h } from "vue";
-import { Checkbox, DatePicker, Rating, Select, Textarea, TextInput } from "frappe-ui";
+import { Checkbox, DatePicker, Rating, Select, Textarea, TextInput, TimePicker } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import RichTextField from "../jobs/RichTextField.vue";
 import RecordTable from "./RecordTable.vue";
@@ -11,6 +11,7 @@ import type { StageRow } from "../../data/jobForm";
 import SettingsField from "./SettingsField.vue";
 import { showError } from "../../data/notify";
 import type { RecordField } from "../../data/records";
+import { durationLabel } from "../../data/format";
 
 /**
  * One field of a record form, drawn with the frappe-ui control for its Desk field type.
@@ -35,22 +36,17 @@ const CodeField = defineAsyncComponent({
 	},
 });
 
-const TEXT_TYPES = [
-	"Data",
-	"Dynamic Link",
-	"Datetime",
-	"Time",
-	"Phone",
-	"Password",
-	"Read Only",
-	"Color",
-];
+const TEXT_TYPES = ["Data", "Dynamic Link", "Datetime", "Phone", "Password", "Read Only", "Color"];
 const NUMBER_TYPES = ["Int", "Float", "Currency", "Percent"];
 const LONG_TEXT_TYPES = ["Small Text", "Text", "Long Text"];
 const CODE_TYPES = ["Code", "HTML Editor", "JSON", "Markdown Editor"];
 const RICH_TYPES = ["Text Editor"];
 // Stars: Desk stores a Rating as a fraction, 0 to 1.
 const STARS = 5;
+
+const TIME_INTERVAL = 15;
+
+const DURATION_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480];
 
 const type = computed(() => props.field.fieldtype);
 const kind = computed(() => {
@@ -59,6 +55,8 @@ const kind = computed(() => {
 	if (t === "Select") return "select";
 	if (t === "Link") return "link";
 	if (t === "Date") return "date";
+	if (t === "Time") return "time";
+	if (t === "Duration") return "duration";
 	if (t === "Rating") return "rating";
 	if (t === "HTML") return "html";
 	if (t === "Attach" || t === "Attach Image") return "attach";
@@ -101,6 +99,33 @@ const NOT_SET = "__not_set__";
 const selected = computed({
 	get: () => (value.value ? String(value.value) : NOT_SET),
 	set: (next: string) => (value.value = next === NOT_SET ? null : next),
+});
+/** "9:5", "09:05" or "09:05:00" as "09:05:00"; null when it is not a time. */
+function asClock(text: unknown): string | null {
+	const match = /^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/.exec(String(text ?? "").trim());
+	if (!match) return null;
+	const [hours, minutes, seconds = "0"] = match.slice(1);
+	if (Number(hours) > 23 || Number(minutes) > 59 || Number(seconds) > 59) return null;
+	return [hours, minutes, seconds].map((part) => part.padStart(2, "0")).join(":");
+}
+/** Desk stores a Time as "HH:mm:ss"; the picker works in "HH:mm". */
+const clock = computed({
+	get: () => asClock(value.value)?.slice(0, 5),
+	set: (next: string | undefined) => (value.value = next ? asClock(next) : null),
+});
+/** A Duration is stored in seconds and picked from common lengths. */
+const durationOptions = computed(() => {
+	const seconds = DURATION_MINUTES.map((minutes) => minutes * 60);
+	const saved = Number(value.value);
+	if (value.value != null && value.value !== "" && !seconds.includes(saved)) seconds.push(saved);
+	const choices = seconds
+		.sort((a, b) => a - b)
+		.map((length) => ({ label: durationLabel(length), value: String(length) }));
+	return props.required ? choices : [{ label: "Not set", value: NOT_SET }, ...choices];
+});
+const duration = computed({
+	get: () => (value.value == null || value.value === "" ? NOT_SET : String(Number(value.value))),
+	set: (next: string) => (value.value = next === NOT_SET ? null : Number(next)),
 });
 const stars = computed({
 	get: () => Math.round(Number(value.value ?? 0) * STARS),
@@ -195,6 +220,22 @@ const html = computed(() => (typeof props.field.options === "string" ? props.fie
 			placeholder="Not set"
 			class="w-full min-w-0"
 			:disabled="disabled"
+		/>
+		<TimePicker
+			v-else-if="kind === 'time'"
+			v-model="clock"
+			:interval="TIME_INTERVAL"
+			:class="cell"
+			:disabled="disabled"
+			:aria-label="bare ? field.label : undefined"
+		/>
+		<Select
+			v-else-if="kind === 'duration'"
+			v-model="duration"
+			:options="durationOptions"
+			:class="cell"
+			:disabled="disabled"
+			:aria-label="bare ? field.label : undefined"
 		/>
 		<DatePicker
 			v-else-if="kind === 'date'"

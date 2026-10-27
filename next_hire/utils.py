@@ -336,29 +336,29 @@ def check_once_a_day(doctype: str, name: str, email: str, template: str) -> None
 def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
 	"""The (interview, interviewer) pairs who accepted the calendar invite.
 
-	Reads the stock Event linked to the interview (`reference_doctype` Interview) and
-	its participants marked Attending "Yes". Event and its participants are read
-	without their permissions, the same as `submitted_feedback`: only who accepted
-	is returned, for interviews the user can read.
+	Reads the stock Event linked to the interview (`reference_doctype` Interview): its
+	participants marked Attending "Yes", and its owner when the Event's own Attending is
+	"Yes" (Frappe keeps the owner's reply there, not in a participant row). Event and its
+	participants are read without their permissions, the same as `submitted_feedback`:
+	only who accepted is returned, for interviews the user can read.
 	"""
 	if not interview_names:
 		return set()
-	events = {
-		row.name: row.reference_docname
-		for row in frappe.get_all(
-			EVENT,
-			fields=["name", "reference_docname"],
-			filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
-		)
-	}
+	rows = frappe.get_all(
+		EVENT,
+		fields=["name", "reference_docname", "owner", "attending"],
+		filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
+	)
+	events = {row.name: row.reference_docname for row in rows}
 	if not events:
 		return set()
-	rows = frappe.get_all(
+	owners = {(row.reference_docname, row.owner) for row in rows if row.attending == EVENT_ATTENDING}
+	participants = frappe.get_all(
 		EVENT_PARTICIPANTS,
 		fields=["parent", "email"],
 		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": EVENT_ATTENDING},
 	)
-	emails = {row.email for row in rows if row.email}
+	emails = {row.email for row in participants if row.email}
 	users = (
 		dict(
 			frappe.get_all(
@@ -368,7 +368,60 @@ def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
 		if emails
 		else {}
 	)
-	return {(events[row.parent], users.get(row.email, row.email)) for row in rows}
+	return owners | {(events[row.parent], users.get(row.email, row.email)) for row in participants}
+
+
+CANDIDATE_REPLIES = {"Yes": "accepted", "No": "declined", "Maybe": "maybe"}
+# frappe_appointment's Event fields that mark a slot the candidate booked.
+BOOKING_FIELDS = ("custom_appointment_group", "custom_user_calendar")
+
+
+def candidate_replies(interview_names: list[str]) -> dict[str, str]:
+	"""How the candidate answered each interview's invite, by interview: "accepted",
+	"declined" or "maybe" from their participant row on the interview's Event, else
+	"booked" when they booked the slot on a frappe_appointment booking page, else
+	"no_reply" when they are invited. An interview without an Event, or whose Event
+	does not invite the candidate, is left out.
+
+	Event and its participants are read without their permissions, as
+	`accepted_invites` does: only the candidate's reply is returned, for interviews the
+	user can read."""
+	if not interview_names:
+		return {}
+	meta = frappe.get_meta(EVENT)
+	booking = [field for field in BOOKING_FIELDS if meta.has_field(field)]
+	rows = frappe.get_all(
+		EVENT,
+		fields=["name", "reference_docname", *booking],
+		filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
+		order_by="creation asc",
+	)
+
+	events = {row.reference_docname: row for row in rows}
+	if not events:
+		return {}
+	attending = {
+		row.parent: row.attending
+		for row in frappe.get_all(
+			EVENT_PARTICIPANTS,
+			fields=["parent", "attending"],
+			filters={
+				"parent": ["in", [row.name for row in events.values()]],
+				"parenttype": EVENT,
+				"reference_doctype": JOB_APPLICANT,
+			},
+		)
+	}
+	replies = {}
+	for interview, event in events.items():
+		reply = CANDIDATE_REPLIES.get(attending.get(event.name) or "")
+		if reply:
+			replies[interview] = reply
+		elif any(event.get(field) for field in booking):
+			replies[interview] = "booked"
+		elif event.name in attending:
+			replies[interview] = "no_reply"
+	return replies
 
 
 def as_time(value) -> time | None:

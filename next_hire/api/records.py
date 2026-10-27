@@ -25,13 +25,14 @@ from next_hire.constants import (
 	INTERVIEW_TYPE,
 	JOB_OFFER,
 	REJECTION_REASON,
+	SCHEDULER_LINK,
 	SKILL,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
 	TODO,
 )
 from next_hire.integrations import frappe_appointment
-from next_hire.utils import MAX_LIST_ROWS, count, field_filters, list_count, page_size, paged
+from next_hire.utils import MAX_LIST_ROWS, as_time, count, field_filters, list_count, page_size, paged
 
 # The Setup pages' doctypes, in the sidebar's order.
 RECORD_DOCTYPES = (
@@ -52,8 +53,6 @@ FORM_DOCTYPES = (*RECORD_DOCTYPES, *IN_PLACE_DOCTYPES, STAFFING_PLAN)
 GROUP_TYPES = ("Section Break", "Tab Break")
 LAYOUT_TYPES = (*GROUP_TYPES, "Column Break")
 TABLE_TYPES = ("Table", "Table MultiSelect")
-# Interview Type's booking page link (`setup.py`).
-SCHEDULER_LINK = "custom_nh_scheduler_link"
 # Plural labels that are not the label plus "s".
 PLURALS = {BRANCH: "Branches"}
 # Field types that hold no value of their own.
@@ -205,12 +204,13 @@ def get_record_form(doctype: str, name: str | None = None) -> dict:
 		if not fieldname or field["fieldtype"] in NO_VALUE_TYPES:
 			continue
 		if field["fieldtype"] in TABLE_TYPES:
-			columns = [column["fieldname"] for column in field["columns"]]
+			columns = field["columns"]
 			values[fieldname] = [
-				{column: row.get(column) for column in columns} for row in doc.get(fieldname)
+				{column["fieldname"]: _form_value(column, row.get(column["fieldname"])) for column in columns}
+				for row in doc.get(fieldname)
 			]
 		else:
-			values[fieldname] = doc.get(fieldname)
+			values[fieldname] = _form_value(field, doc.get(fieldname))
 	draft = not name or doc.docstatus == 0
 	return {
 		"name": doc.name if name else None,
@@ -255,6 +255,7 @@ def save_record(
 		if field["fieldtype"] in TABLE_TYPES:
 			columns = [column["fieldname"] for column in field["columns"] if not column["read_only"]]
 			rows = [row for row in (value or []) if any(row.get(column) for column in columns)]
+			_check_required_cells(field, rows)
 			doc.set(fieldname, [{column: row.get(column) for column in columns} for row in rows])
 		else:
 			doc.set(fieldname, value)
@@ -309,6 +310,32 @@ def form_doctypes() -> tuple[str, ...]:
 def _check_doctype(doctype: str) -> None:
 	if doctype not in form_doctypes():
 		frappe.throw(_("{0} is not a hiring record").format(doctype), frappe.PermissionError)
+
+
+def _check_required_cells(field: dict, rows: list[dict]) -> None:
+	"""Refuse a row with a required cell left empty, with the row and the column. Desk
+	checks it after the doctype's own validate, which may fail on the empty cell first
+	(frappe_appointment reads every slot's times)."""
+	for index, row in enumerate(rows, start=1):
+		for column in field["columns"]:
+			if (
+				column["reqd"]
+				and column["fieldtype"] != "Check"
+				and row.get(column["fieldname"]) in (None, "")
+			):
+				frappe.throw(
+					_("{0}: {1} is required in row {2}").format(_(field["label"]), column["label"], index),
+					frappe.MandatoryError,
+				)
+
+
+def _form_value(field: dict, value):
+	"""A value as the form edits it. The database returns a Time as a timedelta, which
+	JSON writes as "9:00:00": the form gets "09:00:00"."""
+	if field["fieldtype"] == "Time" and value not in (None, ""):
+		parsed = as_time(value)
+		return parsed.strftime("%H:%M:%S") if parsed else None
+	return value
 
 
 def _form_fields(meta, doc) -> list[dict]:

@@ -7,7 +7,7 @@ import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
 import { DocType, InterviewStatus } from "../../../constants";
 import { canWrite } from "../../../data/boot";
-import { interviewRoute, scheduleRoute } from "../../../data/interviews";
+import { CANDIDATE_REPLY_BADGES, interviewRoute, scheduleRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { useQueryState } from "../../../data/query";
 import type { Interview, Interviews } from "../utils/api";
@@ -128,12 +128,16 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 						<template v-if="tile(interview)">
 							<span
 								class="text-2xs font-medium"
-								:class="tile(interview)!.past ? 'text-ink-gray-5' : 'text-ink-red-5'"
+								:class="
+									tile(interview)!.past ? 'text-ink-gray-5' : 'text-ink-red-5'
+								"
 								>{{ tile(interview)!.month }}</span
 							>
 							<span
 								class="text-xl font-semibold"
-								:class="tile(interview)!.past ? 'text-ink-gray-6' : 'text-ink-gray-9'"
+								:class="
+									tile(interview)!.past ? 'text-ink-gray-6' : 'text-ink-gray-9'
+								"
 								>{{ tile(interview)!.day }}</span
 							>
 						</template>
@@ -152,6 +156,14 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 						v-if="interview.panel.length"
 						:people="interview.panel"
 						class="max-w-56 max-sm:hidden"
+					/>
+					<Badge
+						v-if="interview.upcoming && interview.candidate_reply"
+						class="max-sm:hidden"
+						:theme="CANDIDATE_REPLY_BADGES[interview.candidate_reply].theme"
+						:label="`Candidate · ${
+							CANDIDATE_REPLY_BADGES[interview.candidate_reply].label
+						}`"
 					/>
 					<StatusBadge :doctype="DocType.INTERVIEW" :status="interview.status" />
 				</li>

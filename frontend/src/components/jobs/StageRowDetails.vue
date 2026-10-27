@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { TextInput } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
+import BookingPanelNote from "../BookingPanelNote.vue";
 import { EMAIL_TEMPLATE } from "../../constants";
 import type { StageRow } from "../../data/jobForm";
 
@@ -45,5 +46,10 @@ const CAPTION = "text-xs text-ink-gray-5";
 				@update:model-value="(value) => emit('update', { team_email_template: value })"
 			/>
 		</label>
+		<BookingPanelNote
+			v-if="props.row.interview_type"
+			class="sm:col-span-2"
+			:interview-type="props.row.interview_type"
+		/>
 	</div>
 </template>

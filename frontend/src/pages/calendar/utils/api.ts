@@ -1,6 +1,7 @@
 import { call } from "frappe-ui";
 import { API as METHOD, useCachedCall } from "../../../data/call";
 import type { Person } from "../../../data/people";
+import type { CandidateReply } from "../../../data/interviews";
 import { GOOGLE_LOGO, ZOOM_LOGO_PATH } from "../../../constants";
 
 const API = "next_hire.api.calendar.";
@@ -54,6 +55,8 @@ export type CalendarEvent = {
    * moves its meeting and sends the emails when it is rescheduled or cancelled.
    */
   booked: boolean;
+  /** The candidate's answer to the invite; null without an invite. */
+  candidate_reply: CandidateReply | null;
   panel: PanelMember[];
 };
 
@@ -254,4 +257,19 @@ export async function getMatchScores(
 
 export function remindPanel(interview: string): Promise<{ reminded: number }> {
   return call(API + "remind_panel", { interview });
+}
+
+/** Reads who accepted the interview's invite from Google now. */
+export function refreshReplies(
+  interview: string
+): Promise<{ changed: boolean }> {
+  return call(API + "refresh_replies", { interview });
+}
+
+/** The user's own reply to the interview's invite; `google` is false when Google did not get it. */
+export function respondToInvite(
+  interview: string,
+  attending: "Yes" | "No" | "Maybe" = "Yes"
+): Promise<{ attending: string; google: boolean }> {
+  return call(API + "respond_to_invite", { interview, attending });
 }

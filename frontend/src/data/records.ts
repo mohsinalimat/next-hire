@@ -211,13 +211,38 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
       .filter((group) => group.fields.length);
   });
 
-  const missing = computed(() =>
-    groups.value
-      .flatMap((group) => group.fields)
-      .filter(
+  const missing = computed(() => {
+    const fields = groups.value.flatMap((group) => group.fields);
+    return [
+      ...fields.filter(
         (field) => required(field) && !isSet(values.value[field.fieldname!])
-      )
-  );
+      ),
+      ...fields.flatMap((field) => missingCells(field)),
+    ];
+  });
+  /**
+   * The required cells left empty in a table's rows, as "Start Time (row 1)". A row with
+   * nothing in it is dropped on save, so only rows with a value are checked. Desk's own
+   * validation would refuse them, or the doctype's code fails on them.
+   */
+  function missingCells(field: RecordField): RecordField[] {
+    if (!TABLE_TYPES.includes(field.fieldtype) || locked(field)) return [];
+    const rows =
+      (values.value[field.fieldname!] as RecordValues[] | null) ?? [];
+    const needed = (field.columns ?? []).filter(
+      (column) => column.reqd && column.fieldtype !== "Check"
+    );
+    return rows.flatMap((row, index) =>
+      Object.values(row).some(isSet)
+        ? needed
+            .filter((column) => !isSet(row[column.fieldname!]))
+            .map((column) => ({
+              ...column,
+              label: `${column.label} (row ${index + 1})`,
+            }))
+        : []
+    );
+  }
   const ready = computed(
     () =>
       !missing.value.length &&

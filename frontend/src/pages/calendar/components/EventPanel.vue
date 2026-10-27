@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Avatar, Badge, Button, Dropdown, Tooltip, call, toast } from "frappe-ui";
 import { DocType, INTERVIEW_UNDECIDED } from "../../../constants";
 import { boot, canRead, canWrite } from "../../../data/boot";
@@ -15,7 +15,14 @@ import CancelInterviewDialog from "./CancelInterviewDialog.vue";
 import RescheduleDialog from "./RescheduleDialog.vue";
 import MeetingLogo from "./MeetingLogo.vue";
 import TruncatedText from "./TruncatedText.vue";
-import { remindPanel, type CalendarEvent, type PanelMember } from "../utils/api";
+import {
+	refreshReplies,
+	remindPanel,
+	respondToInvite,
+	type CalendarEvent,
+	type PanelMember,
+} from "../utils/api";
+import { CANDIDATE_REPLY_BADGES } from "../../../data/interviews";
 
 const props = defineProps<{
 	event: CalendarEvent;
@@ -76,6 +83,51 @@ const candidateLink = computed(() => candidateRoute(props.event.job_applicant));
 const feedbackLink = computed(() => ({ ...candidateLink.value, query: { tab: "evaluation" } }));
 
 const onPanel = computed(() => props.event.panel.find((person) => person.user === boot.user));
+
+// Who accepted comes from Google: read it again when an interview with an invite opens.
+// A change reloads the Calendar, which brings the new replies into this panel.
+const inGoogle = computed(() => props.event.invited || props.event.booked);
+watch(
+	() => props.event.name,
+	async (name) => {
+		if (!inGoogle.value) return;
+		try {
+			if ((await refreshReplies(name)).changed) emit("changed");
+		} catch (error) {
+			showError(error, "Could not check who accepted the invite");
+		}
+	},
+	{ immediate: true }
+);
+
+// The user's own reply, kept in Frappe and sent to Google through their calendar.
+const canAccept = computed(
+	() =>
+		Boolean(onPanel.value && !onPanel.value.accepted) &&
+		state.value !== "past" &&
+		inGoogle.value
+);
+const accepting = ref(false);
+async function accept() {
+	accepting.value = true;
+	try {
+		const { google } = await respondToInvite(props.event.name, "Yes");
+		toast.success(
+			google
+				? "Accepted, also in your Google Calendar"
+				: "Accepted in Next Hire. Connect Google Calendar in Settings to tell Google too"
+		);
+		emit("changed");
+	} catch (error) {
+		showError(error, "Could not accept the invite");
+	} finally {
+		accepting.value = false;
+	}
+}
+
+const candidateReply = computed(() =>
+	props.event.candidate_reply ? CANDIDATE_REPLY_BADGES[props.event.candidate_reply] : null
+);
 
 // Before the interview ends, the main action joins the meeting. After, it is feedback.
 const primary = computed(() => {
@@ -384,9 +436,16 @@ const where = computed(() => {
 					<span class="text-xs text-ink-gray-5">match</span>
 				</span>
 			</RouterLink>
-			<div v-if="event.stage || event.past_feedback" class="flex flex-wrap gap-1.5">
+			<div
+				v-if="event.stage || event.past_feedback || candidateReply"
+				class="flex flex-wrap gap-1.5"
+			>
 				<Badge v-if="event.stage" theme="gray" :label="event.stage" />
-				<!-- A chip the size of the stage badge, as on the board. -->
+				<Badge
+					v-if="candidateReply"
+					:theme="candidateReply.theme"
+					:label="`Candidate · ${candidateReply.label}`"
+				/>
 				<RouterLink
 					v-if="event.past_feedback"
 					:to="feedbackLink"
@@ -426,7 +485,17 @@ const where = computed(() => {
 							:text="person.designation"
 						/>
 					</span>
+					<Button
+						v-if="person.user === boot.user && canAccept"
+						size="sm"
+						variant="subtle"
+						icon-left="lucide-check"
+						label="Accept"
+						:loading="accepting"
+						@click="accept"
+					/>
 					<Badge
+						v-else
 						:label="personStatus(person).label"
 						:theme="personStatus(person).theme"
 					/>

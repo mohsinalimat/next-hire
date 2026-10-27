@@ -2,6 +2,8 @@
 import { computed, ref, watch } from "vue";
 import { Badge, Button, call, Dialog, Spinner, TextInput, toast } from "frappe-ui";
 import RecordFormBody from "../settings/RecordFormBody.vue";
+import BookingPanelNote from "../BookingPanelNote.vue";
+import { DocType, SCHEDULER_LINK } from "../../constants";
 import SettingsField from "../settings/SettingsField.vue";
 import { refreshAll } from "../../data/call";
 import { showError } from "../../data/notify";
@@ -58,6 +60,14 @@ async function setField(fieldname: string, value: unknown) {
 }
 
 useFormScript(() => props.doctype, values);
+
+// An Interview Type with a booking page: warn while its panel and the page's members differ.
+const isInterviewType = computed(() => props.doctype === DocType.INTERVIEW_TYPE);
+const panelUsers = computed(() =>
+	((values.value.interviewers as { user?: string | null }[] | null) ?? [])
+		.map((row) => row.user)
+		.filter((user): user is string => Boolean(user))
+);
 
 const state = computed<RecordState>(() =>
 	form.data?.docstatus === 1 ? "submitted" : form.data?.docstatus === 2 ? "cancelled" : "draft"
@@ -169,6 +179,12 @@ function remove() {
 				:locked="locked"
 				@set="setField"
 				@edited="markEdited"
+			/>
+			<BookingPanelNote
+				v-if="isInterviewType"
+				class="mt-3"
+				:scheduler-link="(values[SCHEDULER_LINK] as string | null) ?? null"
+				:interviewers="panelUsers"
 			/>
 		</div>
 

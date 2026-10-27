@@ -127,6 +127,15 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** A Desk Duration (seconds) as "45 min", "1 h" or "1 h 30 min". */
+export function durationLabel(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} min`;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
 /** Plain text as HTML for a comment or an email: escaped, with line breaks kept. */
 export function textToHtml(text: string): string {
   const escaped = text

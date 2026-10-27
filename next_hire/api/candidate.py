@@ -13,7 +13,8 @@ from html import unescape
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate, strip_html, today
+from frappe.utils import cint, flt, now_datetime, strip_html
+from frappe.utils.html_utils import sanitize_html
 
 from next_hire.constants import (
 	COMMENT,
@@ -38,7 +39,10 @@ from next_hire.settings import get_settings
 from next_hire.utils import (
 	NOT_CANCELLED,
 	SUBMITTED,
+	accepted_invites,
 	applicant_status_options,
+	candidate_replies,
+	interview_ended,
 	interview_panels,
 	page_size,
 	submitted_feedback,
@@ -256,6 +260,47 @@ def get_activity(name: str, limit: int = 50) -> dict:
 	return {"items": items, "people": user_info(item["by"] for item in items)}
 
 
+@frappe.whitelist(methods=["GET"])
+def get_email(name: str, communication: str) -> dict:
+	"""One email of the candidate in full, for "Read more" in Activity. The same
+	checks as the Activity list: the candidate can be read and emailed, and the email is
+	linked to them. The content is shown as HTML, so it is sanitized."""
+	_check_applicant(name)
+	if not _can_email(name):
+		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
+	row = frappe.db.get_value(
+		COMMUNICATION,
+		{
+			"name": communication,
+			"reference_doctype": JOB_APPLICANT,
+			"reference_name": name,
+			"communication_type": "Communication",
+		},
+		[
+			"communication_date",
+			"creation",
+			"sent_or_received",
+			"sender",
+			"sender_full_name",
+			"recipients",
+			"subject",
+			"content",
+		],
+		as_dict=True,
+	)
+	if not row:
+		frappe.throw(_("Email {0} not found").format(communication), frappe.DoesNotExistError)
+	return {
+		"on": row.communication_date or row.creation,
+		"sent": row.sent_or_received == "Sent",
+		"sender": row.sender_full_name or row.sender,
+		"sender_email": row.sender,
+		"recipients": row.recipients,
+		"subject": row.subject,
+		"message": sanitize_html(row.content or ""),
+	}
+
+
 def _stages(job: str | None) -> list[dict]:
 	"""The stages of the candidate's job, in order, with their time limits and whether
 	entering them sends an email."""
@@ -451,10 +496,14 @@ def _emails(name: str, limit: int) -> list[dict]:
 			"recipients": row.recipients,
 			"subject": row.subject,
 			"text": _text(row.content),
+			# The text above is cut: "Read more" loads the whole email (`get_email`).
+			"name": row.name,
+			"more": _is_cut(row.content),
 		}
 		for row in frappe.get_all(
 			COMMUNICATION,
 			fields=[
+				"name",
 				"communication_date",
 				"creation",
 				"owner",
@@ -560,12 +609,14 @@ def _interviews(name: str) -> list[dict]:
 	names = [row.name for row in interviews]
 	panels = interview_panels(names)
 	submitted = submitted_feedback(names)
+	accepted = accepted_invites(names)
+	replies = candidate_replies(names)
 	feedback = _feedback(names)
 	people = user_info(
 		[user for panel in panels.values() for user in panel]
 		+ [row["interviewer"] for rows in feedback.values() for row in rows]
 	)
-	current = getdate(today())
+	now = now_datetime()
 
 	rows = []
 	for row in interviews:
@@ -578,10 +629,19 @@ def _interviews(name: str) -> list[dict]:
 				"from_time": _time(row.from_time),
 				"to_time": _time(row.to_time),
 				"status": row.status,
-				"upcoming": row.status in INTERVIEW_UNDECIDED and getdate(row.scheduled_on) >= current,
+				# Until it ends, as the Calendar counts it; an interview without a date is still to come.
+				"upcoming": row.status in INTERVIEW_UNDECIDED
+				and not (row.scheduled_on and interview_ended(row, now)),
 				"rating": _stars(row.average_rating),
+				# The candidate's answer to the invite (see `candidate_replies`), or None.
+				"candidate_reply": replies.get(row.name),
 				"panel": [
-					{**_person(people, user), "submitted": (row.name, user) in submitted} for user in panel
+					{
+						**_person(people, user),
+						"submitted": (row.name, user) in submitted,
+						"accepted": (row.name, user) in accepted,
+					}
+					for user in panel
 				],
 				"feedback": [
 					{**item, "interviewer": _person(people, item["interviewer"])}
@@ -666,7 +726,15 @@ def _time(value) -> str | None:
 
 
 def _text(html: str | None) -> str | None:
-	text = " ".join(unescape(strip_html(html or "")).split())
+	text = _plain(html)
 	if len(text) > TEXT_LENGTH:
 		text = text[: TEXT_LENGTH - 1] + "…"
 	return text or None
+
+
+def _is_cut(html: str | None) -> bool:
+	return len(_plain(html)) > TEXT_LENGTH
+
+
+def _plain(html: str | None) -> str:
+	return " ".join(unescape(strip_html(html or "")).split())
