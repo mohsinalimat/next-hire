@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { Avatar, Badge, Button } from "frappe-ui";
+import VerdictBadge from "./evaluation/VerdictBadge.vue";
 import { relativeTime } from "../../../data/format";
 import { RESULT_THEMES, type Feedback } from "../utils/api";
 
@@ -15,6 +16,20 @@ const props = withDefaults(
 );
 
 const expanded = ref(props.open);
+// "Expand all" and "Collapse all" on the Interview tab.
+watch(
+	() => props.open,
+	(value) => (expanded.value = value)
+);
+
+const role = computed(() => props.feedback.interviewer.designation);
+// Answers grouped by skill, in form order.
+const sections = computed(() => {
+	const groups = new Map<string, Feedback["answers"]>();
+	for (const answer of props.feedback.answers)
+		groups.set(answer.skill, [...(groups.get(answer.skill) ?? []), answer]);
+	return [...groups].map(([skill, answers]) => ({ skill, answers }));
+});
 </script>
 
 <template>
@@ -26,16 +41,18 @@ const expanded = ref(props.open);
 				size="md"
 			/>
 			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="truncate text-base text-ink-gray-9">{{
-					feedback.interviewer.full_name
-				}}</span>
+				<span class="truncate text-base text-ink-gray-9">
+					{{ feedback.interviewer.full_name
+					}}<span v-if="role" class="text-sm text-ink-gray-5"> · {{ role }}</span>
+				</span>
 				<span class="truncate text-sm text-ink-gray-5">
 					{{ interview ? `${interview} · ` : "" }}Submitted
 					{{ relativeTime(feedback.submitted_on) }}
 				</span>
 			</span>
+			<VerdictBadge v-if="feedback.recommendation" :verdict="feedback.recommendation" />
 			<Badge
-				v-if="feedback.result"
+				v-else-if="feedback.result"
 				:theme="RESULT_THEMES[feedback.result] ?? 'gray'"
 				:label="feedback.result"
 			/>
@@ -51,8 +68,35 @@ const expanded = ref(props.open);
 			/>
 		</div>
 		<div v-if="expanded" class="flex flex-col gap-3 pl-11">
+			<div v-if="sections.length" class="flex flex-col gap-3">
+				<section
+					v-for="group in sections"
+					:key="group.skill"
+					class="flex flex-col gap-1.5"
+				>
+					<span class="text-xs text-ink-gray-5">{{ group.skill }}</span>
+					<div
+						v-for="(answer, index) in group.answers"
+						:key="answer.question ?? index"
+						class="flex flex-col gap-1 rounded-4 bg-surface-gray-1 px-2.5 py-2"
+					>
+						<div class="flex items-start gap-3">
+							<span class="flex-1 text-p-sm text-ink-gray-8">{{
+								answer.question ?? `${group.skill} as a whole`
+							}}</span>
+							<VerdictBadge :verdict="answer.verdict" />
+						</div>
+						<p
+							v-if="answer.note"
+							class="whitespace-pre-line text-p-sm text-ink-gray-6"
+						>
+							{{ answer.note }}
+						</p>
+					</div>
+				</section>
+			</div>
 			<div
-				v-if="feedback.skills.length"
+				v-else-if="feedback.skills.length"
 				class="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
 			>
 				<div
@@ -74,7 +118,12 @@ const expanded = ref(props.open);
 			>
 				{{ feedback.comment }}
 			</p>
-			<p v-else-if="!feedback.skills.length" class="text-sm text-ink-gray-5">No comment.</p>
+			<p
+				v-else-if="!feedback.skills.length && !sections.length"
+				class="text-sm text-ink-gray-5"
+			>
+				No comment.
+			</p>
 		</div>
 	</article>
 </template>

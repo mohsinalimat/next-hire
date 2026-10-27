@@ -78,6 +78,17 @@ export function candidateRoute(name: string) {
   return { name: "Candidate", params: { name } };
 }
 
+/**
+ * Where a panelist evaluates an interview: the candidate's Evaluation tab with the
+ * Evaluate modal open (`evaluate`). The scorecard link copies it.
+ */
+export function evaluateRoute(applicant: string, interview: string) {
+  return {
+    ...candidateRoute(applicant),
+    query: { tab: "evaluation", evaluate: interview },
+  };
+}
+
 /** POST `names`: the stages and statuses the bulk dialogs offer for those candidates. */
 export const GET_BULK_OPTIONS = API + "get_bulk_options";
 /** POST `names`, `field` (status or custom_nh_stage), `value`, `send_emails`. */

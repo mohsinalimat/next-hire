@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { placeLabel } from "../../data/jobs";
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
 	Badge,
@@ -13,16 +13,19 @@ import {
 	TabPanel,
 	Tabs,
 	TabTrigger,
+	toast,
 } from "frappe-ui";
 import PageMessage from "../../components/PageMessage.vue";
 import JobSummary from "./components/JobSummary.vue";
 import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
 import PostingTab from "./components/PostingTab.vue";
-import ReferralDialog from "./components/ReferralDialog.vue";
+import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import { DocType, JobState } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
-import { useCachedCall } from "../../data/call";
+import { copyText } from "../../data/clipboard";
+import { showError } from "../../data/notify";
+import { refreshAll, useCachedCall } from "../../data/call";
 import { deskUrl } from "../../data/desk";
 import { useJobFormDialog, type JobFormTab } from "../../data/jobForm";
 import { shortDate } from "../../data/format";
@@ -98,16 +101,33 @@ const opened = computed(() => {
 	return { date: `Opened ${shortDate(data.posted_on)}`, days };
 });
 
-const addCandidateUrl = computed(
-	() => `${deskUrl(DocType.JOB_APPLICANT)}?job_title=${encodeURIComponent(name.value)}`
-);
 const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: name.value } }));
 
 // The careers site links show for an open job, when Next Hire Settings has a careers site.
 const careers = computed(() => (job.data?.state === JobState.OPEN ? job.data.careers : null));
-const referralOpen = ref(false);
+
+// Anyone who can open the job may refer someone, not only users who add candidates:
+// the link is the user's own (their Employee ID on the careers post).
+async function copyReferralLink() {
+	const data = careers.value;
+	if (!data?.referral_parameter) return;
+	if (!data.employee) {
+		showError(
+			"You have no active Employee record, so the careers site cannot credit a referral to you. Ask HR to link your user to your Employee record.",
+			"No referral link"
+		);
+		return;
+	}
+	const url = new URL(data.url);
+	url.searchParams.set(data.referral_parameter, data.employee);
+	if (await copyText(url.toString())) toast.success("Your referral link is copied");
+	else showError(`Could not copy. The link is ${url}`, "Could not copy");
+}
 
 const moreActions = computed(() => [
+	...(careers.value?.referral_parameter
+		? [{ label: "Copy my referral link", icon: "lucide-link-2", onClick: copyReferralLink }]
+		: []),
 	{
 		label: "View in Candidates",
 		icon: "lucide-users",
@@ -136,20 +156,9 @@ const moreActions = computed(() => [
 				label="Careers page"
 				:href="careers.url"
 			/>
-			<Button
-				v-if="careers?.referral_parameter"
-				icon-left="lucide-link"
-				label="Referral link"
-				@click="referralOpen = true"
-			/>
 			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
-			<Button
-				v-if="canAddCandidate"
-				variant="solid"
-				icon-left="lucide-plus"
-				label="Add candidate"
-				:href="addCandidateUrl"
-			/>
+			<!-- New candidates reach every list on screen (the tab, the counts). -->
+			<AddCandidateMenu v-if="canAddCandidate" :job="name" @added="refreshAll()" />
 			<!-- The More menu is the header's last item, with the subtle background. -->
 			<Dropdown :options="moreActions" align="end">
 				<Button icon="lucide-ellipsis" aria-label="More actions" />
@@ -217,13 +226,6 @@ const moreActions = computed(() => [
 		</Tabs>
 	</template>
 
-	<ReferralDialog
-		v-if="careers?.referral_parameter"
-		v-model:open="referralOpen"
-		:job="name"
-		:careers="careers"
-		:title="title"
-	/>
 	<JobFormDialog
 		v-if="canEdit && editLoaded"
 		v-model:open="editing"

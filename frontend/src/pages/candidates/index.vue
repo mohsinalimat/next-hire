@@ -5,6 +5,8 @@ import { useSort } from "../../data/sort";
 import { computed, ref, type Ref } from "vue";
 import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
+import { refreshAll } from "../../data/call";
+import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import BulkEditDialog from "./components/BulkEditDialog.vue";
 import BulkScheduleDialog from "./components/BulkScheduleDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
@@ -22,7 +24,6 @@ import {
 } from "../../data/candidates";
 import { DocType, JobApplicantStatus } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
-import { deskUrl } from "../../data/desk";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
 import {
@@ -141,6 +142,8 @@ const jobTitle = computed(
 const title = computed(() => (job.value ? jobTitle.value : "All Candidates"));
 const scope = computed(() => {
 	if (job.value) return "One job";
+	// A search looks through every job, open or closed (`_filters` in candidates.py).
+	if (search.value) return "All jobs";
 	const total = jobOptions.value?.total;
 	return total == null ? "All open jobs" : `All open jobs · ${plural(total, "role")}`;
 });
@@ -200,13 +203,7 @@ function refresh() {
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
 		<div class="flex items-center gap-2">
-			<Button
-				v-if="canAdd"
-				variant="solid"
-				icon-left="lucide-plus"
-				label="Add candidate"
-				:href="deskUrl(DocType.JOB_APPLICANT)"
-			/>
+			<AddCandidateMenu v-if="canAdd" :job="job || null" @added="refreshAll()" />
 		</div>
 	</PageHeader>
 

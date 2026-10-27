@@ -194,6 +194,10 @@ scheduler_events = {
 # Functions that score how well a candidate matches their job. See next_hire/matching.py.
 next_hire_match_providers = ["next_hire.matching.skill_match"]
 
+# Functions called with (text, file_url) that read Add candidate fields from a resume:
+# return {"values": {...}, "check": [...]} or a dict of values. See next_hire/resume.py.
+# next_hire_resume_parsers = ["my_app.recruiting.parse_resume"]
+
 # Functions called with (applicant, from_stage, to_stage) after a stage change.
 # See next_hire/pipeline.py.
 # next_hire_stage_changed = ["my_app.recruiting.on_stage_changed"]

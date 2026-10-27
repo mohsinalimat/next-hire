@@ -72,6 +72,18 @@ export const INTERVIEW_UNDECIDED: readonly string[] = [
   InterviewStatus.UNDER_REVIEW,
 ];
 
+export const VERDICTS = ["Strong no", "No", "Yes", "Strong yes"] as const;
+export type Verdict = typeof VERDICTS[number];
+/** The points each verdict gives out of 5. A skill's score averages its answers' points. */
+export const VERDICT_POINTS: Record<Verdict, number> = {
+  "Strong no": 1,
+  No: 2,
+  Yes: 4,
+  "Strong yes": 5,
+};
+/** Verdicts that need a note when the form asks for one. */
+export const NEGATIVE_VERDICTS: readonly Verdict[] = ["Strong no", "No"];
+
 export const TodoStatus = {
   OPEN: "Open",
   CLOSED: "Closed",
@@ -115,6 +127,8 @@ export const LinkDocType = {
 
 /** The Job Applicant source a referral sets; Source Name is then the referring employee. */
 export const EMPLOYEE_REFERRAL_SOURCE = "Employee Referral";
+/** The stock Job Applicant Source of an applicant from a marketing campaign. */
+export const CAMPAIGN_SOURCE = "Campaign";
 
 /** Next Hire Settings stage_email_mode values. */
 export const StageEmailMode = {

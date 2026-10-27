@@ -124,7 +124,7 @@ def get_candidates(
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=FIELDS,
-		filters=_list_filters(job, status, conditions, overdue),
+		filters=_list_filters(job, status, conditions, overdue, search),
 		or_filters=_search_filters(search),
 		# The name breaks ties, so pages never repeat or skip a candidate.
 		order_by=f"{SORTS[sort]} {order}, name {order}",
@@ -149,7 +149,7 @@ def get_candidates_count(
 	check_read(JOB_APPLICANT)
 	return list_count(
 		JOB_APPLICANT,
-		_list_filters(job, status, conditions, overdue),
+		_list_filters(job, status, conditions, overdue, search),
 		or_filters=_search_filters(search),
 		exact=exact,
 	)
@@ -168,7 +168,7 @@ def get_stages(
 		for row in frappe.get_list(
 			JOB_APPLICANT,
 			fields=["status", COUNT],
-			filters=_filters(job, conditions),
+			filters=_filters(job, conditions, search),
 			or_filters=_search_filters(search),
 			group_by="status",
 			order_by=None,
@@ -268,8 +268,13 @@ def _job_titles(job_names: set) -> dict[str, str]:
 	)
 
 
-def _filters(job: str | None, conditions: str | list | None) -> list:
-	filters = [["job_title", "=", job]] if job else [in_open_jobs(JOB_APPLICANT)]
+def _filters(job: str | None, conditions: str | list | None, search: str | None = None) -> list:
+	"""The job and the Filter menu rows. Without a job, the candidates of open jobs; a
+	search looks through every job, so a candidate of a closed job can be found."""
+	if job:
+		filters = [["job_title", "=", job]]
+	else:
+		filters = [] if _searching(search) else [in_open_jobs(JOB_APPLICANT)]
 	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions or []
 	own = [row for row in rows if isinstance(row, list | tuple) and row and row[0] in CONDITIONS]
 	fields = [row for row in rows if row not in own]
@@ -323,13 +328,20 @@ def _parse_conditions(conditions: str | list | None) -> list[tuple[str, str, obj
 	return parsed
 
 
-def _list_filters(job: str | None, status: str | None, conditions: str | list | None, overdue=False) -> list:
+def _list_filters(
+	job: str | None,
+	status: str | None,
+	conditions: str | list | None,
+	overdue=False,
+	search: str | None = None,
+) -> list:
 	"""The list's filters: the job, the Filter menu rows, the status and Overdue."""
-	filters = _filters(job, conditions)
+	filters = _filters(job, conditions, search)
 	if status:
 		filters.append(["status", "=", status])
-	elif not _filters_status(conditions):
-		# Without a status, the candidates still in the process.
+	elif not _filters_status(conditions) and not _searching(search):
+		# Without a status, the candidates still in the process. A search finds hired
+		# and rejected candidates too.
 		filters.append(["status", "not in", JOB_APPLICANT_CLOSED])
 	if sbool(overdue):
 		filters.append(_overdue_filter(job))
@@ -396,8 +408,12 @@ def _overdue_days(row, limits: dict, now) -> int | None:
 	return math.ceil(over) if over > 0 else None
 
 
+def _searching(search: str | None) -> bool:
+	return bool(search and search.strip())
+
+
 def _search_filters(search: str | None) -> list | None:
-	if not search or not search.strip():
+	if not _searching(search):
 		return None
 	pattern = f"%{search.strip()}%"
 	return [["applicant_name", "like", pattern], ["email_id", "like", pattern]]

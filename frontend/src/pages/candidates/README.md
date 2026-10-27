@@ -7,7 +7,7 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 `next_hire/api/candidates.py` has four endpoints, and each checks read permission on Job Applicant: `get_candidates` (one page of candidates, with `has_more` and no total), `get_candidates_count` (the count under the list, after the rows load; see [performance.md](../../../../docs/performance.md#counts-come-after-the-rows)), `get_stages` (the count per stage) and `get_job_options` (the job menu). `get_job_options` also needs read on Job Opening, and returns no jobs without it.
 
 - The stage is the Job Applicant status. The tabs and board columns are the status options, so a status that a site adds shows too. Rejected comes last. The board shows every stage as a column.
-- Without a job, the page shows candidates of open jobs (`job_title.status = Open`). With a job, that job's candidates.
+- Without a job, the page shows candidates of open jobs (`job_title.status = Open`). With a job, that job's candidates. A search looks through every job, open or closed, and, without a status picked, hired and rejected candidates too; the subtitle then reads "All jobs".
 - "All" means the active candidates: every status except Accepted and Rejected.
 - Filters: `search` (name or email), `job`, `status` and `conditions`, the Filter menu's `[field, operator, value]` rows. See [docs/frontend.md](../../../../docs/frontend.md#filters). A row without a value is skipped.
 - Sort: last activity (`modified`), applied (`creation`), name.
@@ -17,6 +17,7 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 - The board calls `get_candidates` once per column with that status, 10 cards at a time. Dragging a card, or picking a stage in its Move menu, sets the status through `frappe.client.set_value`. Only users with write permission on Job Applicant can move cards.
 - The job menu (`get_job_options`) lists at most 10 open jobs, newest posted first (the created date when `posted_on` is empty), with their active candidates, and the selected job. A search by title finds the others. It also returns the number of open jobs for the subtitle. See [performance.md](../../../../docs/performance.md).
 - Rows and cards open the Candidate page (`/candidates/:name`).
+- Add candidate opens the shared Add candidate menu with the picked job (see the Job page README, Adding candidates). Without a job, its dialogs ask for one.
 
 ## Frontend
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
 	Breadcrumbs,
@@ -23,6 +23,7 @@ import DocumentsTab from "./components/DocumentsTab.vue";
 import InterviewTab from "./components/InterviewTab.vue";
 import EvaluationTab from "./components/EvaluationTab.vue";
 import ActivityTab from "./components/ActivityTab.vue";
+import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
 import EmailDialog from "../../components/EmailDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import { DocType, JobApplicantStatus } from "../../constants";
@@ -61,6 +62,32 @@ function refresh() {
 	activityKey.value++;
 	return Promise.all([candidate.reload(), interviews.reload()]);
 }
+// The Evaluate modal. `?evaluate=<interview>` (the scorecard link) opens it once and
+// leaves the URL, as the Setup pages' `open` does.
+const evaluateOpen = ref(false);
+const evaluating = ref<string | null>(null);
+const justEvaluated = ref(false);
+function evaluate(interview: string) {
+	evaluating.value = interview;
+	evaluateOpen.value = true;
+}
+watch(
+	() => route.query.evaluate,
+	(value) => {
+		if (!value) return;
+		evaluate(String(value));
+		const query = { ...route.query };
+		delete query.evaluate;
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
+function evaluated() {
+	justEvaluated.value = true;
+	interviews.reload();
+	activityKey.value++;
+}
+
 const emailOpen = ref(false);
 const savingStatus = ref<string | null>(null);
 
@@ -286,12 +313,17 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 							:name="name"
 							:interviews="interviews.data"
 							:loading="interviews.pending"
+							@evaluate="evaluate"
 						/>
 					</TabPanel>
 					<TabPanel value="evaluation">
 						<EvaluationTab
+							:name="name"
 							:interviews="interviews.data"
 							:loading="interviews.pending"
+							:submitted="justEvaluated"
+							@evaluate="evaluate"
+							@dismiss="justEvaluated = false"
 						/>
 					</TabPanel>
 					<TabPanel value="activity">
@@ -326,6 +358,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		"
 		@sent="activityKey++"
 	/>
+	<EvaluationDialog v-model:open="evaluateOpen" :interview="evaluating" @submitted="evaluated" />
 	<RejectDialog
 		v-if="candidate.data"
 		v-model:open="rejectOpen"

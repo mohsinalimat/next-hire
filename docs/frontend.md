@@ -16,8 +16,7 @@ Build only from the final boards:
 | Candidates | Candidates · List, Board, Roles dropdown |
 | Job | Job · Project Manager · Pipeline, Hiring plan and Posting |
 | Candidate profile | The Candidate · Fixed boards |
-| Evaluate | Evaluate · Alt A |
-| Questions | Questions modal · Alt C, steps 1 to 3 |
+| Evaluate and Questions | Questions modal · Alt C, steps 1 to 4 (approved) |
 | Calendar | Calendar · Espresso · Week, Month, Agenda; Calendar · New event (side panel); Calendar · Reschedule modal |
 
 ## App shell
@@ -70,7 +69,7 @@ Rule: every tab, filter, search, sort, date range and view a page offers lives i
 | Jobs | `state` (the status menu), `q`, `department`, `filters` (JSON rows `[field, operator, value]`), `sort` |
 | Candidates | `job`, `stage` (the status menu), `view` (list, board), `q`, `filters`, `sort` |
 | Job | `tab` (pipeline, plan, posting), and on Pipeline `view` (board, list), `q`, `stage`, `sort` |
-| Candidate | `tab` (overview, documents, interview, evaluation, activity), `interview` (the interview open on the Interview tab) |
+| Candidate | `tab` (overview, documents, interview, evaluation, activity), `interview` (the interview open on the Interview tab), `rounds` (all, panel, attention: the Interview tab's round filter). `evaluate` opens the Evaluate modal for that interview and then leaves the URL (the scorecard link) |
 | Staffing plans, Setup pages | `q`, `state` (Staffing plans: draft, submitted, cancelled), `filters`, `sort` (Setup pages). `open` opens a record's dialog and then leaves the URL |
 
 ## Wait states and errors

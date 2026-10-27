@@ -18,6 +18,7 @@ from next_hire.constants import (
 	EVENT_PARTICIPANTS,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
+	INTERVIEW_FEEDBACK_ANSWER,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_STAGE,
 	INTERVIEW_TYPE,
@@ -32,6 +33,7 @@ from next_hire.constants import (
 	NEXT_HIRE_SETTINGS,
 	REJECTION_REASON,
 	USER,
+	VERDICTS,
 )
 from next_hire.integrations.frappe_appointment import link_existing_bookings
 
@@ -200,6 +202,32 @@ CUSTOM_FIELDS = {
 			"insert_after": "expected_skill_set",
 			"description": "The questions interviewers of this type ask, in order. Each brings its skill.",
 		},
+		{
+			"fieldname": "custom_nh_note_on_no",
+			"fieldtype": "Check",
+			"label": "Ask for a Note on No",
+			"default": "1",
+			"insert_after": "custom_nh_questions",
+			"description": "Panelists explain a No or Strong no answer in Next Hire's evaluation form.",
+		},
+	],
+	INTERVIEW_FEEDBACK: [
+		{
+			"fieldname": "custom_nh_recommendation",
+			"fieldtype": "Select",
+			"label": "Recommendation",
+			"options": "\n" + "\n".join(reversed(VERDICTS)),
+			"insert_after": "result",
+			"description": "Would the interviewer hire the candidate. Sets the Result: a yes is Cleared, a no is Rejected.",
+		},
+		{
+			"fieldname": "custom_nh_answers",
+			"fieldtype": "Table",
+			"label": "Answers",
+			"options": INTERVIEW_FEEDBACK_ANSWER,
+			"insert_after": "skill_assessment",
+			"description": "The verdict and note per question of the evaluation form. The skill ratings are their averages.",
+		},
 	],
 	JOB_APPLICANT: [
 		{
@@ -210,6 +238,36 @@ CUSTOM_FIELDS = {
 			"insert_after": "status",
 			"in_standard_filter": 1,
 			"search_index": 1,
+		},
+		{
+			"fieldname": "custom_nh_current_title",
+			"fieldtype": "Data",
+			"label": "Current Title",
+			"insert_after": "country",
+			"description": "The candidate's job title now, such as Product Manager.",
+		},
+		{
+			"fieldname": "custom_nh_current_company",
+			"fieldtype": "Data",
+			"label": "Current Company",
+			"insert_after": "custom_nh_current_title",
+		},
+		{
+			"fieldname": "custom_nh_linkedin",
+			"fieldtype": "Data",
+			"options": "URL",
+			"label": "LinkedIn Profile",
+			"insert_after": "custom_nh_current_company",
+		},
+		{
+			"fieldname": "custom_nh_previous_application",
+			"fieldtype": "Link",
+			"label": "Previous Application",
+			"options": JOB_APPLICANT,
+			"insert_after": "custom_nh_linkedin",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "The application this candidate was added again from, through Add from talent pool.",
 		},
 		{
 			"fieldname": "custom_nh_rejection_reason",

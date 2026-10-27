@@ -240,7 +240,16 @@ def validate_unique_title(doc) -> None:
 
 
 def validate_applicant(doc, method=None) -> None:
-	"""Start a new candidate in the job's first stage, and allow only the job's stages."""
+	"""Start a new candidate in the job's first stage, and allow only the job's stages.
+	A new candidate needs an open job, whichever way they come in (HRMS refuses only
+	Closed, and only in its own controller)."""
+	if doc.is_new() and doc.job_title:
+		status = frappe.db.get_value(JOB_OPENING, doc.job_title, "status")
+		if status and status != JOB_OPENING_OPEN:
+			frappe.throw(
+				_("Job {0} is not open, so it takes no new candidates").format(frappe.bold(doc.job_title)),
+				title=_("Job not open"),
+			)
 	if doc.is_new() and not doc.get("custom_nh_stage"):
 		stages = job_stages(doc.job_title)
 		if stages:

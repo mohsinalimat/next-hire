@@ -127,3 +127,68 @@ def refresh(name: str) -> None:
 	"""Parse the resume and match again now, for the Recalculate action."""
 	frappe.has_permission(JOB_APPLICANT, "write", doc=name, throw=True)
 	enqueue(name, parse=True)
+
+
+# Contact details a resume shows near its top, read by `resume_fields`.
+EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+PHONE_PATTERN = re.compile(r"\+?\d[\d\s().-]{8,}\d")
+LINKEDIN_PATTERN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[\w\-%]+/?", re.I)
+# A phone number has this many digits, with the country code.
+PHONE_DIGITS = (10, 15)
+# The name is looked for in the first lines only.
+NAME_LINES = 6
+NAME_WORD = re.compile(r"^[A-Za-z][A-Za-z.'-]*$")
+NOT_A_NAME = ("resume", "curriculum", "vitae", "profile", "cv")
+# Hook of functions `fn(text, file_url) -> dict` that read more fields from a resume.
+RESUME_PARSERS_HOOK = "next_hire_resume_parsers"
+
+
+def resume_fields(text: str, file_url: str | None = None) -> dict:
+	"""Fields read from a resume's text, to fill the Add candidate form: `values`
+	(first_name, last_name, email, phone, linkedin, and whatever the hook's parsers add)
+	and `check`, the fields that are a guess and should be checked.
+
+	Next Hire reads the contact details with patterns, and the name from the first lines.
+	Apps add better parsers (an AI or a parsing service) through the
+	`next_hire_resume_parsers` hook; a later parser's values replace earlier ones."""
+	values, check = {}, set()
+	if not text:
+		return {"values": values, "check": []}
+	if email := EMAIL_PATTERN.search(text):
+		values["email"] = email.group(0).lower()
+	for match in PHONE_PATTERN.finditer(text):
+		digits = re.sub(r"\D", "", match.group(0))
+		if PHONE_DIGITS[0] <= len(digits) <= PHONE_DIGITS[1]:
+			values["phone"] = re.sub(r"\s+", " ", match.group(0)).strip()
+			check.add("phone")
+			break
+	if linkedin := LINKEDIN_PATTERN.search(text):
+		url = linkedin.group(0)
+		values["linkedin"] = url if url.startswith("http") else f"https://{url}"
+	if name := _name_line(text):
+		values["first_name"], _, values["last_name"] = name.partition(" ")
+		check.add("first_name")
+
+	for method in frappe.get_hooks(RESUME_PARSERS_HOOK):
+		try:
+			found = frappe.get_attr(method)(text, file_url) or {}
+		except Exception:
+			frappe.log_error(f"Next Hire: resume parser {method} failed")
+			continue
+		values.update({key: value for key, value in (found.get("values") or found).items() if value})
+		check.update(found.get("check") or [])
+	return {"values": values, "check": sorted(check & set(values))}
+
+
+def _name_line(text: str) -> str | None:
+	"""The first of the top lines that reads as a name: two to four words of letters."""
+	lines = [line.strip() for line in text.splitlines() if line.strip()][:NAME_LINES]
+	for line in lines:
+		words = line.split()
+		if not 2 <= len(words) <= 4 or len(line) > 40:
+			continue
+		if any(word.lower().strip(".:") in NOT_A_NAME for word in words):
+			continue
+		if all(NAME_WORD.match(word) for word in words):
+			return " ".join(word.capitalize() if word.isupper() else word for word in words)
+	return None

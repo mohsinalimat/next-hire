@@ -1,26 +1,50 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Avatar, Badge, Tooltip } from "frappe-ui";
+import { computed, reactive, ref } from "vue";
+import { useRouter } from "vue-router";
+import { Avatar, Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
 import EmptyState from "../../../components/state/EmptyState.vue";
+import CopyButton from "../../../components/CopyButton.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
-import { InterviewStatus } from "../../../constants";
+import { DocType, INTERVIEW_UNDECIDED, VERDICTS, type Verdict } from "../../../constants";
+import { boot, canWrite } from "../../../data/boot";
+import { daysAgo, plural, shortDate } from "../../../data/format";
+import { showError } from "../../../data/notify";
 import type { Person } from "../../../data/people";
-import type { Feedback, Interviews } from "../utils/api";
+import type { Feedback, Interview, Interviews, PanelMember } from "../utils/api";
+import { evaluateRoute } from "../../../data/candidates";
+import { VERDICT_FILLS, isYes, remindFeedback, verdictOf } from "../utils/evaluation";
 
 const props = defineProps<{
+	name: string;
 	interviews: Interviews | null;
 	loading: boolean;
+	/** The user just submitted an evaluation: show the "feedback is in" note. */
+	submitted: boolean;
 }>();
+const emit = defineEmits<{ evaluate: [interview: string]; dismiss: [] }>();
+const router = useRouter();
 
-const SCALE = [1, 2, 3, 4, 5];
+const SCALE = [
+	{ value: 1, label: "Strong no" },
+	{ value: 2, label: "No" },
+	{ value: 3, label: "Neutral" },
+	{ value: 4, label: "Yes" },
+	{ value: 5, label: "Strong yes" },
+];
 // Scores this far apart on one skill count as a disagreement.
 const SPREAD = 2;
+const LOW_AVERAGE = 3.5;
 
 const rows = computed(() => props.interviews?.interviews ?? []);
-const feedback = computed(() =>
+type FeedbackRow = Feedback & { interview: string | null; verdict: Verdict | null };
+const feedback = computed<FeedbackRow[]>(() =>
 	rows.value.flatMap((interview) =>
-		interview.feedback.map((item) => ({ ...item, interview: interview.title }))
+		interview.feedback.map((item) => ({
+			...item,
+			interview: interview.title,
+			verdict: verdictOf(item),
+		}))
 	)
 );
 
@@ -34,31 +58,31 @@ const overall = computed(() =>
 		feedback.value.map((item) => item.rating).filter((value): value is number => value != null)
 	)
 );
-
-const results = computed(() => {
-	const cleared = feedback.value.filter(
-		(item) => item.result === InterviewStatus.CLEARED
-	).length;
-	const rejected = feedback.value.filter(
-		(item) => item.result === InterviewStatus.REJECTED
-	).length;
-	const total = cleared + rejected;
-	if (!total) return null;
-	const label =
-		cleared > rejected ? "Most cleared" : rejected > cleared ? "Most rejected" : "Split";
-	const theme = cleared > rejected ? "green" : rejected > cleared ? "red" : "amber";
-	return {
-		label,
-		theme: theme as "green" | "red" | "amber",
-		text: `${cleared} of ${total} cleared, ${rejected} rejected`,
-	};
-});
+// The ring of the overall score.
+const RING = 2 * Math.PI * 22;
+const ringOffset = computed(() => RING * (1 - (overall.value ?? 0) / 5));
 
 const panel = computed(() => {
 	const members = rows.value.flatMap((interview) => interview.panel);
-	const submitted = members.filter((member) => member.submitted);
-	const pending = members.filter((member) => !member.submitted);
-	return { total: members.length, submitted, pending };
+	return {
+		total: members.length,
+		submitted: members.filter((member) => member.submitted),
+		pending: members.filter((member) => !member.submitted),
+	};
+});
+
+const verdicts = computed(() =>
+	feedback.value.map((item) => item.verdict).filter((value): value is Verdict => Boolean(value))
+);
+const recommended = computed(() => {
+	const yes = verdicts.value.filter(isYes).length;
+	const no = verdicts.value.length - yes;
+	if (!verdicts.value.length) return null;
+	return {
+		label: yes > no ? "Most say hire" : no > yes ? "Most say no hire" : "Split",
+		theme: (yes > no ? "green" : no > yes ? "red" : "amber") as "green" | "red" | "amber",
+		text: `${yes} of ${verdicts.value.length} would hire, ${no} would not`,
+	};
 });
 
 type SkillRow = {
@@ -70,7 +94,7 @@ type SkillRow = {
 };
 const skills = computed<SkillRow[]>(() => {
 	const bySkill = new Map<string, { person: Person; rating: number }[]>();
-	for (const item of feedback.value as (Feedback & { interview: string | null })[]) {
+	for (const item of feedback.value) {
 		for (const skill of item.skills) {
 			if (skill.rating == null) continue;
 			bySkill.set(skill.skill, [
@@ -95,18 +119,151 @@ const skills = computed<SkillRow[]>(() => {
 	});
 });
 
+const agreement = computed(() => {
+	if (!verdicts.value.length) return null;
+	const yes = verdicts.value.filter(isYes).length;
+	const split = yes > 0 && yes < verdicts.value.length;
+	const apart = skills.value.filter((row) => row.disagree).length;
+	return {
+		label: split ? "Split" : apart ? "Mostly agree" : "Agree",
+		theme: (split ? "amber" : apart ? "blue" : "green") as "amber" | "blue" | "green",
+		text: split
+			? `The panel is split on hiring${
+					apart ? `, and ${plural(apart, "skill")} differ by 2 or more` : ""
+			  }`
+			: apart
+			? `Same verdict, but ${plural(apart, "skill")} differ by 2 or more`
+			: "Same verdict, and close scores on every skill",
+	};
+});
+
+// The recommendation bar: one part per panel member, colored by their verdict.
+const breakdown = computed(() => {
+	const given = feedback.value.filter((item) => item.verdict);
+	const total = given.length + panel.value.pending.length;
+	const legend = [...VERDICTS]
+		.reverse()
+		.map((verdict) => {
+			const people = given.filter((item) => item.verdict === verdict);
+			return { verdict: verdict as Verdict, people: people.map((item) => item.interviewer) };
+		})
+		.filter((row) => row.people.length);
+	return {
+		total,
+		parts: [
+			...[...given]
+				.sort((a, b) => VERDICTS.indexOf(b.verdict!) - VERDICTS.indexOf(a.verdict!))
+				.map((item) => ({
+					person: item.interviewer,
+					verdict: item.verdict as Verdict | null,
+				})),
+			...panel.value.pending.map((person) => ({ person: person as Person, verdict: null })),
+		],
+		legend,
+	};
+});
+
 function inCell(row: SkillRow, cell: number) {
 	return row.scores.filter(
 		(score) => Math.min(Math.max(Math.round(score.rating), 1), 5) === cell
 	);
 }
 
-const LOW_AVERAGE = 3.5;
+// People who gave feedback, for the legend above the grid.
+const reviewers = computed(() => {
+	const seen = new Map<string, Person>();
+	for (const item of feedback.value) seen.set(item.interviewer.user, item.interviewer);
+	return [...seen.values()];
+});
+
+// Add evaluation: the user's own interviews they may evaluate now.
+const mine = computed(() => rows.value.filter((row) => row.can_evaluate));
+const evaluateOptions = computed(() =>
+	mine.value.map((row) => ({
+		label: `${row.title || "Interview"}${row.date ? ` · ${shortDate(row.date)}` : ""}`,
+		onClick: () => emit("evaluate", row.name),
+	}))
+);
+
+// Waiting on: panel members of ended, undecided interviews without feedback.
+const waiting = computed(() =>
+	rows.value
+		.filter((row) => row.ended && INTERVIEW_UNDECIDED.includes(row.status))
+		.flatMap((row) =>
+			row.panel
+				.filter((member) => !member.submitted)
+				.map((member) => ({
+					interview: row,
+					member,
+					late: row.date ? daysAgo(row.date) : 0,
+				}))
+		)
+);
+const canRemind = canWrite(DocType.INTERVIEW);
+const reminding = ref<string | null>(null);
+const reminded = reactive(new Set<string>());
+async function remind(interview: Interview, member: PanelMember) {
+	const key = `${interview.name}|${member.user}`;
+	reminding.value = key;
+	try {
+		await remindFeedback(interview.name, member.user);
+		reminded.add(key);
+		toast.success(`Reminder sent to ${member.full_name}`);
+	} catch (error) {
+		showError(error, "Could not send the reminder");
+	} finally {
+		reminding.value = null;
+	}
+}
+function scorecardLink(interview: string): string {
+	return new URL(
+		router.resolve(evaluateRoute(props.name, interview)).href,
+		window.location.origin
+	).href;
+}
 </script>
 
 <template>
 	<div class="flex flex-col gap-6">
-		<h2 class="text-lg font-medium text-ink-gray-9">Evaluation</h2>
+		<div class="flex items-center justify-between gap-2">
+			<h2 class="text-lg font-medium text-ink-gray-9">Evaluation</h2>
+			<Button
+				v-if="mine.length === 1"
+				variant="solid"
+				icon-left="lucide-clipboard-check"
+				label="Add evaluation"
+				@click="emit('evaluate', mine[0].name)"
+			/>
+			<Dropdown v-else-if="mine.length > 1" :options="evaluateOptions" align="end">
+				<Button
+					variant="solid"
+					icon-left="lucide-clipboard-check"
+					icon-right="lucide-chevron-down"
+					label="Add evaluation"
+				/>
+			</Dropdown>
+		</div>
+
+		<div
+			v-if="submitted"
+			class="flex items-start gap-3 rounded-4 border border-outline-green-2 bg-surface-green-1 px-3 py-2.5"
+			role="status"
+		>
+			<span
+				class="lucide-circle-check mt-0.5 size-4 shrink-0 text-ink-green-7"
+				aria-hidden="true"
+			/>
+			<span class="flex-1 text-p-base text-ink-gray-8">
+				Your feedback is in. The scores, the recommendation and the breakdown below now
+				include it.
+			</span>
+			<Button
+				variant="ghost"
+				icon="lucide-x"
+				aria-label="Dismiss"
+				@click="emit('dismiss')"
+			/>
+		</div>
 
 		<div v-if="loading" class="h-28 rounded-4 bg-surface-gray-2 motion-safe:animate-pulse" />
 		<p v-else-if="interviews && interviews.interviews === null" class="text-ink-gray-5">
@@ -123,26 +280,128 @@ const LOW_AVERAGE = 3.5;
 		</div>
 
 		<template v-else>
+			<section v-if="waiting.length" class="flex flex-col gap-2">
+				<h3 class="text-base font-medium text-ink-gray-9">Waiting on</h3>
+				<div
+					v-for="row in waiting"
+					:key="`${row.interview.name}|${row.member.user}`"
+					class="flex flex-wrap items-center gap-3 rounded-4 border border-outline-amber-2 bg-surface-amber-1 px-3 py-2.5"
+				>
+					<Avatar
+						:label="row.member.full_name"
+						:image="row.member.image ?? undefined"
+						size="md"
+					/>
+					<span class="flex min-w-0 flex-1 flex-col">
+						<span class="truncate text-base text-ink-gray-9">{{
+							row.member.full_name
+						}}</span>
+						<span class="truncate text-sm text-ink-gray-6">
+							{{
+								[
+									row.member.designation,
+									row.interview.title,
+									row.interview.date ? shortDate(row.interview.date) : null,
+								]
+									.filter(Boolean)
+									.join(" · ")
+							}}
+						</span>
+					</span>
+					<Badge
+						:theme="row.late > 0 ? 'red' : 'amber'"
+						:label="row.late > 0 ? `${plural(row.late, 'day')} late` : 'Due today'"
+					/>
+					<Button
+						v-if="canRemind && row.member.user !== boot.user"
+						:label="
+							reminded.has(`${row.interview.name}|${row.member.user}`)
+								? 'Reminder sent'
+								: 'Send reminder'
+						"
+						:icon-left="
+							reminded.has(`${row.interview.name}|${row.member.user}`)
+								? 'lucide-check'
+								: 'lucide-bell'
+						"
+						:loading="reminding === `${row.interview.name}|${row.member.user}`"
+						:disabled="reminded.has(`${row.interview.name}|${row.member.user}`)"
+						@click="remind(row.interview, row.member)"
+					/>
+					<CopyButton
+						:text="scorecardLink(row.interview.name)"
+						aria-label="Copy scorecard link"
+						variant="subtle"
+					/>
+				</div>
+			</section>
+
 			<section
 				class="grid grid-cols-[repeat(auto-fit,minmax(11.25rem,1fr))] divide-outline-gray-1 rounded-4 border border-outline-gray-1 max-sm:divide-y sm:divide-x"
 			>
-				<div class="flex flex-col gap-1.5 px-4 py-3.5">
-					<span class="text-sm text-ink-gray-6">Overall score</span>
-					<span class="text-3xl font-semibold tabular-nums text-ink-gray-9">
-						{{ overall ?? "—" }}<span class="text-lg text-ink-gray-5">/5</span>
+				<div class="flex items-center gap-3 px-4 py-3.5">
+					<svg
+						viewBox="0 0 52 52"
+						class="size-14 shrink-0 -rotate-90"
+						aria-hidden="true"
+					>
+						<circle
+							cx="26"
+							cy="26"
+							r="22"
+							fill="none"
+							stroke-width="5"
+							class="stroke-[var(--surface-gray-2)]"
+						/>
+						<circle
+							v-if="overall != null"
+							cx="26"
+							cy="26"
+							r="22"
+							fill="none"
+							stroke-width="5"
+							stroke-linecap="round"
+							class="stroke-[var(--ink-gray-8)]"
+							:stroke-dasharray="RING"
+							:stroke-dashoffset="ringOffset"
+						/>
+					</svg>
+					<span class="flex flex-col gap-0.5">
+						<span class="text-sm text-ink-gray-6">Overall score</span>
+						<span class="text-3xl font-semibold tabular-nums text-ink-gray-9">
+							{{ overall ?? "—" }}<span class="text-lg text-ink-gray-5">/5</span>
+						</span>
+						<span v-if="overall != null" class="text-sm text-ink-gray-5"
+							>{{ Math.round((overall / 5) * 100) }}%</span
+						>
 					</span>
-					<span class="text-sm text-ink-gray-5">Average of the feedback ratings</span>
 				</div>
 				<div class="flex flex-col gap-1.5 px-4 py-3.5">
-					<span class="text-sm text-ink-gray-6">Result</span>
-					<template v-if="results">
-						<Badge :theme="results.theme" :label="results.label" class="self-start" />
-						<span class="text-p-sm text-ink-gray-6">{{ results.text }}</span>
+					<span class="text-sm text-ink-gray-6">Recommended</span>
+					<template v-if="recommended">
+						<Badge
+							:theme="recommended.theme"
+							:label="recommended.label"
+							class="self-start"
+						/>
+						<span class="text-p-sm text-ink-gray-6">{{ recommended.text }}</span>
 					</template>
-					<span v-else class="text-ink-gray-4">No result given yet</span>
+					<span v-else class="text-ink-gray-4">No verdict yet</span>
 				</div>
 				<div class="flex flex-col gap-1.5 px-4 py-3.5">
-					<span class="text-sm text-ink-gray-6">Panel feedback</span>
+					<span class="text-sm text-ink-gray-6">Agreement</span>
+					<template v-if="agreement">
+						<Badge
+							:theme="agreement.theme"
+							:label="agreement.label"
+							class="self-start"
+						/>
+						<span class="text-p-sm text-ink-gray-6">{{ agreement.text }}</span>
+					</template>
+					<span v-else class="text-ink-gray-4">No verdict yet</span>
+				</div>
+				<div class="flex flex-col gap-1.5 px-4 py-3.5">
+					<span class="text-sm text-ink-gray-6">Who gave feedback</span>
 					<span class="text-2xl font-semibold tabular-nums text-ink-gray-9">
 						{{ panel.submitted.length }} of {{ panel.total }}
 					</span>
@@ -162,8 +421,75 @@ const LOW_AVERAGE = 3.5;
 				</div>
 			</section>
 
+			<section v-if="breakdown.parts.length" class="flex flex-col gap-3">
+				<h3 class="text-base font-medium text-ink-gray-9">Recommendation breakdown</h3>
+				<div
+					class="flex h-3 gap-0.5 overflow-hidden rounded-full"
+					role="img"
+					:aria-label="
+						breakdown.legend
+							.map((row) => `${row.verdict}: ${row.people.length}`)
+							.join(', ')
+					"
+				>
+					<Tooltip
+						v-for="(part, index) in breakdown.parts"
+						:key="`${part.person.user}-${index}`"
+						:text="`${part.person.full_name}: ${part.verdict ?? 'Not answered'}`"
+					>
+						<span
+							class="flex-1"
+							:class="
+								part.verdict ? VERDICT_FILLS[part.verdict] : 'bg-surface-gray-3'
+							"
+						/>
+					</Tooltip>
+				</div>
+				<ul class="flex flex-wrap gap-x-6 gap-y-2">
+					<li
+						v-for="row in breakdown.legend"
+						:key="row.verdict"
+						class="flex items-center gap-2 text-sm"
+					>
+						<span
+							class="size-2.5 rounded-full"
+							:class="VERDICT_FILLS[row.verdict]"
+							aria-hidden="true"
+						/>
+						<span class="text-ink-gray-9">{{ row.verdict }}</span>
+						<span class="text-ink-gray-5"
+							>{{ row.people.length }} of {{ breakdown.total }} ·
+							{{ row.people.map((person) => person.full_name).join(", ") }}</span
+						>
+					</li>
+					<li v-if="panel.pending.length" class="flex items-center gap-2 text-sm">
+						<span class="size-2.5 rounded-full bg-surface-gray-3" aria-hidden="true" />
+						<span class="text-ink-gray-9">Not answered</span>
+						<span class="text-ink-gray-5"
+							>{{ panel.pending.length }} of {{ breakdown.total }}</span
+						>
+					</li>
+				</ul>
+			</section>
+
 			<section v-if="skills.length" class="flex flex-col gap-3">
-				<h3 class="text-base font-medium text-ink-gray-9">How each person scored</h3>
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h3 class="text-base font-medium text-ink-gray-9">How each person scored</h3>
+					<span class="flex flex-wrap gap-2">
+						<span
+							v-for="person in reviewers"
+							:key="person.user"
+							class="flex items-center gap-1.5 text-sm text-ink-gray-7"
+						>
+							<Avatar
+								:label="person.full_name"
+								:image="person.image ?? undefined"
+								size="xs"
+							/>
+							{{ person.full_name }}
+						</span>
+					</span>
+				</div>
 				<div class="overflow-x-auto">
 					<table class="w-full min-w-[42.5rem] border-separate border-spacing-y-1.5">
 						<thead>
@@ -171,10 +497,13 @@ const LOW_AVERAGE = 3.5;
 								<th class="font-normal">Skill</th>
 								<th
 									v-for="cell in SCALE"
-									:key="cell"
-									class="w-14 text-center font-normal"
+									:key="cell.value"
+									class="w-16 text-center font-normal"
 								>
-									{{ cell }}
+									<span class="flex flex-col">
+										<span class="tabular-nums">{{ cell.value }}</span>
+										<span>{{ cell.label }}</span>
+									</span>
 								</th>
 								<th class="w-20 text-right font-normal">Average</th>
 							</tr>
@@ -199,19 +528,19 @@ const LOW_AVERAGE = 3.5;
 								</td>
 								<td
 									v-for="cell in SCALE"
-									:key="cell"
+									:key="cell.value"
 									class="h-9 border-y border-outline-gray-2 bg-surface-gray-1 text-center"
 									:class="
-										cell === 5
+										cell.value === 5
 											? 'rounded-r-4 border-r'
-											: cell === 1
+											: cell.value === 1
 											? 'rounded-l-4 border-l'
 											: ''
 									"
 								>
 									<span class="inline-flex -space-x-1.5">
 										<Tooltip
-											v-for="score in inCell(row, cell)"
+											v-for="score in inCell(row, cell.value)"
 											:key="score.person.user"
 											:text="`${score.person.full_name}: ${score.rating}`"
 										>

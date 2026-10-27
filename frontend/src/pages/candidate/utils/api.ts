@@ -2,6 +2,7 @@ import { formatNumber } from "../../../data/format";
 import { useCachedCall } from "../../../data/call";
 import type { Person } from "../../../data/people";
 import type { CandidateReply } from "../../../data/interviews";
+import type { Verdict } from "../../../constants";
 
 const API = "next_hire.api.candidate.";
 
@@ -50,6 +51,10 @@ export type Candidate = {
   designation: string | null;
   /** The Job Opening name. */
   job_title: string | null;
+  /** The candidate's job and company now, and their LinkedIn profile (Add candidate fills them). */
+  custom_nh_current_title: string | null;
+  custom_nh_current_company: string | null;
+  custom_nh_linkedin: string | null;
   status: string;
   source: string | null;
   source_name: string | null;
@@ -116,6 +121,15 @@ export type Feedback = {
   name: string;
   interviewer: Person;
   result: string | null;
+  /** The 4-level verdict of Next Hire's form; null for feedback given in Desk. */
+  recommendation: Verdict | null;
+  /** The form's answers, in order; empty for feedback given in Desk. */
+  answers: {
+    question: string | null;
+    skill: string;
+    verdict: Verdict;
+    note: string | null;
+  }[];
   rating: number | null;
   comment: string | null;
   submitted_on: string;
@@ -124,12 +138,21 @@ export type Feedback = {
 
 export type Interview = {
   name: string;
+  /** The round: the job's stage that uses the Interview Type, else the type. */
   title: string | null;
+  /** The Interview Type, which holds the evaluation form. */
+  interview_type: string | null;
+  /** The round's place among the job's stages, when the type is a stage's. */
+  round: number | null;
   date: string | null;
   from_time: string | null;
   to_time: string | null;
   status: string;
   upcoming: boolean;
+  /** It has ended, so feedback is due. */
+  ended: boolean;
+  /** The user is on the panel and may evaluate it now. */
+  can_evaluate: boolean;
   rating: number | null;
   candidate_reply: CandidateReply | null;
   panel: PanelMember[];
@@ -183,6 +206,7 @@ export type ActivityItem =
       by: string;
       title: string | null;
       result: string | null;
+      recommendation: Verdict | null;
       rating: number | null;
       text: string | null;
     }

@@ -294,15 +294,6 @@ def get_job(name: str) -> dict:
 	}
 
 
-@frappe.whitelist(methods=["GET"])
-def get_referrer(name: str, user: str) -> dict:
-	"""The Employee a referral link of job `name` credits for `user`: their active
-	Employee, or None. Only its ID, which the link carries anyway."""
-	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
-	employee = frappe.db.get_value(EMPLOYEE, {"user_id": user, "status": EMPLOYEE_ACTIVE}, "name")
-	return {"employee": employee}
-
-
 def _careers(job: frappe._dict) -> dict | None:
 	"""The job's post on the careers site of Next Hire Settings, and what a referral link
 	needs: the query parameter and the user's own Employee, the default referrer. None

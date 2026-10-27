@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Avatar, Badge, Button } from "frappe-ui";
+import { computed, reactive, ref } from "vue";
+import { Avatar, Badge, Button, TabButtons, toast } from "frappe-ui";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
-import { DocType, InterviewStatus } from "../../../constants";
-import { canWrite } from "../../../data/boot";
+import { DocType, INTERVIEW_UNDECIDED, InterviewStatus } from "../../../constants";
+import { boot, canWrite } from "../../../data/boot";
+import { showError } from "../../../data/notify";
+import { remindFeedback, summaryTone, verdictOf, verdictSummary } from "../utils/evaluation";
 import { CANDIDATE_REPLY_BADGES, interviewRoute, scheduleRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { useQueryState } from "../../../data/query";
-import type { Interview, Interviews } from "../utils/api";
+import type { Interview, Interviews, PanelMember } from "../utils/api";
 
 const props = defineProps<{
 	name: string;
 	interviews: Interviews | null;
 	loading: boolean;
 }>();
+const emit = defineEmits<{ evaluate: [interview: string] }>();
 
 const rows = computed(() => props.interviews?.interviews ?? []);
 // Oldest first, as a schedule reads. Interviews without a date go last.
@@ -28,10 +31,79 @@ const schedule = computed(() =>
 	)
 );
 
+// "Every round at a glance" filter: all rounds, panel rounds (more than one
+// interviewer), or rounds that need attention (ended with feedback missing).
+const ROUND_FILTERS = ["all", "panel", "attention"] as const;
+const roundFilter = useQueryState<typeof ROUND_FILTERS[number]>("rounds", "all", ROUND_FILTERS);
+function needsAttention(interview: Interview) {
+	return (
+		interview.ended &&
+		INTERVIEW_UNDECIDED.includes(interview.status) &&
+		pendingOf(interview).length > 0
+	);
+}
+const filtered = computed(() =>
+	schedule.value.filter((interview) =>
+		roundFilter.value === "panel"
+			? interview.panel.length > 1
+			: roundFilter.value === "attention"
+			? needsAttention(interview)
+			: true
+	)
+);
+const roundOptions = computed(() => [
+	{ value: "all", label: `All rounds · ${schedule.value.length}` },
+	{
+		value: "panel",
+		label: `Panel rounds · ${schedule.value.filter((row) => row.panel.length > 1).length}`,
+	},
+	{
+		value: "attention",
+		label: `Needs attention · ${schedule.value.filter(needsAttention).length}`,
+	},
+]);
+
 const selectedName = useQueryState("interview");
 const selected = computed<Interview | null>(
 	() => rows.value.find((row) => row.name === selectedName.value) ?? rows.value[0] ?? null
 );
+
+function pendingOf(interview: Interview) {
+	return interview.panel.filter((member) => !member.submitted);
+}
+function summary(interview: Interview) {
+	const verdicts = interview.feedback.map(verdictOf);
+	return {
+		text: verdictSummary(verdicts, interview.ended ? pendingOf(interview).length : 0),
+		tone: summaryTone(verdicts),
+	};
+}
+const TONE_TEXT = {
+	green: "text-ink-green-7",
+	red: "text-ink-red-6",
+	amber: "text-ink-amber-8",
+	gray: "text-ink-gray-5",
+} as const;
+
+// Expand all / Collapse all on the open interview's feedback.
+const allOpen = ref(true);
+
+// Send reminder: the HRMS feedback reminder email, once a day per person.
+const canRemind = canWrite(DocType.INTERVIEW);
+const reminding = ref<string | null>(null);
+const reminded = reactive(new Set<string>());
+async function remind(interview: Interview, member: PanelMember) {
+	reminding.value = member.user;
+	try {
+		await remindFeedback(interview.name, member.user);
+		reminded.add(`${interview.name}|${member.user}`);
+		toast.success(`Reminder sent to ${member.full_name}`);
+	} catch (error) {
+		showError(error, "Could not send the reminder");
+	} finally {
+		reminding.value = null;
+	}
+}
 
 const scheduleTo = computed(() => scheduleRoute(props.name));
 const canSchedule = canWrite(DocType.INTERVIEW);
@@ -70,7 +142,11 @@ function progress(interview: Interview): string {
 	return `${done} of ${interview.panel.length} feedback in`;
 }
 
-const pending = computed(() => selected.value?.panel.filter((member) => !member.submitted) ?? []);
+const pending = computed(() => (selected.value ? pendingOf(selected.value) : []));
+// The user already evaluated the open interview: its button edits that evaluation.
+const evaluatedSelected = computed(() =>
+	Boolean(selected.value?.panel.some((member) => member.user === boot.user && member.submitted))
+);
 </script>
 
 <template>
@@ -171,10 +247,14 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 		</section>
 
 		<section v-if="rows.length" class="flex flex-col gap-3">
-			<h2 class="text-lg font-medium text-ink-gray-9">Every interview at a glance</h2>
-			<div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2.5">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-lg font-medium text-ink-gray-9">Every round at a glance</h2>
+				<TabButtons v-model="roundFilter" :options="roundOptions" aria-label="Rounds" />
+			</div>
+			<p v-if="!filtered.length" class="text-sm text-ink-gray-5">No round matches.</p>
+			<div v-else class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2.5">
 				<button
-					v-for="interview in schedule"
+					v-for="interview in filtered"
 					:key="interview.name"
 					type="button"
 					class="flex min-h-36 flex-col gap-1.5 rounded-4 border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3"
@@ -186,34 +266,82 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 					:aria-pressed="selected?.name === interview.name"
 					@click="selectedName = interview.name"
 				>
-					<span class="text-xs text-ink-gray-5">{{
-						interview.date ? shortDate(interview.date) : "No date"
-					}}</span>
+					<span class="text-xs text-ink-gray-5">
+						{{ interview.round ? `Round ${interview.round} · ` : ""
+						}}{{ interview.date ? shortDate(interview.date) : "No date" }}
+					</span>
 					<span class="line-clamp-2 text-base font-medium text-ink-gray-9">{{
 						interview.title || "Interview"
 					}}</span>
+					<span
+						v-if="
+							interview.interview_type &&
+							interview.interview_type !== interview.title
+						"
+						class="flex min-w-0 items-center gap-1 text-xs text-ink-gray-5"
+						:title="`Form: ${interview.interview_type}`"
+					>
+						<span class="lucide-clipboard-list size-3.5 shrink-0" aria-hidden="true" />
+						<span class="truncate">{{ interview.interview_type }}</span>
+					</span>
 					<AvatarRow v-if="interview.panel.length" :people="interview.panel" />
-					<span class="mt-auto flex items-center gap-1.5 text-sm text-ink-gray-6">
-						<StatusBadge :doctype="DocType.INTERVIEW" :status="interview.status" />
-						<span v-if="interview.rating" class="tabular-nums"
-							>{{ interview.rating }}/5</span
+					<span class="mt-auto flex flex-wrap items-center gap-1.5 text-sm">
+						<span
+							v-if="summary(interview).text"
+							:class="TONE_TEXT[summary(interview).tone]"
+							>{{ summary(interview).text }}</span
 						>
+						<StatusBadge
+							v-else
+							:doctype="DocType.INTERVIEW"
+							:status="interview.status"
+						/>
 					</span>
 				</button>
 			</div>
 		</section>
 
 		<section v-if="selected" class="flex flex-col gap-3">
-			<div class="flex flex-wrap items-baseline justify-between gap-2">
-				<h3 class="text-base text-ink-gray-6">
-					<span class="font-medium text-ink-gray-9">{{
-						selected.title || "Interview"
-					}}</span>
-					· {{ selected.date ? shortDate(selected.date) : "No date" }}
-				</h3>
-				<span v-if="selected.rating" class="text-sm text-ink-gray-6">
-					Average
-					<span class="font-medium text-ink-gray-9">{{ selected.rating }}</span> / 5
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<span class="flex min-w-0 flex-col gap-0.5">
+					<h3 class="text-base text-ink-gray-6">
+						<span class="font-medium text-ink-gray-9">{{
+							selected.round
+								? `Round ${selected.round} · ${selected.title || "Interview"}`
+								: selected.title || "Interview"
+						}}</span>
+						· {{ selected.date ? shortDate(selected.date) : "No date" }}
+						<template v-if="selected.interview_type">
+							· {{ selected.interview_type }}</template
+						>
+					</h3>
+					<span class="text-sm text-ink-gray-6">
+						<template v-if="selected.rating"
+							>Average
+							<span class="font-medium text-ink-gray-9">{{ selected.rating }}</span>
+							/ 5</template
+						>
+						<template v-if="selected.rating && summary(selected).text"> · </template>
+						<span
+							v-if="summary(selected).text"
+							:class="TONE_TEXT[summary(selected).tone]"
+							>{{ summary(selected).text }}</span
+						>
+					</span>
+				</span>
+				<span class="flex items-center gap-2">
+					<Button
+						v-if="selected.can_evaluate"
+						variant="solid"
+						icon-left="lucide-clipboard-check"
+						:label="evaluatedSelected ? 'Edit evaluation' : 'Evaluate'"
+						@click="emit('evaluate', selected.name)"
+					/>
+					<Button
+						v-if="selected.feedback.length"
+						:label="allOpen ? 'Collapse all' : 'Expand all'"
+						@click="allOpen = !allOpen"
+					/>
 				</span>
 			</div>
 
@@ -221,6 +349,7 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 				v-for="feedback in selected.feedback"
 				:key="feedback.name"
 				:feedback="feedback"
+				:open="allOpen"
 			/>
 
 			<div
@@ -230,10 +359,38 @@ const pending = computed(() => selected.value?.panel.filter((member) => !member.
 			>
 				<Avatar :label="member.full_name" :image="member.image ?? undefined" size="md" />
 				<span class="flex min-w-0 flex-1 flex-col">
-					<span class="truncate text-base text-ink-gray-9">{{ member.full_name }}</span>
-					<span class="text-sm text-ink-gray-5">On the panel</span>
+					<span class="truncate text-base text-ink-gray-9">
+						{{ member.full_name
+						}}<span v-if="member.designation" class="text-sm text-ink-gray-5">
+							· {{ member.designation }}</span
+						>
+					</span>
+					<span class="text-sm text-ink-gray-5">{{
+						selected.ended && selected.date
+							? `Feedback due since ${shortDate(selected.date)}`
+							: "Feedback opens after the interview"
+					}}</span>
 				</span>
 				<Badge theme="amber" label="Not submitted" />
+				<Button
+					v-if="canRemind && selected.ended && member.user !== boot.user"
+					:label="
+						reminded.has(`${selected.name}|${member.user}`)
+							? 'Reminder sent'
+							: 'Send reminder'
+					"
+					:icon-left="
+						reminded.has(`${selected.name}|${member.user}`)
+							? 'lucide-check'
+							: 'lucide-bell'
+					"
+					:loading="reminding === member.user"
+					:disabled="
+						reminded.has(`${selected.name}|${member.user}`) ||
+						(reminding !== null && reminding !== member.user)
+					"
+					@click="remind(selected, member)"
+				/>
 			</div>
 
 			<p v-if="!selected.feedback.length && !pending.length" class="text-ink-gray-5">

@@ -16,6 +16,13 @@ JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
 JOB_OFFER = "Job Offer"
 EMPLOYEE_REFERRAL = "Employee Referral"
+# Employee Referral status of a referral nobody has acted on yet.
+EMPLOYEE_REFERRAL_PENDING = "Pending"
+# The Job Applicant Source of a referral; Source Name is then the referring Employee.
+EMPLOYEE_REFERRAL_SOURCE = "Employee Referral"
+DEPARTMENT = "Department"
+EMAIL_QUEUE = "Email Queue"
+EMAIL_QUEUE_RECIPIENT = "Email Queue Recipient"
 # Employee status of someone still working here.
 EMPLOYEE_ACTIVE = "Active"
 INTERVIEW = "Interview"
@@ -56,6 +63,14 @@ RECRUITMENT_FUNNEL = "Recruitment Funnel"
 INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
 INTERVIEW_QUESTION = "Interview Question"
 INTERVIEW_TYPE_QUESTION = "Interview Type Question"
+INTERVIEW_FEEDBACK_ANSWER = "Interview Feedback Answer"
+
+# The evaluation verdicts, from worst to best, and the points each gives out of 5. A
+# skill's rating is the average of its questions' points; Neutral (3) is never given.
+VERDICTS = ("Strong no", "No", "Yes", "Strong yes")
+VERDICT_POINTS = {"Strong no": 1, "No": 2, "Yes": 4, "Strong yes": 5}
+# Verdicts that ask for a note when the Interview Type says so (`custom_nh_note_on_no`).
+NEGATIVE_VERDICTS = ("Strong no", "No")
 
 APP_DOCTYPES = (
 	JOB_OPENING,
@@ -103,6 +118,7 @@ JOB_OFFER_ACCEPTED = "Accepted"
 JOB_OFFER_REJECTED = "Rejected"
 JOB_OFFER_CANCELLED = "Cancelled"
 INTERVIEW_CLEARED = "Cleared"
+INTERVIEW_REJECTED = "Rejected"
 INTERVIEW_CANCELLED = "Cancelled"
 # An interview in these states still waits for a decision.
 INTERVIEW_UNDECIDED = ("Pending", "Under Review")
@@ -126,6 +142,7 @@ JOB_APPLICANT_OPEN = "Open"
 # HRMS sets the applicant to the offer status when the offer is accepted or rejected.
 JOB_APPLICANT_HIRED = "Accepted"
 JOB_APPLICANT_REJECTED = "Rejected"
+JOB_APPLICANT_HOLD = "Hold"
 JOB_APPLICANT_CLOSED = ("Accepted", "Rejected")
 TODO_OPEN = "Open"
 LEAVE_APPROVED = "Approved"

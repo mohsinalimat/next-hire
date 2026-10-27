@@ -149,6 +149,21 @@ const profile = computed<Row[]>(() => [
 		display: candidate.value.designation,
 		edit: editOf("designation", "link", { doctype: LinkDocType.DESIGNATION }),
 	},
+	{
+		label: "Current title",
+		display: candidate.value.custom_nh_current_title,
+		edit: editOf("custom_nh_current_title", "text"),
+	},
+	{
+		label: "Current company",
+		display: candidate.value.custom_nh_current_company,
+		edit: editOf("custom_nh_current_company", "text"),
+	},
+	{
+		label: "LinkedIn",
+		display: candidate.value.custom_nh_linkedin,
+		edit: editOf("custom_nh_linkedin", "text"),
+	},
 	...(candidate.value.can_see_salary && salaryEditable.value
 		? [
 				{

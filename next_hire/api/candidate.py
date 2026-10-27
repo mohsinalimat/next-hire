@@ -16,6 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime, strip_html
 from frappe.utils.html_utils import sanitize_html
 
+from next_hire.api.evaluation import feedback_answers
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
@@ -44,7 +45,9 @@ from next_hire.utils import (
 	candidate_replies,
 	interview_ended,
 	interview_panels,
+	interview_rounds,
 	page_size,
+	round_of,
 	submitted_feedback,
 	user_info,
 )
@@ -84,7 +87,13 @@ APPLICANT_FIELDS = [
 	"custom_nh_skills",
 	"custom_nh_match_score",
 	"custom_nh_match_details",
+	"custom_nh_current_title",
+	"custom_nh_current_company",
+	"custom_nh_linkedin",
 ]
+
+# Profile fields Next Hire adds, sent under their field names (the panel edits them in place).
+PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company", "custom_nh_linkedin")
 
 
 # Sent only to users who may email the candidate. See `get_candidate`.
@@ -101,6 +110,7 @@ EDITABLE_FIELDS = (
 	*SALARY_FIELDS,
 	"source",
 	"source_name",
+	*PROFILE_FIELDS,
 )
 
 
@@ -130,6 +140,7 @@ def get_candidate(name: str) -> dict:
 			for field in APPLICANT_FIELDS
 			if field != "owner" and not field.startswith("custom_nh_")
 		},
+		**{field: applicant[field] for field in PROFILE_FIELDS},
 		"stage": applicant.custom_nh_stage,
 		"stage_since": applicant.custom_nh_stage_since,
 		"stages": _stages(applicant.job_title),
@@ -568,6 +579,7 @@ def _feedback_activity(name: str, limit: int) -> list[dict]:
 			"by": row.interviewer,
 			"title": row.interview_title or row.interview_type,
 			"result": row.result,
+			"recommendation": row.custom_nh_recommendation or None,
 			"rating": _stars(row.average_rating),
 			"text": _text(row.feedback),
 		}
@@ -579,6 +591,7 @@ def _feedback_activity(name: str, limit: int) -> list[dict]:
 				"interview_type",
 				"interview.interview_type as interview_title",
 				"result",
+				"custom_nh_recommendation",
 				"average_rating",
 				"feedback",
 			],
@@ -601,6 +614,7 @@ def _interviews(name: str) -> list[dict]:
 			"status",
 			"average_rating",
 			"job_opening",
+			"job_applicant",
 		],
 		filters=[["job_applicant", "=", name], NOT_CANCELLED],
 		order_by="scheduled_on desc, from_time desc",
@@ -616,6 +630,12 @@ def _interviews(name: str) -> list[dict]:
 		[user for panel in panels.values() for user in panel]
 		+ [row["interviewer"] for rows in feedback.values() for row in rows]
 	)
+	rounds = interview_rounds(interviews)
+	stage_order = (
+		{row.stage: index + 1 for index, row in enumerate(job_stages(interviews[0].job_opening))}
+		if interviews
+		else {}
+	)
 	now = now_datetime()
 
 	rows = []
@@ -624,7 +644,11 @@ def _interviews(name: str) -> list[dict]:
 		rows.append(
 			{
 				"name": row.name,
-				"title": row.interview_type,
+				"title": round_of(row, rounds),
+				# The Interview Type holds the evaluation form, so its name is the form's.
+				"interview_type": row.interview_type,
+				# The round's place among the job's stages ("Round 3"), when the type is a stage's.
+				"round": stage_order.get(rounds.get((row.job_opening, row.interview_type))),
 				"date": row.scheduled_on,
 				"from_time": _time(row.from_time),
 				"to_time": _time(row.to_time),
@@ -632,6 +656,12 @@ def _interviews(name: str) -> list[dict]:
 				# Until it ends, as the Calendar counts it; an interview without a date is still to come.
 				"upcoming": row.status in INTERVIEW_UNDECIDED
 				and not (row.scheduled_on and interview_ended(row, now)),
+				# Feedback is due once it has ended.
+				"ended": bool(row.scheduled_on) and interview_ended(row, now),
+				"can_evaluate": frappe.session.user in panel
+				and row.status in INTERVIEW_UNDECIDED
+				and bool(row.scheduled_on)
+				and row.scheduled_on <= now.date(),
 				"rating": _stars(row.average_rating),
 				# The candidate's answer to the invite (see `candidate_replies`), or None.
 				"candidate_reply": replies.get(row.name),
@@ -658,7 +688,16 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 		return {}
 	rows = frappe.get_list(
 		INTERVIEW_FEEDBACK,
-		fields=["name", "interview", "interviewer", "result", "average_rating", "feedback", "creation"],
+		fields=[
+			"name",
+			"interview",
+			"interviewer",
+			"result",
+			"custom_nh_recommendation",
+			"average_rating",
+			"feedback",
+			"creation",
+		],
 		filters=[["interview", "in", interview_names], SUBMITTED],
 		order_by="creation asc",
 	)
@@ -673,6 +712,7 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 		):
 			skills.setdefault(skill.parent, []).append({"skill": skill.skill, "rating": _stars(skill.rating)})
 
+	answers = feedback_answers([row.name for row in rows])
 	feedback = {}
 	for row in rows:
 		feedback.setdefault(row.interview, []).append(
@@ -680,6 +720,9 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 				"name": row.name,
 				"interviewer": row.interviewer,
 				"result": row.result or None,
+				# The 4-level verdict of Next Hire's evaluation form; None for feedback given in Desk.
+				"recommendation": row.custom_nh_recommendation or None,
+				"answers": answers.get(row.name, []),
 				"rating": _stars(row.average_rating),
 				"comment": unescape(strip_html(row.feedback or "")).strip() or None,
 				"submitted_on": row.creation,

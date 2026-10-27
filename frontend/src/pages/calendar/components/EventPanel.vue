@@ -4,7 +4,7 @@ import { Avatar, Badge, Button, Dropdown, Tooltip, call, toast } from "frappe-ui
 import { DocType, INTERVIEW_UNDECIDED } from "../../../constants";
 import { boot, canRead, canWrite } from "../../../data/boot";
 import { copyText } from "../../../data/clipboard";
-import { candidateRoute } from "../../../data/candidates";
+import { candidateRoute, evaluateRoute } from "../../../data/candidates";
 import { longDate, timeLabel, timeRange } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import { typeColor } from "../../../data/typeColors";
@@ -141,7 +141,10 @@ const primary = computed(() => {
 	return {
 		label: due ? "Submit feedback" : "View feedback",
 		icon: "lucide-message-square-text",
-		route: feedbackLink.value,
+		// Feedback the user owes opens the Evaluate modal on the candidate's page.
+		route: due
+			? evaluateRoute(props.event.job_applicant, props.event.name)
+			: feedbackLink.value,
 	};
 });
 
