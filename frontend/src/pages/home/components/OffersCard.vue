@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Avatar, Badge, Button } from "frappe-ui";
+import { Badge, Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import ConfirmSend from "../../../components/ConfirmSend.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
@@ -78,7 +79,7 @@ const hasHistory = computed(
 						:aria-label="`Open the offer to ${row.applicant_name}`"
 						@click="openRecord(DocType.JOB_OFFER, row.name, offers.reload)"
 					/>
-					<Avatar :label="row.applicant_name" size="lg" theme="blue" />
+					<UserAvatar :label="row.applicant_name" size="lg" />
 					<span class="flex min-w-0 grow flex-col gap-1">
 						<span class="truncate text-base font-medium text-ink-gray-9">{{
 							row.applicant_name

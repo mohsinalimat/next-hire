@@ -20,6 +20,8 @@ export type SetupPage = {
   icon: string;
   /** The line under the title of a new record. */
   description: string;
+  /** Interview Types: a column to set up each type's evaluation form. */
+  evaluationForm?: boolean;
 };
 
 /** The Setup pages, in the sidebar's order. Staffing plans has a page of its own. */
@@ -63,6 +65,7 @@ export const SETUP_PAGES: SetupPage[] = [
     icon: "lucide-users",
     description: "An interview round, with its interviewers and questions.",
     section: "Setup",
+    evaluationForm: true,
   },
   {
     name: "InterviewQuestions",

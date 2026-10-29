@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { Avatar, Badge, Button } from "frappe-ui";
+import { Badge, Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import ConfirmSend from "../../../components/ConfirmSend.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
@@ -55,7 +56,7 @@ function late(days: number): string {
 						class="absolute inset-0"
 						:aria-label="`Open the evaluation of ${row.applicant_name}`"
 					/>
-					<Avatar
+					<UserAvatar
 						:label="row.interviewer.full_name"
 						:image="row.interviewer.image ?? undefined"
 						size="lg"

@@ -1,4 +1,5 @@
 import { API } from "./call";
+import type { TeamPerson } from "./jobForm";
 
 /** A user as the APIs send it, for avatars. */
 export type Person = {
@@ -28,5 +29,27 @@ export async function personOf(user: string): Promise<Person> {
   } catch {
     // The ID still works on the panel; only the name and avatar are missing.
     return fallback;
+  }
+}
+
+/**
+ * The User or Employee behind each address (`people.get_people_by_email`), for the Team
+ * of a stage. An address that is neither is left out. A GET, as the endpoint allows.
+ */
+export async function peopleByEmail(
+  emails: string[]
+): Promise<Record<string, TeamPerson>> {
+  if (!emails.length) return {};
+  try {
+    const params = new URLSearchParams({ emails: JSON.stringify(emails) });
+    const response = await fetch(
+      `${API}next_hire.api.people.get_people_by_email?${params}`,
+      { headers: { Accept: "application/json" } }
+    );
+    if (!response.ok) return {};
+    return ((await response.json()).data ?? {}) as Record<string, TeamPerson>;
+  } catch {
+    // The addresses still show, as gray avatars.
+    return {};
   }
 }

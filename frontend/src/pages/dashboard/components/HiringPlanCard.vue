@@ -4,7 +4,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonBarChart from "../../../components/skeleton/SkeletonBarChart.vue";
 import { useDashboardCall, type HiringPlan, type Period } from "../utils/api";
-import { niceTicks } from "../utils/chart";
+import { niceTicks } from "../../../data/chart";
 import { monthLabel, shortMonthLabel } from "../utils/format";
 
 const props = defineProps<{ period: Period }>();

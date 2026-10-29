@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { TextInput } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
+import TeamPicker from "./TeamPicker.vue";
 import BookingPanelNote from "../BookingPanelNote.vue";
 import { EMAIL_TEMPLATE } from "../../constants";
 import type { StageRow } from "../../data/jobForm";
@@ -14,16 +14,17 @@ const CAPTION = "text-xs text-ink-gray-5";
 
 <template>
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-		<label :class="LABEL">
+		<!-- A div, not a label: the picker holds several controls, and a label sends every
+		     click inside it to the first one. -->
+		<div :class="LABEL" class="sm:col-span-2">
 			<span :class="CAPTION">Team</span>
-			<TextInput
-				:model-value="props.row.team ?? ''"
-				placeholder="Email addresses, separated by commas"
+			<TeamPicker
+				:model-value="props.row.team"
 				:disabled="props.disabled"
-				:aria-label="`Team of stage ${props.index + 1}`"
-				@update:model-value="(text: string) => emit('update', { team: text || null })"
+				:label="`the team of stage ${props.index + 1}`"
+				@update:model-value="(team) => emit('update', { team })"
 			/>
-		</label>
+		</div>
 		<label :class="LABEL">
 			<span :class="CAPTION">Candidate email</span>
 			<LinkCombobox

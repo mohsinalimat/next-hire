@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Avatar, Tooltip } from "frappe-ui";
+import { Tooltip } from "frappe-ui";
+import UserAvatar from "./UserAvatar.vue";
 
 const props = withDefaults(
 	defineProps<{
-		/** `accepted` adds a green check: the person accepted the calendar invite. */
-		people: { key: string; name: string; image?: string | null; accepted?: boolean }[];
+		/**
+		 * `accepted` adds a green check: the person accepted the calendar invite.
+		 * `unknown`: an address that is no user or employee, shown gray.
+		 */
+		people: {
+			key: string;
+			name: string;
+			image?: string | null;
+			accepted?: boolean;
+			unknown?: boolean;
+		}[];
 		/** How many people show before the "+N" bubble. */
 		max?: number;
 		/** The total, when there are more people than `people` holds. */
@@ -24,15 +34,22 @@ const more = computed(() => (props.total ?? props.people.length) - shown.value.l
 		<Tooltip
 			v-for="(person, index) in shown"
 			:key="person.key"
-			:text="person.accepted ? `${person.name} · accepted` : person.name"
+			:text="
+				person.unknown
+					? `${person.name} · Not a user or employee`
+					: person.accepted
+					? `${person.name} · accepted`
+					: person.name
+			"
 		>
 			<span
 				class="relative flex shrink-0 cursor-pointer rounded-full transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:transform-none"
 				:class="index ? '-ml-2' : ''"
 			>
-				<Avatar
+				<UserAvatar
 					:label="person.name"
 					:image="person.image ?? undefined"
+					:theme="person.unknown ? 'gray' : undefined"
 					:size="size"
 					class="ring-2 ring-[var(--nh-card-bg,var(--surface-base))]"
 				/>

@@ -28,14 +28,12 @@ from next_hire.constants import (
 	EMPLOYEE_REFERRAL_PENDING,
 	EMPLOYEE_REFERRAL_SOURCE,
 	FILE,
-	INTERVIEW,
-	INTERVIEW_CLEARED,
 	JOB_APPLICANT,
 	JOB_APPLICANT_HOLD,
 	JOB_APPLICANT_REJECTED,
-	JOB_OFFER,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
+	REJECTION_REASON,
 )
 from next_hire.pipeline import job_stages
 from next_hire.resume import find_skills, resume_fields, resume_text
@@ -252,7 +250,7 @@ def read_spreadsheet(file_url: str) -> dict:
 @frappe.whitelist(methods=["GET"])
 def get_talent_pool(job: str, kind: str = "all", txt: str = "", limit: int = 20) -> dict:
 	"""People to bring back for a job: past applicants of other jobs who were rejected
-	or put on hold (silver medalists: they cleared an interview or got an offer), and
+	or put on hold (silver medalists: rejected for a reason marked Talent pool), and
 	employee referrals nobody has turned into an application yet. People already in the
 	job are left out. Applicants come from the latest POOL_WINDOW past applications, one
 	per email, the newest."""
@@ -473,9 +471,25 @@ def _pool_applicants(job: str, txt: str, in_job: set[str]) -> list[dict]:
 		["status", "in", [JOB_APPLICANT_REJECTED, JOB_APPLICANT_HOLD]],
 	]
 	or_filters = [["applicant_name", "like", f"%{txt}%"], ["email_id", "like", f"%{txt}%"]] if txt else None
-	rows = frappe.get_list(
+	fields = ["name", "applicant_name", "email_id", "job_title", "status", "creation", "custom_nh_stage"]
+	# Silver medalists first, read on their own: HR kept them, so the window of the
+	# latest applications must not leave them out.
+	reasons = frappe.get_all(REJECTION_REASON, filters={"talent_pool": 1}, pluck="name")
+	kept = (
+		frappe.get_list(
+			JOB_APPLICANT,
+			fields=fields,
+			filters=[*filters, ["custom_nh_rejection_reason", "in", reasons]],
+			or_filters=or_filters,
+			order_by="creation desc",
+			limit=POOL_WINDOW,
+		)
+		if reasons
+		else []
+	)
+	rows = kept + frappe.get_list(
 		JOB_APPLICANT,
-		fields=["name", "applicant_name", "email_id", "job_title", "status", "creation", "custom_nh_stage"],
+		fields=fields,
 		filters=filters,
 		or_filters=or_filters,
 		order_by="creation desc",
@@ -501,8 +515,8 @@ def _pool_applicants(job: str, txt: str, in_job: set[str]) -> list[dict]:
 				filter(
 					None,
 					[
-						_("Reached {0}").format(row.custom_nh_stage)
-						if row.name in silver and row.custom_nh_stage
+						_("Kept for later: {0}").format(silver[row.name])
+						if row.name in silver
 						else _("Applied"),
 						_("for {0}").format(titles.get(row.job_title, row.job_title)),
 						formatdate(row.creation, "MMM yyyy"),
@@ -515,34 +529,28 @@ def _pool_applicants(job: str, txt: str, in_job: set[str]) -> list[dict]:
 	]
 
 
-def _silver_medalists(names: list[str]) -> set[str]:
-	"""Applicants who cleared an interview or got an offer: close to hired."""
+def _silver_medalists(names: list[str]) -> dict[str, str]:
+	"""Applicants rejected for a reason marked Talent pool (Rejection Reason), with the
+	reason: HR chose to keep them for later jobs."""
 	if not names:
-		return set()
-	found = set()
-	if frappe.has_permission(INTERVIEW, "read"):
-		found.update(
-			frappe.get_list(
-				INTERVIEW,
-				filters=[["job_applicant", "in", names], ["status", "=", INTERVIEW_CLEARED]],
-				pluck="job_applicant",
-			)
+		return {}
+	reasons = set(frappe.get_all(REJECTION_REASON, filters={"talent_pool": 1}, pluck="name"))
+	if not reasons:
+		return {}
+	return {
+		row.name: row.custom_nh_rejection_reason
+		for row in frappe.get_list(
+			JOB_APPLICANT,
+			fields=["name", "custom_nh_rejection_reason"],
+			filters=[["name", "in", names], ["custom_nh_rejection_reason", "in", list(reasons)]],
+			limit_page_length=0,
 		)
-	if frappe.has_permission(JOB_OFFER, "read"):
-		found.update(
-			frappe.get_list(
-				JOB_OFFER, filters=[["job_applicant", "in", names], NOT_CANCELLED], pluck="job_applicant"
-			)
-		)
-	return found
+	}
 
 
 def _pool_referrals(txt: str, in_job: set[str]) -> list[dict]:
 	if not frappe.has_permission(EMPLOYEE_REFERRAL, "read"):
 		return []
-	used = set(
-		frappe.get_all(JOB_APPLICANT, filters={"employee_referral": ["is", "set"]}, pluck="employee_referral")
-	)
 	or_filters = [["full_name", "like", f"%{txt}%"], ["email", "like", f"%{txt}%"]] if txt else None
 	rows = frappe.get_list(
 		EMPLOYEE_REFERRAL,
@@ -551,6 +559,16 @@ def _pool_referrals(txt: str, in_job: set[str]) -> list[dict]:
 		or_filters=or_filters,
 		order_by="creation desc",
 		limit=MAX_POOL_ROWS,
+	)
+	# Only the referrals listed here: an application already made from one.
+	used = set(
+		frappe.get_all(
+			JOB_APPLICANT,
+			filters={"employee_referral": ["in", [row.name for row in rows]]},
+			pluck="employee_referral",
+		)
+		if rows
+		else []
 	)
 	return [
 		{

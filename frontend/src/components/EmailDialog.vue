@@ -13,19 +13,30 @@ const props = defineProps<{
 	email: string;
 	/** The subject it starts with. */
 	defaultSubject?: string;
+	/**
+	 * A reply: who it goes to and is copied to (editable), and the email it answers,
+	 * so it is threaded with it, as Desk's Reply and Reply all do.
+	 */
+	reply?: { to: string; cc: string; inReplyTo: string } | null;
 }>();
 const emit = defineEmits<{ sent: [] }>();
 const open = defineModel<boolean>("open", { default: false });
 
+const to = ref("");
+const cc = ref("");
 const subject = ref("");
 const body = ref("");
 watch(open, (isOpen) => {
 	if (!isOpen) return;
+	to.value = props.reply?.to ?? props.email;
+	cc.value = props.reply?.cc ?? "";
 	subject.value = props.defaultSubject ?? "";
 	body.value = "";
 });
 
-const ready = computed(() => Boolean(subject.value.trim() && body.value.trim()));
+const ready = computed(() =>
+	Boolean(to.value.trim() && subject.value.trim() && body.value.trim())
+);
 
 async function send({ close }: { close: () => void }) {
 	if (!ready.value) return;
@@ -33,10 +44,12 @@ async function send({ close }: { close: () => void }) {
 		await call("frappe.core.doctype.communication.email.make", {
 			doctype: DocType.JOB_APPLICANT,
 			name: props.applicant,
-			recipients: props.email,
+			recipients: to.value.trim(),
+			cc: cc.value.trim() || undefined,
 			subject: subject.value.trim(),
 			content: textToHtml(body.value.trim()),
 			send_email: 1,
+			in_reply_to: props.reply?.inReplyTo,
 		});
 		toast.success("Email queued to send");
 		emit("sent");
@@ -52,12 +65,28 @@ const actions = computed(() => [
 </script>
 
 <template>
-	<Dialog v-model:open="open" title="Send email" :actions="actions" size="xl">
+	<Dialog
+		v-model:open="open"
+		:title="reply ? 'Reply' : 'Send email'"
+		:actions="actions"
+		size="xl"
+	>
 		<Dialog.Description class="-mt-2 mb-4 text-p-base text-ink-gray-6">
-			To {{ applicantName }} &lt;{{ email }}&gt;
+			{{ reply ? "Replying in the thread with" : "To" }} {{ applicantName }}. The email shows
+			in their activity.
 		</Dialog.Description>
 		<DialogBody>
 			<div class="flex flex-col gap-3">
+				<TextInput
+					v-model="to"
+					label="To"
+					placeholder="Email addresses, separated by commas"
+				/>
+				<TextInput
+					v-model="cc"
+					label="Cc"
+					placeholder="Email addresses, separated by commas"
+				/>
 				<TextInput v-model="subject" label="Subject" placeholder="Subject" />
 				<Textarea
 					v-model="body"

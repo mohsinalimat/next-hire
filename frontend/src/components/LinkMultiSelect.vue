@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref } from "vue";
-import { Avatar, MultiSelect } from "frappe-ui";
+import { MultiSelect } from "frappe-ui";
+import UserAvatar from "./UserAvatar.vue";
 import { LinkDocType } from "../constants";
 import { useCachedCall } from "../data/call";
 import { useDebounced } from "../data/debounce";
@@ -45,7 +46,7 @@ const loading = computed(() => {
 const labels = new Map<string, string>();
 const images = new Map<string, string | null>();
 function avatar(value: string, label: string) {
-	return () => h(Avatar, { label, image: images.get(value) ?? undefined, size: "sm" });
+	return () => h(UserAvatar, { label, image: images.get(value) ?? undefined, size: "sm" });
 }
 const options = computed(() => {
 	const rows = isEmployee.value

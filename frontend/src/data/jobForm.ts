@@ -30,6 +30,23 @@ export type StageRow = {
   team_email_template: string | null;
 };
 
+/** A Team address and who it is: a User or an Employee, or neither (no `kind`). */
+export type TeamPerson = {
+  email: string;
+  name?: string;
+  image?: string | null;
+  kind?: "user" | "employee";
+};
+
+/** The time limits a stage offers, in days (0 is none), as on the Job Detail board. */
+export const TIME_LIMITS = [0, 3, 5, 7, 14, 21];
+
+/** "5 days", or "No time limit". */
+export function timeLimitLabel(days: number | null): string {
+  if (!days) return "No time limit";
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** The types of an application question, as Application Form Field stores them. */
 export const QUESTION_TYPES = [
   "Text",
@@ -82,7 +99,8 @@ export type JobFormValues = {
   staffing_plan: string | null;
   closes_on: string | null;
   custom_nh_priority: string | null;
-  custom_nh_hiring_manager: string | null;
+  /** The job's hiring managers, one user per row. */
+  custom_nh_hiring_managers: { user: string }[];
   currency: string | null;
   lower_range: number | null;
   upper_range: number | null;
@@ -132,7 +150,8 @@ export type JobForm = {
   /** Job Applicant fields an answer can be saved to. */
   applicant_fields: { fieldname: string; label: string }[];
   company: string | null;
-  hiring_manager: Person | null;
+  /** The hiring managers' names and photos, by user. */
+  hiring_managers: Record<string, Person>;
   /** The Hiring Manager picker lists only users with this role (Next Hire Settings); null lists everyone. */
   hiring_manager_role: string | null;
 };

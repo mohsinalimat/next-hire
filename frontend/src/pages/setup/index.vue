@@ -9,7 +9,8 @@ import SortControl from "../../components/SortControl.vue";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import TableFooter from "../../components/TableFooter.vue";
 import RecordDialog from "../../components/setup/RecordDialog.vue";
-import { canCreate } from "../../data/boot";
+import FormSetupDialog from "../../components/evaluation/FormSetupDialog.vue";
+import { canCreate, canWrite } from "../../data/boot";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -87,7 +88,21 @@ const columns = computed<DataTableColumn[]>(() => [
 			: undefined,
 	})),
 	{ key: "modified", label: "Last updated", width: "8rem" },
+	...(hasFormColumn.value
+		? [{ key: "evaluation_form", label: "Evaluation form", width: "11rem" }]
+		: []),
 ]);
+
+// Interview Types: set up a type's evaluation form here, before any interview exists.
+const hasFormColumn = computed(
+	() => Boolean(page.value.evaluationForm) && canWrite(page.value.doctype)
+);
+const formType = ref<string | null>(null);
+const formOpen = ref(false);
+function setUpForm(name: string) {
+	formType.value = name;
+	formOpen.value = true;
+}
 const fieldtypes = computed(
 	() =>
 		new Map(
@@ -193,6 +208,15 @@ function rowRoute(row: RecordListRow) {
 				<span v-else-if="column.key === 'modified'" class="whitespace-nowrap">
 					{{ relativeTime(row.modified) }}
 				</span>
+				<!-- Above the row's link, so it opens the form and not the record. -->
+				<Button
+					v-else-if="column.key === 'evaluation_form'"
+					class="relative z-10"
+					size="sm"
+					icon-left="lucide-clipboard-list"
+					label="Evaluation form"
+					@click="setUpForm(row.name)"
+				/>
 				<span v-else class="truncate">{{ cell(row, column.key) }}</span>
 			</template>
 		</DataTable>
@@ -212,6 +236,7 @@ function rowRoute(row: RecordListRow) {
 		@count-all="count.countAll"
 	/>
 
+	<FormSetupDialog v-if="hasFormColumn" v-model:open="formOpen" :interview-type="formType" />
 	<RecordDialog
 		v-model:open="dialogOpen"
 		:doctype="page.doctype"

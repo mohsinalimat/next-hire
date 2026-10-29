@@ -5,7 +5,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonBars from "../../../components/skeleton/SkeletonBars.vue";
 import { useDashboardCall, type ApplicantSources, type Period } from "../utils/api";
-import { seriesColor } from "../utils/chart";
+import { seriesColor } from "../../../data/chart";
 import { labelOf, share } from "../utils/format";
 
 const props = defineProps<{ period: Period; periodLabel: string }>();

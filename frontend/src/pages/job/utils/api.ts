@@ -1,3 +1,4 @@
+import type { StageRow, TeamPerson } from "../../../data/jobForm";
 import type { JobStateName } from "../../../constants";
 import type { Person } from "../../../data/people";
 
@@ -29,7 +30,7 @@ export type Job = {
   state: JobStateName;
   status: string;
   priority: string | null;
-  hiring_manager: Person | null;
+  hiring_managers: Person[];
   department: string | null;
   location: string | null;
   work_mode: string | null;
@@ -42,6 +43,8 @@ export type Job = {
   planned_vacancies: number | null;
   staffing_plan: string | null;
   posted_on: string;
+  /** When the job last opened (created, or set back to Open): days open count from here. */
+  opened_on: string;
   closes_on: string | null;
   closed_on: string | null;
   days_open: number;
@@ -84,3 +87,41 @@ export function salaryRange(job: Job): string | null {
   const period = job.salary_per ? ` / ${job.salary_per.toLowerCase()}` : "";
   return `${job.currency ?? ""} ${range}${period}`.trim();
 }
+
+/** One stage of a job on the Hiring plan (`get_job_stages`): its row, and who is in it. */
+export type JobStage = StageRow & {
+  stage: string;
+  /** Each Team address with the User or Employee behind it; just `email` for neither. */
+  team_people: TeamPerson[];
+  /** Active candidates in the stage now; null when none or not readable. */
+  candidates: number | null;
+  /** Of those, how many are past the time limit. */
+  overdue: number | null;
+};
+
+export type JobStages = {
+  stages: JobStage[];
+  /** Write on the job and on the stages' permission level. */
+  can_edit: boolean;
+  /** The user cannot read the stages' permission level. */
+  hidden: boolean;
+};
+
+export { TIME_LIMITS, timeLimitLabel } from "../../../data/jobForm";
+
+/** One member of a job's hiring team (`get_job_team`), for the Hiring plan's Hiring team card. */
+export type TeamMember = {
+  /** The User, when the person has one. */
+  user: string | null;
+  email?: string;
+  full_name: string;
+  image: string | null;
+  role: "manager" | "panel";
+  designation: string | null;
+  /** The stages whose Team lists them. */
+  rounds: string[];
+  /** Interviews of this job waiting for their feedback. */
+  pending: number;
+  /** A User or an Employee; null for an address that is neither. */
+  kind: "user" | "employee" | null;
+};

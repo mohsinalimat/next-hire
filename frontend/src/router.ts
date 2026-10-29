@@ -29,8 +29,6 @@ declare module "vue-router" {
   }
 }
 
-const ComingSoon = () => import("./pages/ComingSoon.vue");
-
 function recordPageRoute(page: SetupPage): RouteRecordRaw {
   return {
     path: `/setup/${page.path}`,
@@ -135,13 +133,44 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/job-pipeline",
     name: "JobPipeline",
-    component: ComingSoon,
+    component: () => import("./pages/job-pipeline/index.vue"),
     meta: {
       doctype: DocType.JOB_APPLICANT,
       title: "Job pipeline",
+      fill: true,
       nav: {
         label: "Job pipeline",
         icon: "lucide-route",
+        section: "Analytics",
+      },
+    },
+  },
+  {
+    path: "/candidate-source",
+    name: "CandidateSource",
+    component: () => import("./pages/candidate-source/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Candidate source",
+      fill: true,
+      nav: {
+        label: "Candidate source",
+        icon: "lucide-git-fork",
+        section: "Analytics",
+      },
+    },
+  },
+  {
+    path: "/time-to-hire",
+    name: "TimeToHire",
+    component: () => import("./pages/time-to-hire/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Time to hire",
+      fill: true,
+      nav: {
+        label: "Time to hire",
+        icon: "lucide-timer",
         section: "Analytics",
       },
     },

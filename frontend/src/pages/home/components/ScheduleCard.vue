@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Avatar, Button, TabButtons } from "frappe-ui";
+import { Button, TabButtons } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import AvatarStack from "../../../components/AvatarStack.vue";
@@ -126,7 +127,7 @@ const nextName = computed(() => {
 						/>
 						<span class="flex min-w-0 grow flex-col gap-1.5">
 							<span class="flex items-center gap-2.5">
-								<Avatar :label="row.applicant_name" size="lg" />
+								<UserAvatar :label="row.applicant_name" size="lg" />
 								<span class="flex min-w-0 grow flex-col gap-1">
 									<span class="truncate text-base font-medium text-ink-gray-9">{{
 										row.applicant_name

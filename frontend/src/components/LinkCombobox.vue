@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { Avatar, Combobox } from "frappe-ui";
+import { computed, ref, useAttrs, watch } from "vue";
+import { Button, Combobox } from "frappe-ui";
+import UserAvatar from "./UserAvatar.vue";
 import { LinkDocType } from "../constants";
 import { useCachedCall } from "../data/call";
 import { useDebounced } from "../data/debounce";
 import type { Person } from "../data/people";
+import { appRoute, creatableInApp, createLabel } from "../data/links";
+import { openRecord } from "../data/recordDialog";
+
+defineOptions({ inheritAttrs: false });
+const attrs = useAttrs();
+const fieldAttrs = computed(() =>
+	Object.fromEntries(Object.entries(attrs).filter(([key]) => key !== "class" && key !== "style"))
+);
 
 const props = withDefaults(
 	defineProps<{
@@ -30,6 +39,11 @@ const props = withDefaults(
 		limit?: number;
 		/** Text at the end of an option and of the chosen value, such as a match score. */
 		itemSuffix?: ((value: string) => string | undefined) | null;
+		/**
+		 * As Frappe's link field: a button that opens the chosen record in Next Hire, and
+		 * "Create a new …" for a Setup doctype the user may create. Off in toolbars.
+		 */
+		actions?: boolean;
 	}>(),
 	{
 		placeholder: "None",
@@ -42,6 +56,7 @@ const props = withDefaults(
 		filters: null,
 		limit: 10,
 		itemSuffix: null,
+		actions: true,
 	}
 );
 /** `loaded`: the values of the options the menu shows, for `itemSuffix` to look up. */
@@ -54,6 +69,22 @@ type Option = { label: string; value: string; description?: string; image?: stri
 
 // Combobox values cannot be empty, so the empty choice (labelled with the placeholder) uses this one.
 const NONE = "__none__";
+// The "Create a new …" choice, which opens the record dialog instead of picking.
+const CREATE = "__create__";
+
+// The chosen record's page in Next Hire, and whether a new one can be made here.
+const openRoute = computed(() =>
+	props.actions && value.value ? appRoute(props.doctype, value.value) : null
+);
+const creatable = computed(() =>
+	props.actions && !props.disabled ? creatableInApp(props.doctype) : null
+);
+function create() {
+	if (!creatable.value) return;
+	openRecord(creatable.value, null, (name) => {
+		if (name) value.value = name;
+	});
+}
 
 const isUser = computed(() => props.doctype === LinkDocType.USER);
 // Employees are people too: a search by name with photo and designation (`search_employees`).
@@ -202,50 +233,68 @@ const options = computed(() => {
 		else list.unshift(selectedRow);
 	}
 	const none = search.value || props.required ? [] : [{ label: props.placeholder, value: NONE }];
-	return [...none, ...list];
+	const add = creatable.value ? [{ label: createLabel(props.doctype), value: CREATE }] : [];
+	return [...none, ...list, ...add];
 });
 
 const selected = computed({
 	get: () => value.value || NONE,
-	set: (next: string | number | null | undefined) =>
-		(value.value = !next || next === NONE ? null : String(next)),
+	set: (next: string | number | null | undefined) => {
+		if (next === CREATE) return create();
+		value.value = !next || next === NONE ? null : String(next);
+	},
 });
 </script>
 
 <template>
-	<Combobox
-		v-model="selected"
-		v-model:query="query"
-		:options="options"
-		:filterable="false"
-		:loading="results.pending || (results.fetching && Boolean(search))"
-		:disabled="disabled"
-		trigger="button"
-		class="w-full min-w-0"
-		:placeholder="placeholder"
-		:empty-text="`No ${doctype} matches`"
-		@update:open="onOpen"
-	>
-		<template v-if="isPerson" #item-prefix="{ item }">
-			<Avatar
-				v-if="item.value !== NONE"
-				size="sm"
-				shape="circle"
-				:image="item.image"
-				:label="item.label"
-			/>
-		</template>
-		<template v-if="itemSuffix" #item-suffix="{ item }">
-			<span
-				v-if="item.value !== NONE && itemSuffix(item.value)"
-				class="shrink-0 text-sm font-medium text-ink-green-7"
-				>{{ itemSuffix(item.value) }}</span
-			>
-		</template>
-		<template v-if="itemSuffix && value && itemSuffix(value)" #suffix>
-			<span class="shrink-0 text-sm font-medium text-ink-green-7">{{
-				itemSuffix(value)
-			}}</span>
-		</template>
-	</Combobox>
+	<div class="flex w-full min-w-0 items-center gap-1" :class="attrs.class" :style="attrs.style">
+		<Combobox
+			v-bind="fieldAttrs"
+			v-model="selected"
+			v-model:query="query"
+			:options="options"
+			:filterable="false"
+			:loading="results.pending || (results.fetching && Boolean(search))"
+			:disabled="disabled"
+			trigger="button"
+			class="min-w-0 flex-1"
+			:placeholder="placeholder"
+			:empty-text="`No ${doctype} matches`"
+			@update:open="onOpen"
+		>
+			<template v-if="isPerson || creatable" #item-prefix="{ item }">
+				<span
+					v-if="item.value === CREATE"
+					class="lucide-plus size-4 text-ink-gray-6"
+					aria-hidden="true"
+				/>
+				<UserAvatar
+					v-else-if="isPerson && item.value !== NONE"
+					size="sm"
+					shape="circle"
+					:image="item.image"
+					:label="item.label"
+				/>
+			</template>
+			<template v-if="itemSuffix" #item-suffix="{ item }">
+				<span
+					v-if="item.value !== NONE && itemSuffix(item.value)"
+					class="shrink-0 text-sm font-medium text-ink-green-7"
+					>{{ itemSuffix(item.value) }}</span
+				>
+			</template>
+			<template v-if="itemSuffix && value && itemSuffix(value)" #suffix>
+				<span class="shrink-0 text-sm font-medium text-ink-green-7">{{
+					itemSuffix(value)
+				}}</span>
+			</template>
+		</Combobox>
+		<Button
+			v-if="openRoute"
+			icon="lucide-arrow-up-right"
+			:route="openRoute"
+			:title="`Open ${value} in Next Hire`"
+			:aria-label="`Open ${value} in Next Hire`"
+		/>
+	</div>
 </template>

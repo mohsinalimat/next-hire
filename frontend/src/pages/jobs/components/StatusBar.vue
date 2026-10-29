@@ -57,7 +57,7 @@ const label = computed(
 				<div class="flex w-60 flex-col gap-3 p-2.5">
 					<div class="flex flex-col gap-0.5">
 						<span class="line-clamp-2 text-base font-medium text-ink-gray-9">
-							{{ title || "Statuses" }}
+							{{ title || "Applicant status" }}
 						</span>
 						<span class="text-xs text-ink-gray-5">
 							{{ total }} active {{ total === 1 ? "candidate" : "candidates" }}

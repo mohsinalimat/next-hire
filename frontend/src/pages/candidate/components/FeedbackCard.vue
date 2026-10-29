@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Badge, Button } from "frappe-ui";
+import { Badge, Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import VerdictBadge from "./evaluation/VerdictBadge.vue";
 import { relativeTime } from "../../../data/format";
 import { RESULT_THEMES, type Feedback } from "../utils/api";
@@ -12,7 +13,7 @@ const props = withDefaults(
 		interview?: string | null;
 		open?: boolean;
 	}>(),
-	{ interview: null, open: true }
+	{ interview: null, open: false }
 );
 
 const expanded = ref(props.open);
@@ -35,7 +36,7 @@ const sections = computed(() => {
 <template>
 	<article class="flex flex-col gap-3 rounded-4 border border-outline-gray-1 px-3 py-2.5">
 		<div class="flex items-center gap-3">
-			<Avatar
+			<UserAvatar
 				:label="feedback.interviewer.full_name"
 				:image="feedback.interviewer.image ?? undefined"
 				size="md"

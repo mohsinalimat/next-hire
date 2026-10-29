@@ -32,9 +32,9 @@ import {
 	useFilterRows,
 	type FilterField,
 } from "../../data/filters";
-import { useQueryState } from "../../data/query";
+import { useQueryJson, useQueryState } from "../../data/query";
 import DebouncedInput from "../../components/DebouncedInput.vue";
-import LinkCombobox from "../../components/LinkCombobox.vue";
+import LinkMultiSelect from "../../components/LinkMultiSelect.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
@@ -45,7 +45,7 @@ const COLUMNS: DataTableColumn[] = [
 	{ key: "state", label: "Status", width: "6rem" },
 	{ key: "priority", label: "Priority", width: "5.5rem" },
 	{ key: "openings", label: "Openings", width: "7rem", align: "right" },
-	{ key: "statuses", label: "Statuses", width: "minmax(12rem,1.4fr)" },
+	{ key: "statuses", label: "Applicant status", width: "minmax(12rem,1.4fr)" },
 	{ key: "new", label: "New", width: "4rem", align: "right" },
 	{ key: "days_open", label: "Days open", width: "5.5rem", align: "right" },
 	{ key: "team", label: "Hiring team", width: "6rem" },
@@ -74,23 +74,21 @@ const router = useRouter();
 
 const { sort, order } = useSort(SORTS, "last_updated");
 
-// The quick filters: the status menu, search and department (5 departments at first,
-// the rest found by search). The Filter menu has every Job Opening field Desk's
-// filter offers, as `conditions` in the URL (`filters`); search and department show
-// as its rows too, so one place shows and clears every filter.
+// The quick filters: the status menu, search, and departments and designations (each
+// a multi-select, 5 at first, the rest found by search; lists in the URL). The Filter
+// menu has every Job Opening field Desk's filter offers, as `conditions` in the URL
+// (`filters`); search shows as its row too.
 const tab = useQueryState<Tab>("state", "all", ["all", ...Object.values(JobState)]);
 const search = useQueryState("q");
-const department = useQueryState("department");
-const departmentPick = computed({
-	get: () => department.value || null,
-	set: (value: string | null) => (department.value = value ?? ""),
-});
-const meta = useFilterMeta(DocType.JOB_OPENING, ["department"]);
+const isNames = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every((item) => typeof item === "string");
+const departments = useQueryJson<string[]>("department", [], isNames);
+const designations = useQueryJson<string[]>("designation", [], isNames);
+const meta = useFilterMeta(DocType.JOB_OPENING, []);
 const { rows: conditions, complete } = useFilterConditions();
 const filterRows = useFilterRows(
 	{
 		q: { value: search, operator: "like" },
-		department: { value: department, operator: "=" },
 	},
 	conditions
 );
@@ -103,15 +101,6 @@ const filterFields = computed<FilterField[]>(() => [
 		placeholder: "Type a job title",
 		operators: [{ label: "Like", value: "like" }],
 	},
-	{
-		key: "department",
-		label: "Department",
-		control: "link",
-		doctype: LinkDocType.DEPARTMENT,
-		single: true,
-		placeholder: "Pick a department",
-		operators: [{ label: "Equals", value: "=" }],
-	},
 	...meta.fields.value,
 ]);
 const tabs = computed(() =>
@@ -120,8 +109,18 @@ const tabs = computed(() =>
 		label: value === "all" ? "All jobs" : JOB_STATES[value].label,
 	}))
 );
+// The board's title, which follows the status menu: All jobs, Open jobs, Closed jobs.
+const pageTitle = computed(() =>
+	tab.value === "all" ? "All jobs" : `${JOB_STATES[tab.value].label} jobs`
+);
 const hasFilters = computed(() =>
-	Boolean(search.value || department.value || tab.value !== "all" || complete.value.length)
+	Boolean(
+		search.value ||
+			departments.value.length ||
+			designations.value.length ||
+			tab.value !== "all" ||
+			complete.value.length
+	)
 );
 
 const pageLength = ref(20);
@@ -129,7 +128,8 @@ const pageLength = ref(20);
 const listFilters = () => ({
 	state: tab.value === "all" ? undefined : tab.value,
 	search: search.value || undefined,
-	department: department.value || undefined,
+	department: departments.value.length ? JSON.stringify(departments.value) : undefined,
+	designation: designations.value.length ? JSON.stringify(designations.value) : undefined,
 	conditions: complete.value.length ? JSON.stringify(complete.value) : undefined,
 });
 const summary = useJobsCall<JobsSummary>("get_summary");
@@ -177,7 +177,8 @@ watch(
 	() => [
 		tab.value,
 		search.value,
-		department.value,
+		JSON.stringify(departments.value),
+		JSON.stringify(designations.value),
 		JSON.stringify(complete.value),
 		sort.value,
 		order.value,
@@ -266,8 +267,10 @@ function actions(job: JobRow) {
 		</div>
 	</PageHeader>
 
-	<div class="flex shrink-0 flex-wrap items-center justify-between gap-4 px-5 pb-3 pt-4">
+	<!-- The same header as Candidates: title and counts on the left, tools on the right. -->
+	<div class="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
 		<div class="flex min-w-0 flex-col gap-1">
+			<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ pageTitle }}</h1>
 			<p class="min-h-4.5 text-sm text-ink-gray-5">
 				<template v-if="summary.data">
 					<span class="text-ink-gray-8">{{ summary.data.tabs.open }} open</span>
@@ -282,7 +285,7 @@ function actions(job: JobRow) {
 			</p>
 		</div>
 		<div
-			class="flex min-w-0 flex-[1_1_35rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap"
+			class="flex min-w-0 flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap"
 		>
 			<RefreshButton :refresh="refresh" />
 			<DebouncedInput
@@ -293,11 +296,17 @@ function actions(job: JobRow) {
 				class="min-w-30 flex-[0_1_13.75rem]"
 			/>
 			<div class="w-44 shrink-0">
-				<LinkCombobox
-					v-model="departmentPick"
+				<LinkMultiSelect
+					v-model="departments"
 					:doctype="LinkDocType.DEPARTMENT"
-					:limit="5"
 					placeholder="All departments"
+				/>
+			</div>
+			<div class="w-44 shrink-0">
+				<LinkMultiSelect
+					v-model="designations"
+					:doctype="LinkDocType.DESIGNATION"
+					placeholder="All designations"
 				/>
 			</div>
 			<Combobox
@@ -327,7 +336,7 @@ function actions(job: JobRow) {
 	<div
 		class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 text-xs text-ink-gray-5"
 	>
-		<span>Statuses:</span>
+		<span>Applicant status:</span>
 		<span
 			v-for="(status, index) in jobs.data?.statuses"
 			:key="status"

@@ -267,6 +267,7 @@ function clear() {
 								"
 							/>
 							<LinkCombobox
+								:actions="false"
 								v-else-if="
 									(controlOf(row) === 'link' || controlOf(row) === 'tree') &&
 									fieldOf(row.field).doctype

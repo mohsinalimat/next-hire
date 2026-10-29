@@ -30,7 +30,7 @@ import { deskUrl } from "../../data/desk";
 import { useJobFormDialog, type JobFormTab } from "../../data/jobForm";
 import { shortDate } from "../../data/format";
 import { useQueryState } from "../../data/query";
-import { JOB_STATES } from "../../data/status";
+import { JOB_PRIORITIES, JOB_STATES } from "../../data/status";
 import { JOB_TABS, type Job, type JobTab } from "./utils/api";
 
 // A panel fills the space under the tabs only while it is open. A plain `flex`
@@ -98,7 +98,7 @@ const opened = computed(() => {
 	const data = job.data;
 	if (!data) return null;
 	const days = `${data.days_open} ${data.days_open === 1 ? "day" : "days"} open`;
-	return { date: `Opened ${shortDate(data.posted_on)}`, days };
+	return { date: `Opened ${shortDate(data.opened_on)}`, days };
 });
 
 const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: name.value } }));
@@ -186,6 +186,11 @@ const moreActions = computed(() => [
 					:theme="JOB_STATES[job.data.state].theme"
 					:label="JOB_STATES[job.data.state].label"
 				/>
+				<Badge
+					v-if="job.data.priority"
+					:theme="JOB_PRIORITIES[job.data.priority] ?? 'gray'"
+					:label="`${job.data.priority} priority`"
+				/>
 			</div>
 			<p class="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-sm text-ink-gray-6">
 				<span v-for="item in meta" :key="item.icon" class="flex items-center gap-1.5">
@@ -232,6 +237,6 @@ const moreActions = computed(() => [
 		:job="name"
 		:initial-tab="editTab"
 		:title="title"
-		@saved="job.reload()"
+		@saved="refreshAll()"
 	/>
 </template>

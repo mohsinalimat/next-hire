@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import SectionCard from "../../../components/SectionCard.vue";
+import StagesCard from "./StagesCard.vue";
+import HiringTeamCard from "./HiringTeamCard.vue";
 import { DocType, JobState } from "../../../constants";
 import { canRead } from "../../../data/boot";
 import { planRoute } from "../../../data/staffing";
@@ -16,6 +18,7 @@ const openings = computed<Row[]>(() => {
 	const job = props.job;
 	return [
 		{ label: "Openings", value: job.vacancies ? String(job.vacancies) : null },
+		{ label: "Priority", value: job.priority },
 		{
 			label: "Staffing plan",
 			value: job.staffing_plan
@@ -27,10 +30,13 @@ const openings = computed<Row[]>(() => {
 					: undefined,
 		},
 		{ label: "Posted", value: shortDate(job.posted_on) },
-		{ label: "Closes", value: job.closes_on ? shortDate(job.closes_on) : null },
-		job.state === JobState.CLOSED
-			? { label: "Closed", value: shortDate(job.closed_on) }
-			: { label: "Days open", value: String(job.days_open) },
+		// A closed job shows when it closed; an open one, when it is set to close.
+		...(job.state === JobState.CLOSED
+			? [{ label: "Closed", value: shortDate(job.closed_on) }]
+			: [
+					{ label: "Closes", value: job.closes_on ? shortDate(job.closes_on) : null },
+					{ label: "Days open", value: String(job.days_open) },
+			  ]),
 	];
 });
 
@@ -42,19 +48,18 @@ const role = computed<Row[]>(() => [
 	{ label: "Location", value: props.job.location },
 	{ label: "Work mode", value: props.job.work_mode },
 	{ label: "Company", value: props.job.company },
+	{ label: "Salary range", value: salaryRange(props.job) },
 ]);
 
-const budget = computed<Row[]>(() => [{ label: "Salary range", value: salaryRange(props.job) }]);
-
+// Two cards side by side: the budget is one field, so it sits with the role.
 const cards = computed(() => [
 	{ title: "Openings and dates", rows: openings.value },
-	{ title: "Role", rows: role.value },
-	{ title: "Budget", rows: budget.value },
+	{ title: "Role and budget", rows: role.value },
 ]);
 </script>
 
 <template>
-	<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,23.75rem),1fr))] gap-4 p-5">
+	<div class="grid grid-cols-1 gap-4 p-5 lg:grid-cols-2 xl:grid-cols-3">
 		<SectionCard v-for="card in cards" :key="card.title" :title="card.title">
 			<dl class="grid grid-cols-[9.375rem_minmax(0,1fr)]">
 				<template v-for="row in card.rows" :key="row.label">
@@ -77,5 +82,7 @@ const cards = computed(() => [
 				</template>
 			</dl>
 		</SectionCard>
+		<HiringTeamCard :job="job.name" />
+		<StagesCard class="col-span-full" :job="job.name" />
 	</div>
 </template>

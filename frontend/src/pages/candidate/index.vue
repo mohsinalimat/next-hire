@@ -23,6 +23,7 @@ import DocumentsTab from "./components/DocumentsTab.vue";
 import InterviewTab from "./components/InterviewTab.vue";
 import EvaluationTab from "./components/EvaluationTab.vue";
 import ActivityTab from "./components/ActivityTab.vue";
+import EmailTab from "./components/EmailTab.vue";
 import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
 import EmailDialog from "../../components/EmailDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
@@ -40,6 +41,7 @@ import {
 	useCandidateCall,
 	type Candidate,
 	type CandidateTab,
+	type EmailReply,
 	type Interviews,
 } from "./utils/api";
 
@@ -89,6 +91,12 @@ function evaluated() {
 }
 
 const emailOpen = ref(false);
+// A reply from the Email tab: its addresses, subject and the email it answers.
+const emailReply = ref<EmailReply | null>(null);
+function compose(reply: EmailReply | null = null) {
+	emailReply.value = reply;
+	emailOpen.value = true;
+}
 const savingStatus = ref<string | null>(null);
 
 // Reject asks for the reason and the email first (`RejectDialog`).
@@ -226,7 +234,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				v-if="candidate.data?.can_email && candidate.data.email_id"
 				icon-left="lucide-mail"
 				label="Send email"
-				@click="emailOpen = true"
+				@click="compose()"
 			/>
 			<Button
 				v-if="canSchedule"
@@ -298,6 +306,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 						</template>
 					</TabTrigger>
 					<TabTrigger value="evaluation" label="Evaluation" />
+					<TabTrigger value="email" label="Email" />
 					<TabTrigger value="activity" label="Activity" />
 				</TabList>
 
@@ -324,6 +333,15 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 							:submitted="justEvaluated"
 							@evaluate="evaluate"
 							@dismiss="justEvaluated = false"
+						/>
+					</TabPanel>
+					<TabPanel value="email">
+						<EmailTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:can-email="candidate.data.can_email"
+							:refresh-key="activityKey"
+							@reply="compose"
 						/>
 					</TabPanel>
 					<TabPanel value="activity">
@@ -354,8 +372,10 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		:applicant-name="candidate.data.applicant_name"
 		:email="candidate.data.email_id"
 		:default-subject="
-			candidate.data.job ? `Your application for ${candidate.data.job.title}` : ''
+			emailReply?.subject ??
+			(candidate.data.job ? `Your application for ${candidate.data.job.title}` : '')
 		"
+		:reply="emailReply"
 		@sent="activityKey++"
 	/>
 	<EvaluationDialog v-model:open="evaluateOpen" :interview="evaluating" @submitted="evaluated" />

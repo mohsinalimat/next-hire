@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar } from "frappe-ui";
+import UserAvatar from "../UserAvatar.vue";
 import TableFooter from "../TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../DataTable.vue";
 import StatusBadge from "../StatusBadge.vue";
 import NextStep from "./NextStep.vue";
-import { candidateRoute, type Candidate, type Candidates } from "../../data/candidates";
+import {
+	candidateRoute,
+	GOOD_MATCH,
+	type Candidate,
+	type Candidates,
+} from "../../data/candidates";
 import { useListCount, usePagedCall } from "../../data/paged";
 import { DocType } from "../../constants";
 import { relativeTime, shortDate } from "../../data/format";
@@ -27,13 +32,13 @@ const props = withDefaults(
 	{ hiddenColumns: () => [], storageKey: "candidates", selectable: false }
 );
 
-/** The names of the checked candidates. A new list (filters, search, sort) clears them. */
 const selection = defineModel<string[]>("selection", { default: () => [] });
 
 const ALL_COLUMNS: DataTableColumn[] = [
 	{ key: "candidate", label: "Candidate", width: "minmax(11.875rem,1.7fr)" },
 	{ key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
 	{ key: "stage", label: "Stage", width: "9.5rem" },
+	{ key: "match", label: "Match", width: "5.5rem", align: "right" },
 	{ key: "status", label: "Status", width: "9.5rem" },
 	{ key: "source", label: "Source", width: "8rem" },
 	{ key: "applied", label: "Applied", width: "7rem" },
@@ -115,7 +120,7 @@ defineExpose({
 		>
 			<template #cell="{ column, row }">
 				<span v-if="column.key === 'candidate'" class="flex min-w-0 items-center gap-2">
-					<Avatar :label="row.applicant_name" size="md" />
+					<UserAvatar :label="row.applicant_name" size="md" />
 					<span class="flex min-w-0 flex-col gap-0.5">
 						<span class="truncate font-medium text-ink-gray-9">{{
 							row.applicant_name
@@ -130,6 +135,19 @@ defineExpose({
 				</span>
 				<span v-else-if="column.key === 'stage'" class="truncate text-ink-gray-8">
 					{{ row.stage || "—" }}
+				</span>
+				<span
+					v-else-if="column.key === 'match'"
+					class="tabular-nums"
+					:class="
+						row.match_score == null
+							? 'text-ink-gray-4'
+							: row.match_score >= GOOD_MATCH
+							? 'text-ink-green-7'
+							: 'text-ink-gray-8'
+					"
+				>
+					{{ row.match_score == null ? "—" : `${Math.round(row.match_score)}%` }}
 				</span>
 				<StatusBadge
 					v-else-if="column.key === 'status'"
@@ -152,11 +170,10 @@ defineExpose({
 				</span>
 				<span v-else-if="column.key === 'owner'" class="flex min-w-0 items-center gap-1.5">
 					<template v-if="row.owner">
-						<Avatar
+						<UserAvatar
 							:label="row.owner.full_name"
 							:image="row.owner.image ?? undefined"
 							size="sm"
-							theme="blue"
 						/>
 						<span class="truncate">{{ row.owner.full_name.split(" ")[0] }}</span>
 					</template>

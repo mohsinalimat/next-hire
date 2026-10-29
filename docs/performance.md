@@ -48,12 +48,13 @@ Data shown beside the rows of a page (a job's title on a candidate row) is read 
 
 ### Indexes
 
-`INDEXES` in `setup.py` lists the indexes Next Hire adds to HRMS tables that grow with the applicants. `after_install` and `after_migrate` add those missing. A one-field index is also set as the field's Search Index (a Property Setter), because a schema sync drops an index on a field that is not marked so.
+`INDEXES` in `setup.py` lists the indexes Next Hire adds to HRMS tables that grow with the applicants. Next Hire's own custom fields set `search_index` in their definition instead: `custom_nh_stage`, and `custom_nh_rejection_reason` for the talent pool's silver medalists. `after_install` and `after_migrate` add those missing. A one-field index is also set as the field's Search Index (a Property Setter), because a schema sync drops an index on a field that is not marked so.
 
 | Table | Index | For |
 |---|---|---|
 | Job Applicant | `job_title, status` | Candidates per job and status: the Jobs table, the stage counts, the subtitles |
 | Job Applicant | `job_title, creation` | New and last application per job |
+| Job Applicant | `employee_referral` | The talent pool leaves out referrals that already have an application |
 | Interview | `job_applicant`, `job_opening`, `scheduled_on` | Next steps, interview counts per job, the schedule |
 | Interview Feedback | `interview`, `job_applicant` | Feedback of an interview or a candidate |
 | Job Offer | `job_applicant` | Offers of a candidate |

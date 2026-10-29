@@ -8,22 +8,27 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.query_builder import Case, CustomFunction, Order
+from frappe.query_builder import Case, Criterion, CustomFunction, Order
 from frappe.query_builder import functions as fn
-from frappe.utils import cint, getdate, today
+from frappe.utils import cint, getdate, now_datetime, today
 from frappe.utils.html_utils import sanitize_html
 
+from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
+	HIRING_MANAGERS_FIELD,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
+	INTERVIEW_DETAIL,
+	INTERVIEW_FEEDBACK,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
 	JOB_APPLICANT_CLOSED,
 	JOB_APPLICANT_HIRED,
+	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OFFER_AWAITING,
 	JOB_OFFER_CANCELLED,
@@ -41,11 +46,14 @@ from next_hire.utils import (
 	SUBMITTED,
 	active_statuses,
 	applicant_statuses,
+	as_list,
 	check_read,
 	count,
+	designations_of,
 	field_filters,
 	in_open_jobs,
 	list_count,
+	opened_on,
 	page_size,
 	paged,
 	posted_on,
@@ -89,11 +97,11 @@ JOB_FIELDS = [
 	"employment_type",
 	"vacancies",
 	"posted_on",
+	"custom_nh_opened_on",
 	"creation",
 	"closed_on",
 	"modified",
 	"custom_nh_priority",
-	"custom_nh_hiring_manager",
 	"custom_nh_work_mode",
 	"custom_nh_job_type",
 ]
@@ -146,8 +154,9 @@ def get_candidate_totals() -> dict:
 def get_jobs(
 	state: str | None = None,
 	search: str | None = None,
-	department: str | None = None,
+	department: str | list | None = None,
 	conditions: str | list | None = None,
+	designation: str | list | None = None,
 	sort: str = "last_updated",
 	order: str = "desc",
 	limit: int = 20,
@@ -164,7 +173,7 @@ def get_jobs(
 	if order not in ORDERS:
 		frappe.throw(_("Unknown order: {0}").format(order))
 
-	filters = _filters(state, search, department, conditions)
+	filters = _filters(state, search, department, conditions, designation)
 	current = getdate(today())
 	limit = page_size(limit, MAX_LIST_ROWS)
 	# One row more than the page tells whether a next page exists, without a COUNT.
@@ -184,13 +193,14 @@ def get_jobs(
 def get_jobs_count(
 	state: str | None = None,
 	search: str | None = None,
-	department: str | None = None,
+	department: str | list | None = None,
 	conditions: str | list | None = None,
 	exact: bool = False,
+	designation: str | list | None = None,
 ) -> dict:
 	"""The number of jobs that `get_jobs` lists with the same filters. See `list_count`."""
 	check_read(JOB_OPENING)
-	return list_count(JOB_OPENING, _filters(state, search, department, conditions), exact=exact)
+	return list_count(JOB_OPENING, _filters(state, search, department, conditions, designation), exact=exact)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -267,8 +277,10 @@ def get_job(name: str) -> dict:
 		"title": job.job_title,
 		"state": _state(job),
 		"priority": job.custom_nh_priority or None,
-		"hiring_manager": _person(job.custom_nh_hiring_manager),
+		"hiring_managers": list(hiring_managers([name]).get(name, [])),
 		"posted_on": posted_on(job),
+		# When the job last opened: its days open count from here.
+		"opened_on": opened_on(job),
 		"days_open": job.days_open,
 		"vacancies": cint(job.vacancies),
 		# The page shows the description as HTML, so it is cleaned the same way Frappe
@@ -324,7 +336,7 @@ FORM_FIELDS = (
 	"staffing_plan",
 	"closes_on",
 	"custom_nh_priority",
-	"custom_nh_hiring_manager",
+	HIRING_MANAGERS_FIELD,
 	"currency",
 	"lower_range",
 	"upper_range",
@@ -361,7 +373,7 @@ QUESTION_FIELDS = (
 )
 
 # Child tables the form edits, with their columns.
-TABLES = {STAGES_FIELD: STAGE_COLUMNS, APPLICATION_FORM: QUESTION_FIELDS}
+TABLES = {STAGES_FIELD: STAGE_COLUMNS, APPLICATION_FORM: QUESTION_FIELDS, HIRING_MANAGERS_FIELD: ("user",)}
 # Field types the form can draw for a required field a site adds (for example a required excerpt).
 EXTRA_FIELD_TYPES = (
 	"Data",
@@ -466,7 +478,8 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 		"missing_tables": missing_tables,
 		"applicant_fields": _applicant_fields() if APPLICATION_FORM in fields else [],
 		"company": doc.company,
-		"hiring_manager": _person(source.get("custom_nh_hiring_manager")),
+		# The managers' names and photos, for the picker's chips.
+		"hiring_managers": user_info(row.user for row in source.get(HIRING_MANAGERS_FIELD) or []),
 		# The Hiring Manager picker lists only users with this role; None lists everyone.
 		"hiring_manager_role": get_settings().hiring_manager_role or None,
 	}
@@ -495,6 +508,191 @@ def update_job(name: str, values: str | dict) -> None:
 	doc = frappe.get_doc(JOB_OPENING, name)
 	_set_values(doc, frappe.parse_json(values))
 	doc.save()
+
+
+@frappe.whitelist(methods=["GET"])
+def get_job_stages(name: str) -> dict:
+	"""The job's stages for the Hiring plan: each with its columns (the job form's), and
+	the candidates in it now (active ones: not Accepted or Rejected), and how many of
+	those are past the limit. The stages are on permission level 1, so a user who
+	cannot read that level gets none. `can_edit` is write on the job at that level."""
+	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
+	doc = frappe.get_doc(JOB_OPENING, name)
+	if not doc.has_permlevel_access_to(STAGES_FIELD, permission_type="read"):
+		return {"stages": [], "can_edit": False, "hidden": True}
+	counts, overdue = _stage_counts(name, doc.get(STAGES_FIELD))
+	people = people_by_email({email for row in doc.get(STAGES_FIELD) for email in split_emails(row.team)})
+	return {
+		"stages": [
+			{
+				**{column: row.get(column) for column in STAGE_COLUMNS},
+				"time_limit": cint(row.time_limit) or None,
+				# Each address of the Team, with the User or Employee it belongs to.
+				"team_people": [people.get(email) or {"email": email} for email in split_emails(row.team)],
+				"candidates": counts.get(row.stage),
+				"overdue": overdue.get(row.stage),
+			}
+			for row in doc.get(STAGES_FIELD)
+		],
+		"can_edit": bool(
+			frappe.has_permission(JOB_OPENING, "write", doc=name)
+			and doc.has_permlevel_access_to(STAGES_FIELD, permission_type="write")
+		),
+		"hidden": False,
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_job_team(name: str) -> list[dict]:
+	"""The job's hiring team for its Team & approval tab, read only: the hiring managers,
+	then each address of the stages' Teams, each once, with who they are (a User, an
+	Employee, or neither), their designation, their role (manager or panel), the rounds
+	they are in, and their pending feedback: interviews of this job, undecided and due,
+	where they are on the panel and have not submitted theirs. The team is on permission
+	level 1; a user who cannot read it gets none."""
+	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
+	doc = frappe.get_doc(JOB_OPENING, name)
+	if not doc.has_permlevel_access_to(STAGES_FIELD, permission_type="read"):
+		return []
+	rounds = defaultdict(list)
+	for row in doc.get(STAGES_FIELD):
+		for email in split_emails(row.team):
+			rounds[email].append(row.stage)
+	people = people_by_email(set(rounds))
+	# One key per person: their User when an address has one, else the address, so a
+	# manager on a stage's Team (by an email that is not their user ID) shows once.
+	key_of = {email: (people.get(email, {}).get("user") or email).lower() for email in rounds}
+	rounds_by_key = defaultdict(list)
+	for email, stages in rounds.items():
+		rounds_by_key[key_of[email]].extend(stages)
+	managers = hiring_managers([name]).get(name, [])
+	users = [person["user"] for person in managers] + [
+		people[email]["user"] for email in rounds if people.get(email, {}).get("user")
+	]
+	designations = designations_of(users)
+	pending = _pending_feedback(name)
+
+	team, seen = [], set()
+	for person in managers:
+		key = person["user"].lower()
+		seen.add(key)
+		team.append(
+			{
+				**person,
+				"role": "manager",
+				"designation": designations.get(person["user"]),
+				"rounds": rounds_by_key.get(key, []),
+				"pending": pending.get(person["user"], 0),
+				"kind": "user",
+			}
+		)
+	for email in rounds:
+		key = key_of[email]
+		if key in seen:
+			continue
+		seen.add(key)
+		found = people.get(email) or {}
+		user = found.get("user")
+		team.append(
+			{
+				"user": user,
+				"email": email,
+				"full_name": found.get("name") or email,
+				"image": found.get("image"),
+				"role": "panel",
+				"designation": designations.get(user) if user else found.get("designation"),
+				"rounds": rounds_by_key[key],
+				"pending": pending.get(user, 0) if user else 0,
+				"kind": found.get("kind"),
+			}
+		)
+	return team
+
+
+def _pending_feedback(job: str) -> Counter:
+	"""Per interviewer, the interviews of the job waiting for their feedback: undecided,
+	held today or before, on their panel, and no feedback of theirs submitted."""
+	if not frappe.has_permission(INTERVIEW, "read"):
+		return Counter()
+	interviews = frappe.get_list(
+		INTERVIEW,
+		filters=[
+			["job_opening", "=", job],
+			["status", "in", INTERVIEW_UNDECIDED],
+			["scheduled_on", "<=", today()],
+		],
+		pluck="name",
+		limit_page_length=0,
+	)
+	if not interviews:
+		return Counter()
+	panel = frappe.get_all(
+		INTERVIEW_DETAIL,
+		fields=["parent", "interviewer"],
+		filters={"parent": ["in", interviews], "parenttype": INTERVIEW},
+	)
+	given = {
+		(row.interview, row.interviewer)
+		for row in frappe.get_all(
+			INTERVIEW_FEEDBACK,
+			fields=["interview", "interviewer"],
+			filters={"interview": ["in", interviews], "docstatus": 1},
+		)
+	}
+	return Counter(row.interviewer for row in panel if (row.parent, row.interviewer) not in given)
+
+
+@frappe.whitelist(methods=["POST"])
+def update_job_stage(
+	name: str, stage: str, time_limit: int | None = None, interview_type: str | None = None
+) -> None:
+	"""Change one stage of the job: its time limit (days, none when empty or 0) and its
+	interview type. The job is saved as a document, so permissions and validation apply."""
+	frappe.has_permission(JOB_OPENING, "write", doc=name, throw=True)
+	doc = frappe.get_doc(JOB_OPENING, name)
+	row = next((row for row in doc.get(STAGES_FIELD) if row.stage == stage), None)
+	if not row:
+		frappe.throw(_("Stage {0} is not in this job").format(stage))
+	row.time_limit = max(cint(time_limit), 0) or None
+	row.interview_type = interview_type or None
+	doc.save()
+
+
+def _stage_counts(job: str, rows) -> tuple[dict, dict]:
+	"""Active candidates per stage of the job, and per stage those past its time limit,
+	in two grouped queries (one condition per stage with a limit). Counts only what the user may read; None when they cannot
+	read candidates."""
+	if not frappe.has_permission(JOB_APPLICANT, "read"):
+		return {}, {}
+	filters = [["job_title", "=", job], ["status", "not in", JOB_APPLICANT_CLOSED]]
+	counts = {
+		row.custom_nh_stage: row.count
+		for row in frappe.get_list(
+			JOB_APPLICANT,
+			filters=filters,
+			fields=["custom_nh_stage", COUNT],
+			group_by="custom_nh_stage",
+			order_by=None,
+		)
+	}
+	now = now_datetime()
+	applicant = frappe.qb.DocType(JOB_APPLICANT)
+	terms = [
+		(applicant.custom_nh_stage == row.stage)
+		& (applicant.custom_nh_stage_since < now - timedelta(days=cint(row.time_limit)))
+		for row in rows
+		if cint(row.time_limit) and counts.get(row.stage)
+	]
+	overdue = {}
+	if terms:
+		query = frappe.qb.get_query(
+			JOB_APPLICANT, fields=["custom_nh_stage", COUNT], filters=filters, ignore_permissions=False
+		)
+		overdue = {
+			row.custom_nh_stage: row.count
+			for row in query.where(Criterion.any(terms)).groupby(applicant.custom_nh_stage).run(as_dict=True)
+		}
+	return counts, overdue
 
 
 @frappe.whitelist(methods=["POST"])
@@ -640,8 +838,8 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 	last = _last_applications(names) if can_read_applicants else {}
 	interviewed = _interviewed(names) if frappe.has_permission(INTERVIEW, "read") else None
 	offered = _offered(names) if frappe.has_permission(JOB_OFFER, "read") else None
-	managers = user_info(job.custom_nh_hiring_manager for job in jobs)
-	teams = _hiring_teams(jobs)
+	managers = hiring_managers(names)
+	teams = _hiring_teams(jobs, managers)
 
 	rows = []
 	for job in jobs:
@@ -671,15 +869,41 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 				"interviewed": len(interviewed.get(job.name, ())) if interviewed is not None else None,
 				"offered": offered.get(job.name, 0) if offered is not None else None,
 				"priority": job.custom_nh_priority or None,
-				"hiring_manager": managers.get(job.custom_nh_hiring_manager),
+				"hiring_managers": managers.get(job.name, []),
 				"team": teams.get(job.name, []),
 			}
 		)
 	return rows
 
 
-def _hiring_teams(jobs: list[frappe._dict]) -> dict[str, list[dict]]:
-	"""Each job's hiring team: the hiring manager, then the people of its stages
+def hiring_managers(job_names: list[str]) -> dict[str, list[dict]]:
+	"""Each job's hiring managers in order, with their name, photo and designation.
+	They are on permission level 1, so a user who cannot read it gets none."""
+	meta = frappe.get_meta(JOB_OPENING)
+	field = meta.get_field(HIRING_MANAGERS_FIELD)
+	if not job_names or not field or field.permlevel not in meta.get_permlevel_access("read"):
+		return {}
+	rows = frappe.get_all(
+		JOB_HIRING_MANAGER,
+		fields=["parent", "user"],
+		filters={
+			"parent": ["in", job_names],
+			"parenttype": JOB_OPENING,
+			"parentfield": HIRING_MANAGERS_FIELD,
+		},
+		order_by="idx asc",
+	)
+	people = user_info(row.user for row in rows)
+	managers = defaultdict(list)
+	for row in rows:
+		managers[row.parent].append(
+			people.get(row.user) or {"user": row.user, "full_name": row.user, "image": None}
+		)
+	return managers
+
+
+def _hiring_teams(jobs: list[frappe._dict], managers: dict[str, list[dict]]) -> dict[str, list[dict]]:
+	"""Each job's hiring team: the hiring managers, then the people of its stages
 	(`team` on each stage row), each once, with their role ("manager" or "panel").
 
 	The stage teams are on permission level 1, so they are left out for a user who
@@ -702,33 +926,42 @@ def _hiring_teams(jobs: list[frappe._dict]) -> dict[str, list[dict]]:
 		):
 			panels[row.parent].extend(split_emails(row.team))
 
-	people = user_info(
-		[job.custom_nh_hiring_manager for job in jobs] + [e for v in panels.values() for e in v]
-	)
+	people = user_info([e for v in panels.values() for e in v])
 	teams = {}
 	for job in jobs:
 		members, seen = [], set()
-		manager = job.custom_nh_hiring_manager
-		for user, role in [(manager, "manager")] + [(email, "panel") for email in panels.get(job.name, [])]:
+		heads = [(person["user"], "manager") for person in managers.get(job.name, [])]
+		for user, role in heads + [(email, "panel") for email in panels.get(job.name, [])]:
 			if not user or user in seen:
 				continue
 			seen.add(user)
-			person = people.get(user) or {"user": user, "full_name": user, "image": None}
+			person = (
+				next((p for p in managers.get(job.name, []) if p["user"] == user), None)
+				or people.get(user)
+				or {"user": user, "full_name": user, "image": None}
+			)
 			members.append({**person, "role": role})
 		teams[job.name] = members
 	return teams
 
 
 def _filters(
-	state: str | None, search: str | None, department: str | None, conditions: str | list | None = None
+	state: str | None,
+	search: str | None,
+	department: str | list | None,
+	conditions: str | list | None = None,
+	designation: str | list | None = None,
 ) -> list:
 	if state and state not in STATES:
 		frappe.throw(_("Unknown job state: {0}").format(state))
 	filters = list(STATES[state]) if state else []
 	if search and search.strip():
 		filters.append(["job_title", "like", f"%{search.strip()}%"])
-	if department:
-		filters.append(["department", "=", department])
+	# One department or designation, or a list of them (the multi-select quick filters).
+	if departments := as_list(department):
+		filters.append(["department", "in", departments])
+	if designations := as_list(designation):
+		filters.append(["designation", "in", designations])
 	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions
 	return filters + field_filters(JOB_OPENING, rows, SKIPPED_FILTER_FIELDS)
 
@@ -736,7 +969,7 @@ def _filters(
 def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> list[frappe._dict]:
 	"""One page of jobs, sorted and paged by the database, in `order` (Order.asc or desc).
 
-	The sort keys are `posted_on()` and `_days_open()` written in SQL, so the order
+	The sort keys are `posted_on()`, `opened_on()` and `_days_open()` written in SQL, so the order
 	matches the days shown in each row. `current` is the site's date, passed in
 	instead of CURDATE(), which is the database server's date. Every sort ends on
 	the name, so the order is total and pages never repeat or skip a job.
@@ -748,6 +981,7 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 	job = frappe.qb.DocType(JOB_OPENING)
 	query = frappe.qb.get_query(JOB_OPENING, fields=JOB_FIELDS, filters=filters, ignore_permissions=False)
 	posted = fn.Coalesce(job.posted_on, job.creation)
+	opened = fn.Coalesce(job.custom_nh_opened_on, job.posted_on, job.creation)
 	if sort == "days_open":
 		# Open jobs always come first. Closed jobs follow, by the days they were open.
 		end = (
@@ -756,7 +990,7 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 			.else_(str(current))
 		)
 		query = query.orderby(job.status != JOB_OPENING_OPEN)
-		key = Greatest(_days_between(fn.Date(posted), end), 0)
+		key = Greatest(_days_between(fn.Date(opened), end), 0)
 	elif sort == "title":
 		key = fn.Lower(fn.Coalesce(job.job_title, ""))
 	elif sort == "newest":
@@ -783,8 +1017,9 @@ def _person(user: str | None) -> dict | None:
 
 
 def _days_open(job: frappe._dict, current) -> int:
-	"""Days from the posted date to today, or to the closed date for a closed job."""
-	posted = getdate(posted_on(job))
+	"""Days from when the job last opened (`opened_on`) to today, or to the closed date
+	for a closed job."""
+	posted = getdate(opened_on(job))
 	end = current
 	if job.status == JOB_OPENING_CLOSED:
 		end = getdate(job.closed_on or job.modified)

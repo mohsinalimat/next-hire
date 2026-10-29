@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { Avatar, Badge, Button } from "frappe-ui";
+import { Badge, Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useHomeCall, type ApplicantsToReview } from "../utils/api";
 import { JobApplicantStatus } from "../../../constants";
-import { candidateRoute } from "../../../data/candidates";
+import { candidateRoute, GOOD_MATCH } from "../../../data/candidates";
 import { relativeTime } from "../../../data/format";
 
 // The ring's circumference: 2π times its radius (18).
 const RING_LENGTH = 2 * Math.PI * 18;
-// A match at or above this percent shows green.
-const GOOD_MATCH = 70;
 
 const applicants = useHomeCall<ApplicantsToReview>("get_applicants_to_review", () => ({
 	limit: 4,
@@ -88,7 +87,7 @@ function ring(row: Row) {
 								:stroke-dasharray="ring(row).dash"
 							/>
 						</svg>
-						<Avatar :label="row.applicant_name" size="lg" />
+						<UserAvatar :label="row.applicant_name" size="lg" />
 					</span>
 					<RouterLink
 						:to="candidateRoute(row.name)"

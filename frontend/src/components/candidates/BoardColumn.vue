@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Avatar, Badge, Button, Dropdown, Spinner } from "frappe-ui";
+import { Badge, Button, Dropdown, Spinner } from "frappe-ui";
+import UserAvatar from "../UserAvatar.vue";
 import NextStep from "./NextStep.vue";
-import { candidateRoute, type Candidate, type Candidates } from "../../data/candidates";
+import {
+	candidateRoute,
+	GOOD_MATCH,
+	type Candidate,
+	type Candidates,
+} from "../../data/candidates";
 import { usePagedCall } from "../../data/paged";
 import { DocType } from "../../constants";
 import { relativeTime } from "../../data/format";
@@ -45,7 +51,7 @@ const candidates = usePagedCall<Candidates>(
 	() => ({ ...props.params, status: props.status }),
 	cardsPerLoad
 );
-// The board moves cards between columns at once (optimistic), with these.
+
 defineExpose({
 	reload: () => candidates.reload(),
 	take: (name: string) => candidates.take(name) as Candidate | null,
@@ -153,7 +159,7 @@ function onDrop(event: DragEvent) {
 					<Spinner class="size-4" aria-label="Moving" />
 				</span>
 				<span class="flex min-w-0 items-center gap-2">
-					<Avatar :label="row.applicant_name" size="md" />
+					<UserAvatar :label="row.applicant_name" size="md" />
 					<span class="flex min-w-0 grow flex-col gap-0.5">
 						<span class="truncate text-base font-medium text-ink-gray-9">{{
 							row.applicant_name
@@ -162,6 +168,28 @@ function onDrop(event: DragEvent) {
 							row.designation
 						}}</span>
 					</span>
+				</span>
+				<span
+					v-if="row.stage || row.match_score != null"
+					class="flex min-w-0 flex-wrap items-center gap-1.5"
+				>
+					<Badge
+						v-if="row.stage"
+						theme="gray"
+						class="max-w-full"
+						:title="`Stage: ${row.stage}`"
+					>
+						<template #prefix>
+							<span class="lucide-route size-3" aria-hidden="true" />
+						</template>
+						<span class="truncate">{{ row.stage }}</span>
+					</Badge>
+					<Badge
+						v-if="row.match_score != null"
+						:theme="row.match_score >= GOOD_MATCH ? 'green' : 'gray'"
+						:label="`${Math.round(row.match_score)}% match`"
+						class="tabular-nums"
+					/>
 				</span>
 				<Badge
 					v-if="showJob && row.job_title"
@@ -180,12 +208,11 @@ function onDrop(event: DragEvent) {
 				<span
 					class="flex items-center justify-between gap-2 border-t border-outline-gray-2 pt-2"
 				>
-					<Avatar
+					<UserAvatar
 						v-if="row.owner"
 						:label="row.owner.full_name"
 						:image="row.owner.image ?? undefined"
 						size="sm"
-						theme="blue"
 						:title="`Owner: ${row.owner.full_name}`"
 					/>
 					<span v-else class="text-xs text-ink-gray-4">Unassigned</span>

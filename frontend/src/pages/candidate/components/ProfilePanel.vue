@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Avatar, Button, call, Dropdown, Textarea, toast } from "frappe-ui";
+import { Badge, Button, call, Dropdown, Textarea, toast } from "frappe-ui";
+import type { RouteLocationRaw } from "vue-router";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import ProfileField from "./ProfileField.vue";
+import MatchDialog from "./MatchDialog.vue";
 import {
 	DocType,
 	EMPLOYEE_REFERRAL_SOURCE,
@@ -19,9 +22,11 @@ import {
 	weekdayDate,
 } from "../../../data/format";
 import { jobRoute } from "../../../data/jobs";
+import { candidateRoute } from "../../../data/candidates";
 import { showError } from "../../../data/notify";
 import {
 	expectedSalary,
+	matchLevel,
 	nextInterview,
 	type Candidate,
 	type FieldEdit,
@@ -97,6 +102,8 @@ type Row = {
 	edit?: FieldEdit | null;
 	/** A range's second field, beside `edit` (the expected salary). */
 	pair?: FieldEdit | null;
+	/** Opens this page when the value is clicked (a linked record). */
+	to?: RouteLocationRaw | null;
 };
 
 /** The field as an in-place edit, when the user may change it (`editable`). */
@@ -143,7 +150,43 @@ const personal = computed<Row[]>(() => [
 		edit: editOf("country", "link", { doctype: LinkDocType.COUNTRY }),
 	},
 ]);
+// The owner is an assignment (ToDo), not a field: `set_owner` changes it.
+const owner = computed<Row>(() => ({
+	label: "Owner",
+	display: candidate.value.assignee?.full_name ?? null,
+	edit: candidate.value.can_write
+		? {
+				field: "assignee",
+				kind: "link",
+				value: candidate.value.assignee?.user ?? null,
+				doctype: LinkDocType.USER,
+				valueLabel: candidate.value.assignee?.full_name,
+				valueImage: candidate.value.assignee?.image,
+				save: (user) =>
+					call("next_hire.api.candidate.set_owner", {
+						name: candidate.value.name,
+						user: user || null,
+					}),
+		  }
+		: null,
+}));
+
+const UTM_LABELS = {
+	source: "Source",
+	medium: "Medium",
+	campaign: "Campaign",
+	term: "Term",
+	content: "Content",
+} as const;
+// Only the UTM parts the candidate's link carried.
+const campaign = computed<Row[]>(() =>
+	(Object.keys(UTM_LABELS) as (keyof typeof UTM_LABELS)[])
+		.filter((part) => candidate.value.utm[part])
+		.map((part) => ({ label: UTM_LABELS[part], display: candidate.value.utm[part] ?? null }))
+);
+
 const profile = computed<Row[]>(() => [
+	owner.value,
 	{
 		label: "Designation",
 		display: candidate.value.designation,
@@ -201,7 +244,55 @@ const profile = computed<Row[]>(() => [
 				},
 		  ]
 		: []),
+	...(candidate.value.previous_application
+		? [
+				{
+					label: "Applied before",
+					display: [
+						candidate.value.previous_application.job_title,
+						shortDate(candidate.value.previous_application.applied_on),
+					]
+						.filter(Boolean)
+						.join(" · "),
+					to: candidateRoute(candidate.value.previous_application.name),
+				},
+		  ]
+		: []),
+	...(candidate.value.assignment_deadline
+		? [
+				{
+					label: "Assignment due",
+					display: shortDate(candidate.value.assignment_deadline),
+				},
+		  ]
+		: []),
+	...(candidate.value.rejection_reason
+		? [{ label: "Rejection reason", display: candidate.value.rejection_reason }]
+		: []),
 ]);
+
+// The sidebar shows the score and the first skills, the job's matched ones first;
+// the dialog shows the rest.
+const SKILLS_SHOWN = 8;
+const showMatch = ref(false);
+const matchedSkills = computed(
+	() =>
+		new Set(
+			candidate.value.match.providers
+				.flatMap((result) => result.matched ?? [])
+				.map((skill) => skill.toLowerCase())
+		)
+);
+const sidebarSkills = computed(() =>
+	[...candidate.value.skills]
+		.sort(
+			(a, b) =>
+				Number(matchedSkills.value.has(b.toLowerCase())) -
+				Number(matchedSkills.value.has(a.toLowerCase()))
+		)
+		.slice(0, SKILLS_SHOWN)
+);
+const level = computed(() => matchLevel(candidate.value.match.score));
 
 const note = ref("");
 const savingNote = ref(false);
@@ -231,7 +322,7 @@ async function addNote() {
 <template>
 	<div class="flex flex-col gap-4 p-4">
 		<div class="flex flex-col items-center gap-1.5 pt-2 text-center">
-			<Avatar :label="candidate.applicant_name" size="3xl" />
+			<UserAvatar :label="candidate.applicant_name" size="3xl" />
 			<h1 class="mt-1 text-lg font-medium text-ink-gray-9">
 				{{ candidate.applicant_name }}
 			</h1>
@@ -341,7 +432,8 @@ async function addNote() {
 			v-for="group in [
 				{ title: 'Personal info', rows: personal },
 				{ title: 'Profile info', rows: profile },
-			]"
+				{ title: 'Campaign', rows: campaign },
+			].filter((group) => group.rows.length)"
 			:key="group.title"
 			class="flex flex-col gap-3 border-t border-outline-gray-1 pt-4"
 		>
@@ -354,10 +446,55 @@ async function addNote() {
 					:display="row.display"
 					:edit="row.edit"
 					:pair="row.pair"
+					:to="row.to"
 					:applicant="candidate.name"
 					@saved="emit('saved')"
 				/>
 			</dl>
+		</section>
+
+		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">
+			<h2 class="text-base font-medium text-ink-gray-9">Skills and match</h2>
+			<button
+				type="button"
+				class="-mx-2 flex flex-col gap-2.5 rounded-4 px-2 py-2 text-left hover:bg-surface-gray-1 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+				:aria-label="`Skills and match of ${candidate.applicant_name}: open the details`"
+				@click="showMatch = true"
+			>
+				<span v-if="candidate.match.score != null" class="flex items-center gap-2">
+					<span class="text-lg font-semibold tabular-nums text-ink-gray-9"
+						>{{ Math.round(candidate.match.score) }}%</span
+					>
+					<Badge :theme="level.theme" :label="level.label" />
+					<span
+						class="lucide-chevron-right ml-auto size-4 text-ink-gray-5"
+						aria-hidden="true"
+					/>
+				</span>
+				<span v-if="sidebarSkills.length" class="flex flex-wrap gap-1.5">
+					<Badge
+						v-for="skill in sidebarSkills"
+						:key="skill"
+						:theme="matchedSkills.has(skill.toLowerCase()) ? 'green' : 'gray'"
+						:label="skill"
+					/>
+					<Badge
+						v-if="candidate.skills.length > SKILLS_SHOWN"
+						:label="`+${candidate.skills.length - SKILLS_SHOWN} more`"
+					/>
+				</span>
+				<span v-else class="text-sm text-ink-gray-5">
+					No skills found yet. They come from the resume once it is read.
+				</span>
+				<span class="text-xs text-ink-gray-5">
+					{{
+						candidate.match.score != null
+							? "Green skills are ones the job asks for. See what matched and what is missing."
+							: "See the skills found in the resume."
+					}}
+				</span>
+			</button>
+			<MatchDialog v-model:open="showMatch" :candidate="candidate" />
 		</section>
 
 		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">

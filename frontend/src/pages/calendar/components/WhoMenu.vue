@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Avatar, Button, Checkbox, Popover } from "frappe-ui";
+import { Button, Checkbox, Popover } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import type { Person } from "../../../data/people";
 
 export type Who = "all" | "mine";
@@ -114,7 +115,7 @@ function reset() {
 								:model-value="people.includes(option.user)"
 								@update:model-value="togglePerson(option.user, Boolean($event))"
 							/>
-							<Avatar
+							<UserAvatar
 								:label="option.full_name"
 								:image="option.image ?? undefined"
 								size="sm"

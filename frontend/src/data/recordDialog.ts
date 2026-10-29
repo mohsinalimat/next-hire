@@ -14,11 +14,14 @@ const LABELS: Partial<Record<DocTypeName, string>> = {
 
 export type OpenRecord = {
   doctype: DocTypeName;
-  name: string;
+  /** Null for a new record. */
+  name: string | null;
   /** "Job offer", for the title and the messages. */
   label: string;
-  /** Called after the record is saved, submitted, cancelled or deleted. */
-  onChanged?: () => void;
+  /** The line under the title of a new record. */
+  description?: string;
+  /** Called after the record is saved, submitted, cancelled or deleted, with its name. */
+  onChanged?: (name?: string) => void;
 };
 
 export const openedRecord = shallowRef<OpenRecord | null>(null);
@@ -26,14 +29,15 @@ export const openedRecord = shallowRef<OpenRecord | null>(null);
 /** Opens a Setup record, a Job Offer or a ToDo in the app's record dialog. */
 export function openRecord(
   doctype: DocTypeName,
-  name: string,
-  onChanged?: () => void
+  name: string | null,
+  onChanged?: (name?: string) => void
 ): void {
   const page = SETUP_PAGES.find((item) => item.doctype === doctype);
   openedRecord.value = {
     doctype,
     name,
     label: LABELS[doctype] ?? page?.label ?? doctype,
+    description: page?.description,
     onChanged,
   };
 }

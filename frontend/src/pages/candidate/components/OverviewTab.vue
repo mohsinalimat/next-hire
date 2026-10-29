@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Badge, Button, Spinner } from "frappe-ui";
+import { Button, call, FileUploader, Spinner, toast } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import AvatarRow from "./AvatarRow.vue";
 import { DocType } from "../../../constants";
 import { openRecord } from "../../../data/recordDialog";
+import { refreshAll } from "../../../data/call";
+import { showError } from "../../../data/notify";
 import { interviewRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { nextInterview, type Candidate, type Interviews } from "../utils/api";
@@ -74,7 +76,30 @@ const resumeUrl = computed(() => {
 	return link && link !== file ? link : null;
 });
 const offers = computed(() => props.interviews?.offers ?? []);
-const match = computed(() => props.candidate.match);
+
+// No resume yet: users who may edit the candidate upload one. Frappe's upload attaches
+// it to the candidate (private), then it becomes the resume, which reads it again for
+// the skills and the match.
+const RESUME_TYPES = ".pdf,.doc,.docx,.odt,.rtf,.txt";
+const savingResume = ref(false);
+async function useAsResume(file: { file_url?: string }) {
+	if (!file.file_url) return;
+	savingResume.value = true;
+	try {
+		await call("frappe.client.set_value", {
+			doctype: DocType.JOB_APPLICANT,
+			name: props.candidate.name,
+			fieldname: "resume_attachment",
+			value: file.file_url,
+		});
+		toast.success("Resume added. Its skills and match update in a minute.");
+		refreshAll();
+	} catch (error) {
+		showError(error, "Could not add the resume");
+	} finally {
+		savingResume.value = false;
+	}
+}
 </script>
 
 <template>
@@ -141,62 +166,6 @@ const match = computed(() => props.candidate.match);
 			</SectionCard>
 		</div>
 
-		<SectionCard
-			title="Skills and match"
-			info="Skills found in the resume, and how well they match the job. Each match provider scores one part, the match is their weighted mean."
-		>
-			<template v-if="match.score != null" #badge>
-				<Badge
-					:theme="match.score >= 70 ? 'green' : 'gray'"
-					:label="`${Math.round(match.score)}% match`"
-				/>
-			</template>
-			<div class="flex flex-col gap-3">
-				<div
-					v-for="result in match.providers"
-					:key="result.provider"
-					class="flex flex-col gap-1.5"
-				>
-					<span class="text-sm text-ink-gray-7">
-						{{ result.label }} · {{ Math.round(result.score) }}%
-					</span>
-					<span
-						v-if="result.matched?.length || result.missing?.length"
-						class="flex flex-wrap gap-1"
-					>
-						<Badge
-							v-for="item in result.matched ?? []"
-							:key="`matched-${item}`"
-							theme="green"
-							:label="item"
-						/>
-						<Badge
-							v-for="item in result.missing ?? []"
-							:key="`missing-${item}`"
-							theme="gray"
-							:label="item"
-							:title="`Missing: ${item}`"
-						/>
-					</span>
-				</div>
-				<p
-					v-if="!match.providers.length && candidate.skills.length"
-					class="text-sm text-ink-gray-6"
-				>
-					No match score: the job's designation has no skills to compare with.
-				</p>
-				<div v-if="candidate.skills.length" class="flex flex-col gap-1.5">
-					<span class="text-sm text-ink-gray-7">Skills in the resume</span>
-					<span class="flex flex-wrap gap-1">
-						<Badge v-for="skill in candidate.skills" :key="skill" :label="skill" />
-					</span>
-				</div>
-				<p v-if="!candidate.skills.length" class="text-sm text-ink-gray-6">
-					No skills found yet. Skills come from the attached resume after it is read.
-				</p>
-			</div>
-		</SectionCard>
-
 		<SectionCard title="Resume">
 			<template v-if="resumeUrl && resumeFile !== 'checking'" #actions>
 				<Button icon-right="lucide-arrow-up-right" label="Open resume" :href="resumeUrl" />
@@ -220,7 +189,29 @@ const match = computed(() => props.candidate.match);
 			>
 				The resume opens in a new tab.
 			</p>
-			<p v-else class="text-ink-gray-5">No resume attached.</p>
+			<div v-else class="flex flex-wrap items-center gap-3">
+				<p class="text-ink-gray-5">No resume attached.</p>
+				<FileUploader
+					v-if="candidate.can_write"
+					:file-types="RESUME_TYPES"
+					:upload-args="{
+						doctype: DocType.JOB_APPLICANT,
+						docname: candidate.name,
+						private: true,
+					}"
+					@success="useAsResume"
+					@failure="(error: unknown) => showError(error, 'Could not upload the resume')"
+				>
+					<template #default="{ uploading, progress, openFileSelector }">
+						<Button
+							icon-left="lucide-upload"
+							:label="uploading ? `Uploading ${progress}%` : 'Upload resume'"
+							:loading="uploading || savingResume"
+							@click="openFileSelector"
+						/>
+					</template>
+				</FileUploader>
+			</div>
 		</SectionCard>
 	</div>
 </template>

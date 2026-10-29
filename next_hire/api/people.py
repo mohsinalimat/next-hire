@@ -1,6 +1,7 @@
 """People pickers: users and employees with their name and image, for avatars."""
 
 import frappe
+from frappe import _
 from frappe.query_builder.functions import Coalesce
 from frappe.utils import cint
 
@@ -118,3 +119,58 @@ def _users(txt: str, limit: int, holders=None, exclude: bool = False, name: str 
 		pattern = f"%{txt}%"
 		query = query.where(user.name.like(pattern) | user.full_name.like(pattern))
 	return query.run(as_dict=True)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_people_by_email(emails: str | list) -> dict[str, dict]:
+	"""The name and photo behind each address, for the Team picker of a stage. Needs the
+	select permission on User, as the other people pickers."""
+	frappe.has_permission(USER, "select", throw=True)
+	emails = frappe.parse_json(emails) if isinstance(emails, str) else emails
+	if not isinstance(emails, list) or not all(isinstance(email, str) for email in emails):
+		frappe.throw(_("Send the email addresses as a list"), frappe.ValidationError)
+	return people_by_email(set(emails[: SEARCH_LIMIT * 5]))
+
+
+def people_by_email(emails) -> dict[str, dict]:
+	"""The name and photo behind each Team address: a User (by ID or email), else an
+	Employee (by company email), for users who may read Employee. An
+	address that is neither is left out. Users: only names and photos, read without
+	permissions, as Desk shows them. Personal and preferred emails are not matched: they
+	would tell whether a private address belongs to an employee."""
+	emails = {email.lower() for email in emails if email}
+	if not emails:
+		return {}
+	found = {}
+	for row in frappe.get_all(
+		USER,
+		fields=["name", "email", "full_name", "user_image"],
+		or_filters=[["name", "in", list(emails)], ["email", "in", list(emails)]],
+	):
+		for address in {(row.name or "").lower(), (row.email or "").lower()} & emails:
+			found[address] = {
+				"email": address,
+				"user": row.name,
+				"name": row.full_name or address,
+				"image": row.user_image,
+				"kind": "user",
+			}
+	missing = list(emails - set(found))
+	if missing and frappe.has_permission(EMPLOYEE, "read"):
+		for row in frappe.get_all(
+			EMPLOYEE,
+			fields=["employee_name", "image", "designation", "company_email"],
+			filters={"company_email": ["in", missing]},
+		):
+			address = (row.company_email or "").lower()
+			found.setdefault(
+				address,
+				{
+					"email": address,
+					"name": row.employee_name or address,
+					"image": row.image,
+					"designation": row.designation,
+					"kind": "employee",
+				},
+			)
+	return found

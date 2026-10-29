@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Checkbox } from "frappe-ui";
-import DebouncedInput from "../../../../components/DebouncedInput.vue";
-import { useCachedCall } from "../../../../data/call";
-import { plural } from "../../../../data/format";
-import { EVALUATION_API, type FormSkill, type LibrarySkill } from "../../utils/evaluation";
+import DebouncedInput from "../DebouncedInput.vue";
+import { useCachedCall } from "../../data/call";
+import { plural } from "../../data/format";
+import { EVALUATION_API, type FormSkill, type LibrarySkill } from "../../data/evaluationForm";
 
 /** Step 1 of the form editor: the skills panelists rate, one form section each. */
 const skills = defineModel<FormSkill[]>({ required: true });

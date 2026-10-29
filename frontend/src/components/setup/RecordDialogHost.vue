@@ -10,20 +10,21 @@ const open = computed({
 	},
 });
 
-function changed() {
-	openedRecord.value?.onChanged?.();
+function changed(name?: string) {
+	openedRecord.value?.onChanged?.(name);
 }
 </script>
 
 <template>
 	<RecordDialog
 		v-if="openedRecord"
-		:key="`${openedRecord.doctype}:${openedRecord.name}`"
+		:key="`${openedRecord.doctype}:${openedRecord.name ?? 'new'}`"
 		v-model:open="open"
 		:doctype="openedRecord.doctype"
 		:label="openedRecord.label"
 		:name="openedRecord.name"
+		:description="openedRecord.description"
 		@changed="changed"
-		@deleted="changed"
+		@deleted="changed()"
 	/>
 </template>

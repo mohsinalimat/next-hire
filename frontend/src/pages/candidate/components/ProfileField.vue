@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
+import type { RouteLocationRaw } from "vue-router";
 import { call, Spinner, TextInput } from "frappe-ui";
 import LinkCombobox from "../../../components/LinkCombobox.vue";
 import { DocType } from "../../../constants";
@@ -21,6 +22,8 @@ const props = defineProps<{
 	/** The range's second field, beside `edit`. */
 	pair?: FieldEdit | null;
 	applicant: string;
+	/** Opens this page when the value is clicked (a linked record). */
+	to?: RouteLocationRaw | null;
 }>();
 const emit = defineEmits<{ saved: [] }>();
 
@@ -52,12 +55,14 @@ async function save(edit: FieldEdit | null | undefined, which: "first" | "second
 	}
 	saving.value = true;
 	try {
-		await call("frappe.client.set_value", {
-			doctype: DocType.JOB_APPLICANT,
-			name: props.applicant,
-			fieldname: edit.field,
-			value,
-		});
+		if (edit.save) await edit.save(value);
+		else
+			await call("frappe.client.set_value", {
+				doctype: DocType.JOB_APPLICANT,
+				name: props.applicant,
+				fieldname: edit.field,
+				value,
+			});
 		emit("saved");
 	} catch (error) {
 		showError(error, `Could not save ${props.label}`);
@@ -173,6 +178,12 @@ function enterBlurs(event: KeyboardEvent) {
 				<Spinner class="size-3.5 text-ink-gray-5" aria-label="Saving" />
 			</template>
 		</TextInput>
+		<RouterLink
+			v-else-if="to && display"
+			:to="to"
+			class="flex min-h-7 items-center break-words text-ink-gray-8 underline decoration-outline-gray-3 underline-offset-2 hover:decoration-ink-gray-5"
+			>{{ display }}</RouterLink
+		>
 		<span
 			v-else
 			class="flex min-h-7 items-center break-words"

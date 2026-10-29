@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Badge, Button, Dialog, Progress, Spinner, toast } from "frappe-ui";
+import { Badge, Button, Dialog, Progress, Spinner, toast } from "frappe-ui";
+import UserAvatar from "../../UserAvatar.vue";
 import AddTargetFields from "./AddTargetFields.vue";
 import { plural } from "../../../data/format";
 import { errorMessage, showError } from "../../../data/notify";
@@ -18,11 +19,6 @@ import {
 	type CandidateRow,
 } from "../../../data/sourcing";
 
-/**
- * Add many candidates from their resumes (the design's "Upload resumes"). Each file
- * uploads and is read; a resume with no email cannot be added, and one whose email is
- * already in the job is skipped.
- */
 const props = defineProps<{ job: string | null }>();
 const open = defineModel<boolean>("open", { default: false });
 const emit = defineEmits<{ added: [] }>();
@@ -252,7 +248,7 @@ const BADGES = {
 								v-if="item.state === 'reading'"
 								class="size-5 text-ink-gray-5"
 							/>
-							<Avatar
+							<UserAvatar
 								v-else
 								:label="
 									item.row

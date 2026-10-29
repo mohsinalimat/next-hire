@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from "vue";
-import { niceTicks } from "../utils/chart";
+import { niceTicks } from "../../data/chart";
 
 export type TrendSeries = {
 	key: string;
 	label: string;
 	color: string;
 	values: (number | null)[];
+	/** A dashed line, for a target rather than a reading. */
+	dashed?: boolean;
 };
 
 const props = withDefaults(
@@ -161,6 +163,7 @@ const reading = computed(() =>
 								fill="none"
 								:stroke="s.color"
 								:stroke-width="focus === s.key ? 2.5 : 2"
+								:stroke-dasharray="s.dashed ? '6 4' : undefined"
 								vector-effect="non-scaling-stroke"
 							/>
 						</template>

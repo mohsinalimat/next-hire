@@ -5,6 +5,17 @@ import { typeColor } from "../../../data/typeColors";
 import { minutes, nowMinutes, placeEvents } from "../utils/dates";
 import type { CalendarEvent } from "../utils/api";
 
+/** A busy time while scheduling: whose (`key`), when and its colors. */
+export type Band = {
+	key: string;
+	day: string;
+	start: number;
+	end: number;
+	stripe: string;
+	edge: string;
+};
+type PlacedBand = Band & { lane: number; lanes: number };
+
 const props = withDefaults(
 	defineProps<{
 		/** The days shown, one column each: one day, or the week. */
@@ -15,8 +26,13 @@ const props = withDefaults(
 		draft?: { day: string; start: number | null; duration: number } | null;
 		/** Dragging on an empty part of a day picks a time to schedule. */
 		canDrag?: boolean;
+		/**
+		 * While scheduling: when the picked panel and the candidate are busy, drawn as
+		 * striped bands behind the interviews. `start` and `end` are minutes of the day.
+		 */
+		busy?: Band[];
 	}>(),
-	{ draft: null, canDrag: false }
+	{ draft: null, canDrag: false, busy: () => [] }
 );
 const emit = defineEmits<{
 	select: [name: string];
@@ -121,6 +137,72 @@ function dragEnd() {
 		end: end - start < SNAP ? start + CLICK_MINUTES : end,
 	});
 }
+/**
+ * One person's overlapping or touching busy times as one band, sorted by start: an
+ * interview and its calendar Event, for example, are the same time twice.
+ */
+function mergeOwn(bands: Band[]): Band[] {
+	const sorted = [...bands].sort(
+		(a, b) => a.key.localeCompare(b.key) || a.start - b.start || a.end - b.end
+	);
+	const merged: Band[] = [];
+	for (const band of sorted) {
+		const last = merged[merged.length - 1];
+		if (last && last.key === band.key && band.start <= last.end)
+			last.end = Math.max(last.end, band.end);
+		else merged.push({ ...band });
+	}
+	return merged.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+/**
+ * A day's bands, each full width unless it overlaps another person's: overlapping
+ * bands share the width in lanes, one per person, as events do.
+ */
+function busyFor(day: string): PlacedBand[] {
+	const bands = mergeOwn(props.busy.filter((band) => band.day === day));
+	const placed: PlacedBand[] = [];
+	let cluster: PlacedBand[] = [];
+	let clusterEnd = -1;
+	const close = () => {
+		const lanes = Math.max(0, ...cluster.map((band) => band.lane)) + 1;
+		for (const band of cluster) band.lanes = lanes;
+		placed.push(...cluster);
+		cluster = [];
+	};
+	for (const band of bands) {
+		if (cluster.length && band.start >= clusterEnd) close();
+		// The first lane free at this start.
+		const used = new Set(
+			cluster.filter((item) => item.end > band.start).map((item) => item.lane)
+		);
+		let lane = 0;
+		while (used.has(lane)) lane++;
+		cluster.push({ ...band, lane, lanes: 1 });
+		clusterEnd = Math.max(clusterEnd, band.end);
+	}
+	if (cluster.length) close();
+	return placed;
+}
+// A striped band in the person's color, as busy times read in calendar apps.
+function bandStyle(band: PlacedBand) {
+	const color = band.stripe;
+	return {
+		borderLeft: `2px solid ${band.edge}`,
+		// One lane per person shown, so two people busy at once both show.
+		left: `${(band.lane / band.lanes) * 100}%`,
+		width: `${100 / band.lanes}%`,
+		top: top(Math.max(band.start, gridStart.value)),
+		height: `${
+			((Math.min(band.end, gridStart.value + hours.value.length * 60) -
+				Math.max(band.start, gridStart.value)) /
+				60) *
+			HOUR_PX
+		}px`,
+		backgroundImage: `repeating-linear-gradient(135deg, ${color} 0 3px, transparent 3px 8px)`,
+	};
+}
+
 function ghostFor(day: string): { start: number; end: number } | null {
 	if (dragging.value?.day === day) {
 		const start = Math.min(dragging.value.anchor, dragging.value.current);
@@ -226,6 +308,13 @@ function ghostFor(day: string): { start: number; end: number } | null {
 					@pointerup="dragEnd"
 					@pointercancel="dragging = null"
 				>
+					<div
+						v-for="(band, index) in busyFor(column.day)"
+						:key="`${band.key}-${index}`"
+						class="pointer-events-none absolute opacity-80"
+						:style="bandStyle(band)"
+						aria-hidden="true"
+					/>
 					<div
 						v-if="ghostFor(column.day)"
 						class="pointer-events-none absolute inset-x-0.5 z-10 rounded-2 border-2 border-dashed border-outline-gray-5 bg-surface-gray-2 px-2 py-1 text-xs text-ink-gray-7"

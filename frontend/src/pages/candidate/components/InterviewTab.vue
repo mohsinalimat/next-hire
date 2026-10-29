@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
-import { Avatar, Badge, Button, TabButtons, toast } from "frappe-ui";
+import { Badge, Button, TabButtons, toast } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
@@ -86,7 +87,7 @@ const TONE_TEXT = {
 } as const;
 
 // Expand all / Collapse all on the open interview's feedback.
-const allOpen = ref(true);
+const allOpen = ref(false);
 
 // Send reminder: the HRMS feedback reminder email, once a day per person.
 const canRemind = canWrite(DocType.INTERVIEW);
@@ -357,7 +358,11 @@ const evaluatedSelected = computed(() =>
 				:key="member.user"
 				class="flex items-center gap-3 rounded-4 border border-outline-amber-2 bg-surface-amber-1 px-3 py-2.5"
 			>
-				<Avatar :label="member.full_name" :image="member.image ?? undefined" size="md" />
+				<UserAvatar
+					:label="member.full_name"
+					:image="member.image ?? undefined"
+					size="md"
+				/>
 				<span class="flex min-w-0 flex-1 flex-col">
 					<span class="truncate text-base text-ink-gray-9">
 						{{ member.full_name

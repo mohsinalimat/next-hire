@@ -15,6 +15,8 @@ import GeneralPanel from "./GeneralPanel.vue";
 import StagesPanel from "./StagesPanel.vue";
 import FunnelPanel from "./FunnelPanel.vue";
 import IntegrationsPanel from "./IntegrationsPanel.vue";
+import ProfilePanel from "./ProfilePanel.vue";
+import NotificationsPanel from "./NotificationsPanel.vue";
 import { DocType } from "../../constants";
 import { canRead } from "../../data/boot";
 import { useSettings } from "../../data/settings";
@@ -36,7 +38,7 @@ watch(
 	open,
 	(isOpen, wasOpen) => {
 		if (!isOpen) return;
-		if (!workspace && onWorkspaceTab.value) tab.value = "integrations";
+		if (!workspace && onWorkspaceTab.value) tab.value = "profile";
 		if (workspace && wasOpen === false) settings.reload();
 	},
 	{ immediate: true }
@@ -49,6 +51,20 @@ watch(
 			<span class="block px-2 pb-1 pt-1 text-lg-medium text-ink-gray-9" aria-hidden="true">
 				Settings
 			</span>
+			<SettingsNavGroup label="Account">
+				<SettingsNavItem value="profile">
+					<template #prefix>
+						<span class="lucide-user size-4 text-ink-gray-6" aria-hidden="true" />
+					</template>
+					Profile
+				</SettingsNavItem>
+				<SettingsNavItem value="notifications">
+					<template #prefix>
+						<span class="lucide-bell size-4 text-ink-gray-6" aria-hidden="true" />
+					</template>
+					Notifications
+				</SettingsNavItem>
+			</SettingsNavGroup>
 			<SettingsNavGroup label="Workspace">
 				<SettingsNavItem v-if="workspace" value="general">
 					<template #prefix>
@@ -113,6 +129,12 @@ watch(
 			</template>
 			<SettingsPanel value="integrations">
 				<IntegrationsPanel />
+			</SettingsPanel>
+			<SettingsPanel value="profile">
+				<ProfilePanel />
+			</SettingsPanel>
+			<SettingsPanel value="notifications">
+				<NotificationsPanel />
 			</SettingsPanel>
 		</SettingsContent>
 	</SettingsDialog>

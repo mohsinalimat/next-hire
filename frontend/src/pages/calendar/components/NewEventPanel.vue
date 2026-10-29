@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Button, Checkbox, Spinner, toast } from "frappe-ui";
+import { Button, Checkbox, Spinner, toast } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import LinkCombobox from "../../../components/LinkCombobox.vue";
 import ConnectGoogleNote from "./ConnectGoogleNote.vue";
 import MeetingField from "./MeetingField.vue";
@@ -12,6 +13,7 @@ import { useGoogle } from "../../../data/integrations";
 import { showError } from "../../../data/notify";
 import { personOf, type Person } from "../../../data/people";
 import { typeColor } from "../../../data/typeColors";
+import { busyColors, busyHues } from "../../../data/avatarTheme";
 import { clock } from "../utils/slots";
 import {
 	getMatchScores,
@@ -73,7 +75,31 @@ const canInvite = computed(() =>
 );
 
 const stage = ref<string | null>(null);
-const panel = ref<Person[]>([]);
+// The interviewers, shared with the page, which shows when they are busy on the grid.
+const panel = defineModel<Person[]>("panel", { default: () => [] });
+
+// Whose busy times the Day and Week grid shows, each interviewer in their own color
+// (`busyHues`, the page uses the same), the candidate in gray. The page holds the
+// hidden ones (`v-model:busy-hidden`), not the URL.
+const CANDIDATE_KEY = "candidate";
+const busyHidden = defineModel<string[]>("busyHidden", { default: () => [] });
+function busyShown(key: string): boolean {
+	return !busyHidden.value.includes(key);
+}
+function toggleBusy(key: string) {
+	busyHidden.value = busyShown(key)
+		? [...busyHidden.value, key]
+		: busyHidden.value.filter((item) => item !== key);
+}
+const hues = computed(() => busyHues(panel.value.map((person) => person.full_name)));
+/** The swatch of a person's busy times: their hue, or gray for the candidate (-1). */
+function swatch(index: number) {
+	const { stripe, edge } = busyColors(index < 0 ? "gray" : hues.value[index] ?? "gray");
+	return {
+		borderLeft: `2px solid ${edge}`,
+		backgroundImage: `repeating-linear-gradient(135deg, ${stripe} 0 2px, transparent 2px 5px)`,
+	};
+}
 const meetingType = ref<MeetingType | null>(null);
 const meetingDetail = ref("");
 const sendInvites = ref(false);
@@ -215,12 +241,31 @@ async function save() {
 					required
 					@loaded="loadMatches"
 				/>
-				<span v-if="options.data" class="text-sm text-ink-gray-5">
-					{{
+				<span v-if="options.data" class="flex items-center gap-2 text-sm text-ink-gray-5">
+					<span class="min-w-0 flex-1 truncate">{{
 						[options.data.applicant.stage, options.data.applicant.job_title]
 							.filter(Boolean)
 							.join(" · ")
-					}}
+					}}</span>
+					<span
+						class="size-3 shrink-0 rounded-1"
+						:style="swatch(-1)"
+						aria-hidden="true"
+					/>
+					<Button
+						variant="ghost"
+						size="sm"
+						:icon="busyShown(CANDIDATE_KEY) ? 'lucide-eye' : 'lucide-eye-off'"
+						:aria-label="`${
+							busyShown(CANDIDATE_KEY) ? 'Hide' : 'Show'
+						} the candidate's busy times on the calendar`"
+						:title="
+							busyShown(CANDIDATE_KEY)
+								? 'Busy times shown on the calendar (gray). Click to hide.'
+								: 'Busy times hidden. Click to show them on the calendar.'
+						"
+						@click="toggleBusy(CANDIDATE_KEY)"
+					/>
 				</span>
 			</div>
 
@@ -280,12 +325,16 @@ async function save() {
 
 			<div class="flex flex-col gap-1.5">
 				<span class="text-sm text-ink-gray-6">Interviewers</span>
+				<span v-if="panel.length" class="text-xs text-ink-gray-5">
+					Their busy times show on the Day and Week calendar, striped in each one's
+					color. The eye hides or shows a person's.
+				</span>
 				<div
-					v-for="person in panel"
+					v-for="(person, index) in panel"
 					:key="person.user"
 					class="flex items-center gap-2.5 rounded-4 px-1 py-1"
 				>
-					<Avatar
+					<UserAvatar
 						:label="person.full_name"
 						:image="person.image ?? undefined"
 						size="md"
@@ -301,6 +350,24 @@ async function save() {
 							:text="person.designation"
 						/>
 					</span>
+					<span
+						class="size-3 shrink-0 rounded-1"
+						:style="swatch(index)"
+						aria-hidden="true"
+					/>
+					<Button
+						variant="ghost"
+						:icon="busyShown(person.user) ? 'lucide-eye' : 'lucide-eye-off'"
+						:aria-label="`${
+							busyShown(person.user) ? 'Hide' : 'Show'
+						} the busy times of ${person.full_name}`"
+						:title="
+							busyShown(person.user)
+								? 'Busy times shown on the calendar. Click to hide.'
+								: 'Busy times hidden. Click to show them on the calendar.'
+						"
+						@click="toggleBusy(person.user)"
+					/>
 					<Button
 						variant="ghost"
 						icon="lucide-x"

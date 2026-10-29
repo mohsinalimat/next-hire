@@ -10,7 +10,8 @@ import EventPanel from "./components/EventPanel.vue";
 import GoogleSyncStatus from "./components/GoogleSyncStatus.vue";
 import NewEventPanel from "./components/NewEventPanel.vue";
 import MonthView from "./components/MonthView.vue";
-import WeekView from "./components/WeekView.vue";
+import WeekView, { type Band } from "./components/WeekView.vue";
+import { busyColors, busyHues } from "../../data/avatarTheme";
 import WhoMenu, { type Who } from "./components/WhoMenu.vue";
 import { useQueryJson, useQueryState } from "../../data/query";
 import { boot, canWrite } from "../../data/boot";
@@ -24,6 +25,7 @@ import {
 	useCalendarCall,
 	type Action,
 	type Actions,
+	type Busy,
 	type CalendarEvent,
 	type Events,
 } from "./utils/api";
@@ -32,6 +34,7 @@ import {
 	VIEWS,
 	daysBetween,
 	isIsoDay,
+	minutes,
 	step,
 	viewRange,
 	type CalendarView,
@@ -60,6 +63,13 @@ const scheduleApplicant = computed({
 	set: (value: string | null) => (scheduleFor.value = value ?? ""),
 });
 const canSchedule = canWrite(DocType.INTERVIEW);
+// The interviewers picked in Schedule interview. While it is open, the Day and Week
+// grid shows when they and the candidate are busy; the panel hides one.
+const schedulePanel = ref<Person[]>([]);
+// Not in the URL: the panel's interviewers are not either, so after a reload it would
+// name nobody.
+const busyHidden = ref<string[]>([]);
+const CANDIDATE_KEY = "candidate";
 
 const range = computed(() => viewRange(view.value, day.value));
 const events = useCalendarCall<Events>("get_events", () => ({
@@ -74,6 +84,72 @@ const weekDays = computed(() => {
 	if (view.value === "day") return [day.value];
 	const days = daysBetween(range.value.from, range.value.to);
 	return weekends.value ? days : days.slice(0, 5);
+});
+
+const showsBusy = computed(
+	() =>
+		Boolean(scheduling.value) &&
+		(view.value === "day" || view.value === "week") &&
+		(schedulePanel.value.length > 0 || Boolean(scheduleFor.value))
+);
+const busy = useCalendarCall<Busy>(
+	"get_busy",
+	() => ({
+		users: JSON.stringify(schedulePanel.value.map((person) => person.user)),
+		from_date: weekDays.value[0],
+		to_date: weekDays.value[weekDays.value.length - 1],
+		applicant: scheduleFor.value || undefined,
+	}),
+	() => showsBusy.value
+);
+const DAY_END = 24 * 60;
+// Each person's busy times in their own color (`busyHues`: the avatar's, unless an
+// earlier interviewer has it), the candidate's in gray. Who is shown is picked in the
+// Schedule interview panel.
+const busyBands = computed<Band[]>(() => {
+	const data = busy.data;
+	if (!showsBusy.value || !data) return [];
+	const visible = (key: string) => !busyHidden.value.includes(key);
+	const hues = busyHues(schedulePanel.value.map((person) => person.full_name));
+	const bands: Band[] = [];
+	// A block that is one of the person's own interviews on the grid (the interview, or
+	// its calendar Event) adds nothing: the interview shows there already. Interviews
+	// the filters hide still count, so their time still shows as busy.
+	const onGrid = (block: { date: string; from: string; to: string }, user: string | null) => {
+		const start = minutes(block.from);
+		const end = minutes(block.to);
+		return shown.value.some(
+			(event) =>
+				event.date === block.date &&
+				event.from_time &&
+				event.to_time &&
+				minutes(event.from_time) <= start &&
+				minutes(event.to_time) >= end &&
+				(user
+					? event.panel.some((person) => person.user === user)
+					: event.job_applicant === scheduleFor.value)
+		);
+	};
+	schedulePanel.value.forEach((person, index) => {
+		if (!visible(person.user)) return;
+		const colors = busyColors(hues[index]);
+		const band = (day: string, start: number, end: number) =>
+			bands.push({ key: person.user, day, start, end, ...colors });
+		for (const block of data.busy[person.user] ?? [])
+			if (!onGrid(block, person.user))
+				band(block.date, minutes(block.from), minutes(block.to));
+		for (const date of data.away[person.user] ?? []) band(date, 0, DAY_END);
+	});
+	if (scheduleFor.value && visible(CANDIDATE_KEY))
+		for (const block of data.candidate.filter((item) => !onGrid(item, null)))
+			bands.push({
+				key: CANDIDATE_KEY,
+				day: block.date,
+				start: minutes(block.from),
+				end: minutes(block.to),
+				...busyColors("gray"),
+			});
+	return bands;
 });
 
 const inView = computed(() => {
@@ -201,6 +277,7 @@ function openSchedule(slot?: { day: string; start: number; end: number }) {
 function closeSchedule() {
 	scheduling.value = "";
 	scheduleFor.value = "";
+	busyHidden.value = [];
 }
 // One side panel at a time, and the last click wins: picking an interview (on the
 // grid, the agenda or Needs your action) closes Schedule interview.
@@ -347,6 +424,7 @@ function refresh() {
 					:selected="selected || null"
 					:draft="scheduling && draft.start != null ? draft : null"
 					:can-drag="canSchedule"
+					:busy="busyBands"
 					@select="selected = $event"
 					@open-day="openDay"
 					@pick-time="openSchedule"
@@ -384,6 +462,8 @@ function refresh() {
 			v-if="scheduling && canSchedule"
 			v-model:applicant="scheduleApplicant"
 			v-model:slot="draft"
+			v-model:panel="schedulePanel"
+			v-model:busy-hidden="busyHidden"
 			@close="closeSchedule"
 			@scheduled="scheduled"
 		/>

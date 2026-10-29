@@ -24,7 +24,7 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Lower, Trim
-from frappe.utils import add_days, cint, now_datetime, validate_email_address
+from frappe.utils import add_days, cint, now_datetime, today, validate_email_address
 
 from next_hire.constants import (
 	COMMUNICATION,
@@ -115,10 +115,64 @@ def validate_job_opening(doc, method=None) -> None:
 	"a@x.com, b@x.com", the staffing plan covers the job, and the application form
 	saves answers to real fields."""
 	validate_unique_title(doc)
+	set_opened_on(doc)
 	apply_pipeline_template(doc)
 	validate_stage_rows(doc.get("custom_nh_stages") or [])
+	validate_removed_stages(doc)
 	validate_staffing_plan(doc)
 	validate_application_form(doc)
+
+
+def set_opened_on(doc) -> None:
+	"""Opened On: when the job last opened, from which days open count. A new job opens
+	on its posted date (or today); a job set back to Open opens again today."""
+	if not doc.meta.has_field("custom_nh_opened_on") or doc.status != JOB_OPENING_OPEN:
+		return
+	if doc.is_new():
+		doc.custom_nh_opened_on = doc.custom_nh_opened_on or doc.posted_on or today()
+	elif doc.has_value_changed("status"):
+		doc.custom_nh_opened_on = today()
+
+
+def validate_removed_stages(doc) -> None:
+	"""A stage that still has candidates in the process (not Accepted or Rejected) cannot
+	be removed from the job: move them to another stage first, so no candidate is left
+	in a stage the job no longer has. Read without permissions: only the counts."""
+	if doc.is_new() or not doc.meta.has_field("custom_nh_stages"):
+		return
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+	kept = {row.stage for row in doc.get("custom_nh_stages") or []}
+	removed = [row.stage for row in before.get("custom_nh_stages") or [] if row.stage not in kept]
+	if not removed:
+		return
+	waiting = frappe.get_all(
+		JOB_APPLICANT,
+		filters={
+			"job_title": doc.name,
+			"custom_nh_stage": ["in", removed],
+			"status": ["not in", JOB_APPLICANT_CLOSED],
+		},
+		fields=["custom_nh_stage", {"COUNT": "*", "as": "count"}],
+		group_by="custom_nh_stage",
+		order_by=None,
+	)
+	if waiting:
+		frappe.throw(
+			"<br>".join(_move_first(row.custom_nh_stage, row.count) for row in waiting),
+			title=_("Stage has candidates"),
+		)
+
+
+def _move_first(stage: str, count: int) -> str:
+	if count == 1:
+		return _("Move the candidate in {0} to another stage first, then remove it.").format(
+			frappe.bold(stage)
+		)
+	return _("Move the {0} candidates in {1} to another stage first, then remove it.").format(
+		count, frappe.bold(stage)
+	)
 
 
 def validate_stage_rows(rows) -> None:

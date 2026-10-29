@@ -1,4 +1,5 @@
 import { formatNumber } from "../../../data/format";
+import { GOOD_MATCH } from "../../../data/candidates";
 import { useCachedCall } from "../../../data/call";
 import type { Person } from "../../../data/people";
 import type { CandidateReply } from "../../../data/interviews";
@@ -23,6 +24,7 @@ export type Email = {
   sender: string | null;
   sender_email: string | null;
   recipients: string | null;
+  cc: string | null;
   subject: string | null;
   text: string | null;
   /** The Communication: "Read more" loads it whole (`get_email`). */
@@ -58,6 +60,22 @@ export type Candidate = {
   status: string;
   source: string | null;
   source_name: string | null;
+  /** The candidate's owner: the recruiter they are assigned to (their first open ToDo). */
+  assignee: Person | null;
+  /** Why the candidate was rejected; sent only to users who may edit them. */
+  rejection_reason: string | null;
+  /** When the take-home assignment is due, set on entering the assignment stage. */
+  assignment_deadline: string | null;
+  /** The application this one was added again from (Add from talent pool). */
+  previous_application: {
+    name: string;
+    job_title: string | null;
+    applied_on: string;
+  } | null;
+  /** The campaign the candidate applied from: only the UTM parts that are set. */
+  utm: Partial<
+    Record<"source" | "medium" | "campaign" | "term" | "content", string>
+  >;
   /** Who referred the candidate (Source Name, an Employee), with their name. */
   referrer: { employee: string; name: string; image: string | null } | null;
   employee_referral: string | null;
@@ -69,7 +87,8 @@ export type Candidate = {
   upper_range: number | null;
   creation: string;
   modified: string;
-  job: { name: string; title: string } | null;
+  /** `salary_per` is the job's pay period (Month, Year...), which the expected salary uses. */
+  job: { name: string; title: string; salary_per: string | null } | null;
   journey: Journey;
   status_since: string;
   can_write: boolean;
@@ -104,6 +123,20 @@ export type Journey = {
   on: string | null;
   state: "done" | "current" | "upcoming";
 }[];
+
+// Under this percent a match reads as weak; from GOOD_MATCH up, as strong.
+const PARTIAL_MATCH = 40;
+
+/** How a match score reads: "Strong match" (green), "Partial match" or "Weak match". */
+export function matchLevel(score: number | null): {
+  label: string;
+  theme: "green" | "amber" | "gray";
+} {
+  if (score == null) return { label: "No score", theme: "gray" };
+  if (score >= GOOD_MATCH) return { label: "Strong match", theme: "green" };
+  if (score >= PARTIAL_MATCH) return { label: "Partial match", theme: "amber" };
+  return { label: "Weak match", theme: "gray" };
+}
 
 /** One match provider's result. See next_hire/matching.py. */
 export type MatchResult = {
@@ -171,6 +204,10 @@ export type Offer = {
 export type Interviews = {
   interviews: Interview[] | null;
   offers: Offer[] | null;
+  /** The candidate's round types whose evaluation form is still empty. */
+  empty_forms: string[];
+  /** May edit Interview Types, so set up their evaluation forms. */
+  can_edit_forms: boolean;
 };
 
 export type Document = {
@@ -222,8 +259,47 @@ export const CANDIDATE_TABS = [
   "documents",
   "interview",
   "evaluation",
+  "email",
   "activity",
 ] as const;
+
+/** The Email tab's page of emails (`get_emails`). */
+export type Emails = {
+  rows: Email[];
+  has_more: boolean;
+  people: Record<string, Person>;
+};
+
+/** A reply's addresses, as Desk's Reply and Reply all fill them. */
+export type EmailReply = {
+  to: string;
+  cc: string;
+  inReplyTo: string;
+  subject: string;
+};
+
+/** The Activity tab's categories, and the kinds each shows. */
+export type ActivityCategory =
+  | "all"
+  | "emails"
+  | "notes"
+  | "progress"
+  | "interviews"
+  | "offers";
+export const ACTIVITY_CATEGORIES: Record<
+  ActivityCategory,
+  { label: string; kinds: ActivityItem["kind"][] }
+> = {
+  all: { label: "All", kinds: [] },
+  emails: { label: "Emails", kinds: ["email"] },
+  notes: { label: "Notes", kinds: ["note"] },
+  progress: {
+    label: "Stage and status",
+    kinds: ["applied", "stage", "status"],
+  },
+  interviews: { label: "Interviews", kinds: ["interview", "feedback"] },
+  offers: { label: "Offers", kinds: ["offer"] },
+};
 export type CandidateTab = typeof CANDIDATE_TABS[number];
 
 /** The next interview that waits for a decision, today or later, soonest first. */
@@ -239,7 +315,10 @@ export function nextInterview(interviews: Interview[] | null | undefined) {
   );
 }
 
-/** "INR 30,000 – 40,000" (one amount when only one is set), or null without an amount. */
+/**
+ * "INR 30,000 – 40,000 / month" (one amount when only one is set), or null without an
+ * amount. The period is the job's, since a Job Applicant has no pay period of its own.
+ */
 export function expectedSalary(candidate: Candidate): string | null {
   const amounts = [candidate.lower_range, candidate.upper_range].filter(
     (value): value is number => Boolean(value)
@@ -249,7 +328,10 @@ export function expectedSalary(candidate: Candidate): string | null {
   const range = amounts
     .map((value) => formatNumber(value, candidate.salary_format ?? undefined))
     .join(" – ");
-  return `${candidate.currency ?? ""} ${range}`.trim();
+  const period = candidate.job?.salary_per
+    ? ` / ${candidate.job.salary_per.toLowerCase()}`
+    : "";
+  return `${candidate.currency ?? ""} ${range}${period}`.trim();
 }
 
 /** "182 KB". */
@@ -281,4 +363,6 @@ export type FieldEdit = {
   valueLabel?: string | null;
   /** For a person link: the photo of the current value. */
   valueImage?: string | null;
+  /** Saves the value itself, for a value that is not a field (the owner). */
+  save?: (value: string | number | null) => Promise<unknown>;
 };

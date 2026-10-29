@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Avatar, Button } from "frappe-ui";
+import { Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import TruncatedText from "./TruncatedText.vue";
 import { weekdayDate } from "../../../data/format";
 import type { Person } from "../../../data/people";
@@ -90,7 +91,7 @@ const STRIPES =
 			class="grid grid-cols-[170px_minmax(0,1fr)] items-center gap-2.5"
 		>
 			<span class="flex min-w-0 items-center gap-1.5">
-				<Avatar
+				<UserAvatar
 					:label="row.person.full_name"
 					:image="row.person.image ?? undefined"
 					size="xs"

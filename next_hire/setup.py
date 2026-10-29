@@ -10,12 +10,14 @@ import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 from frappe.permissions import add_permission, update_permission_property
+from frappe.utils import getdate
 
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
 	EMAIL_TEMPLATE,
 	EVENT,
 	EVENT_PARTICIPANTS,
+	HIRING_MANAGERS_FIELD,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_FEEDBACK_ANSWER,
@@ -24,16 +26,18 @@ from next_hire.constants import (
 	INTERVIEW_TYPE,
 	INTERVIEW_TYPE_QUESTION,
 	JOB_APPLICANT,
+	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OPENING,
+	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
 	JOB_TYPE_DEFAULT,
 	JOB_TYPES,
 	MEETING_TYPES,
 	NEXT_HIRE_SETTINGS,
 	REJECTION_REASON,
-	USER,
 	VERDICTS,
+	VERSION,
 )
 from next_hire.integrations.frappe_appointment import link_existing_bookings
 
@@ -96,11 +100,21 @@ CUSTOM_FIELDS = {
 			"in_standard_filter": 1,
 		},
 		{
-			"fieldname": "custom_nh_hiring_manager",
-			"fieldtype": "Link",
-			"label": "Hiring Manager",
-			"options": USER,
+			"fieldname": "custom_nh_opened_on",
+			"fieldtype": "Date",
+			"label": "Opened On",
 			"insert_after": "custom_nh_priority",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "When the job last opened: created, or set back to Open. Days open count from here.",
+		},
+		{
+			"fieldname": HIRING_MANAGERS_FIELD,
+			"fieldtype": "Table MultiSelect",
+			"label": "Hiring Managers",
+			"options": JOB_HIRING_MANAGER,
+			"insert_after": "custom_nh_priority",
+			"description": "The people who own this hire. A job can have more than one.",
 		},
 		{
 			"fieldname": "custom_nh_pipeline_tab",
@@ -277,6 +291,8 @@ CUSTOM_FIELDS = {
 			"insert_after": "status",
 			"depends_on": "eval:doc.status == 'Rejected'",
 			"description": "Why the candidate was rejected. Only the hiring team sees it.",
+			# The talent pool reads the silver medalists by their reason.
+			"search_index": 1,
 		},
 		{
 			"fieldname": "custom_nh_stage_since",
@@ -368,7 +384,7 @@ PRIVATE_JOB_FIELDS = (
 	"custom_nh_pipeline_template",
 	"custom_nh_stages",
 	"custom_nh_reminder_email_template",
-	"custom_nh_hiring_manager",
+	HIRING_MANAGERS_FIELD,
 )
 # Roles that get level 1 on Job Opening, and whether they may write it.
 JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True, "Interviewer": False}
@@ -380,7 +396,13 @@ INDEXES = {
 	# Candidates per job and status: the Jobs table, the stage counts and the subtitles.
 	# New and last application per job: the Jobs table.
 	# The candidate picker matches the start of a name.
-	JOB_APPLICANT: [("job_title", "status"), ("job_title", "creation"), ("applicant_name",)],
+	# The talent pool leaves out referrals that already have an application.
+	JOB_APPLICANT: [
+		("job_title", "status"),
+		("job_title", "creation"),
+		("applicant_name",),
+		("employee_referral",),
+	],
 	# Next steps, interview counts per job, and the schedule by date.
 	INTERVIEW: [("job_applicant",), ("job_opening",), ("scheduled_on",)],
 	INTERVIEW_FEEDBACK: [("interview",), ("job_applicant",)],
@@ -406,6 +428,39 @@ def after_migrate():
 	make_indexes()
 	store_settings_defaults()
 	link_existing_bookings()
+	fill_opened_on()
+
+
+def fill_opened_on():
+	"""Opened On for jobs that have none: the last time their status became Open (from
+	the Version rows Track Changes keeps), else their posted date, else their created date.
+	Runs after each migrate and only fills empty ones."""
+	jobs = frappe.get_all(
+		JOB_OPENING,
+		filters={"custom_nh_opened_on": ["is", "not set"]},
+		fields=["name", "posted_on", "creation"],
+	)
+	if not jobs:
+		return
+	reopened = {}
+	for row in frappe.get_all(
+		VERSION,
+		filters={
+			"ref_doctype": JOB_OPENING,
+			"docname": ["in", [job.name for job in jobs]],
+			"data": ["like", '%"status"%'],
+		},
+		fields=["docname", "data", "creation"],
+		order_by="creation asc",
+	):
+		changes = (frappe.parse_json(row.data) or {}).get("changed") or []
+		if any(change[0] == "status" and change[2] == JOB_OPENING_OPEN for change in changes):
+			reopened[row.docname] = row.creation
+	for job in jobs:
+		opened = reopened.get(job.name) or job.posted_on or job.creation
+		frappe.db.set_value(
+			JOB_OPENING, job.name, "custom_nh_opened_on", getdate(opened), update_modified=False
+		)
 
 
 def store_settings_defaults():
@@ -460,7 +515,7 @@ def _mark_search_index(doctype: str, fieldname: str):
 
 
 # Custom fields an earlier version added and no longer uses. Removed on migrate.
-REMOVED_FIELDS = {JOB_OPENING: ["custom_nh_stage_team"]}
+REMOVED_FIELDS = {JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager"]}
 
 
 def make_custom_fields():

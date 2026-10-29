@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Avatar, call, debounce, Spinner } from "frappe-ui";
+import { call, debounce, Spinner } from "frappe-ui";
+import UserAvatar from "./UserAvatar.vue";
 import {
 	CommandPalette,
 	CommandPaletteEmpty,
@@ -155,7 +156,7 @@ function openPicked(value: unknown) {
 					:label="candidate.applicant_name"
 				>
 					<template #prefix>
-						<Avatar
+						<UserAvatar
 							class="mr-2.5 shrink-0"
 							size="lg"
 							:label="candidate.applicant_name"

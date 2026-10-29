@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Button, call, Dialog, Dropdown, Spinner, toast } from "frappe-ui";
-import FormSkillsStep from "./FormSkillsStep.vue";
-import FormQuestionsStep from "./FormQuestionsStep.vue";
-import FormReviewStep from "./FormReviewStep.vue";
+import FormSkillsStep from "../../../../components/evaluation/FormSkillsStep.vue";
+import FormQuestionsStep from "../../../../components/evaluation/FormQuestionsStep.vue";
+import FormReviewStep from "../../../../components/evaluation/FormReviewStep.vue";
 import EvaluateStep from "./EvaluateStep.vue";
 import VerdictBadge from "./VerdictBadge.vue";
 import type { Verdict } from "../../../../constants";

@@ -92,6 +92,8 @@ FIELDS = [
 	"status",
 	"custom_nh_stage",
 	"custom_nh_stage_since",
+	"custom_nh_match_score",
+	"custom_nh_match_details",
 	"source",
 	"creation",
 	"modified",
@@ -239,6 +241,8 @@ def _rows(rows: list[frappe._dict]) -> list[dict]:
 			"job_title": titles.get(row.job_title) or row.job_title,
 			"status": row.status,
 			"stage": row.custom_nh_stage,
+			# A Percent column stores "no score" as 0: a score counts only with its details.
+			"match_score": row.custom_nh_match_score if row.custom_nh_match_details else None,
 			# Days past the stage's time limit, or None when in time or without a limit.
 			"overdue_days": _overdue_days(row, limits, now),
 			"source": row.source,

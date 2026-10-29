@@ -5,7 +5,7 @@ import DataState from "../../../components/state/DataState.vue";
 import SkeletonBars from "../../../components/skeleton/SkeletonBars.vue";
 import ChangeNote from "./ChangeNote.vue";
 import { useDashboardCall, type Period, type TimeToHire } from "../utils/api";
-import { niceTicks } from "../utils/chart";
+import { niceTicks } from "../../../data/chart";
 import { formatDays, labelOf, percentChange } from "../utils/format";
 
 const props = defineProps<{ period: Period; periodLabel: string; compareLabel: string }>();

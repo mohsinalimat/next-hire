@@ -38,7 +38,7 @@ export type JobRow = {
   interviewed: number | null;
   offered: number | null;
   priority: string | null;
-  hiring_manager: Person | null;
+  hiring_managers: Person[];
   team: TeamMember[];
 };
 

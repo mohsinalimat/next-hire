@@ -4,7 +4,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonBarChart from "../../../components/skeleton/SkeletonBarChart.vue";
 import ChangeNote from "./ChangeNote.vue";
-import TrendChart from "./TrendChart.vue";
+import TrendChart from "../../../components/charts/TrendChart.vue";
 import { useDashboardCall, type Applications, type Period } from "../utils/api";
 import { dayLabel, monthLabel, percentChange, shortMonthLabel } from "../utils/format";
 

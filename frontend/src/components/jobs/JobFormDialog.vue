@@ -21,6 +21,7 @@ import {
 import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "../settings/SettingsField.vue";
 import StagesEditor from "./StagesEditor.vue";
+import UserListPicker from "../UserListPicker.vue";
 import RichTextField from "./RichTextField.vue";
 import ApplicationFormEditor from "./ApplicationFormEditor.vue";
 import {
@@ -46,6 +47,19 @@ import { jobRoute } from "../../data/jobs";
 import { showError } from "../../data/notify";
 
 const props = defineProps<{ job?: string; title?: string; initialTab?: JobFormTab }>();
+
+// The candidates in each stage of a saved job: the Stages tab shows them (Now), and a
+// stage that has some cannot be removed until they move, as on the Hiring plan.
+const stageCounts = useCachedCall<{ stages: { stage: string; candidates: number | null }[] }>(
+	"next_hire.api.jobs.get_job_stages",
+	() => ({ name: props.job }),
+	() => Boolean(props.job)
+);
+const counts = computed(() =>
+	props.job && stageCounts.data
+		? Object.fromEntries(stageCounts.data.stages.map((row) => [row.stage, row.candidates]))
+		: null
+);
 const emit = defineEmits<{ saved: [name: string] }>();
 const open = defineModel<boolean>("open", { default: false });
 
@@ -190,6 +204,16 @@ function toNumber(text: string | number | null | undefined, whole = false): numb
 	if (!Number.isFinite(value)) return null;
 	return whole ? Math.floor(value) : value;
 }
+
+// The hiring managers, a table of users (`custom_nh_hiring_managers`), as a list.
+const managers = computed({
+	get: () => (values.value?.custom_nh_hiring_managers ?? []).map((row) => row.user),
+	set: (users: string[]) =>
+		setValue(
+			"custom_nh_hiring_managers",
+			users.map((user) => ({ user }))
+		),
+});
 
 function setValue(field: string, value: unknown) {
 	if (values.value) values.value[field] = value;
@@ -486,17 +510,16 @@ async function save() {
 							/>
 						</SettingsField>
 						<SettingsField
-							v-if="has('custom_nh_hiring_manager')"
-							:label="label('custom_nh_hiring_manager')"
+							v-if="has('custom_nh_hiring_managers')"
+							:label="label('custom_nh_hiring_managers')"
+							group
 						>
-							<LinkCombobox
-								v-model="values.custom_nh_hiring_manager"
-								:doctype="LinkDocType.USER"
-								placeholder="Not set"
-								:value-label="form.data?.hiring_manager?.full_name"
-								:value-image="form.data?.hiring_manager?.image"
+							<UserListPicker
+								v-model="managers"
+								:known="form.data?.hiring_managers"
 								:user-role="form.data?.hiring_manager_role"
-								:disabled="locked('custom_nh_hiring_manager')"
+								placeholder="Add a hiring manager"
+								:disabled="locked('custom_nh_hiring_managers')"
 							/>
 						</SettingsField>
 					</div>
@@ -774,6 +797,7 @@ async function save() {
 						:model-value="values?.custom_nh_stages ?? []"
 						@update:model-value="(rows) => setValue('custom_nh_stages', rows)"
 						:disabled="locked('custom_nh_stages')"
+						:counts="counts"
 					/>
 					<SettingsField
 						v-if="has('custom_nh_reminder_email_template')"

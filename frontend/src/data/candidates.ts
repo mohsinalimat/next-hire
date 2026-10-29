@@ -27,9 +27,10 @@ export type Candidate = {
   job_title: string | null;
   status: string;
   source: string | null;
-  /** Stars out of 5, null when not rated. */
   /** The candidate's stage in their job's pipeline. */
   stage: string | null;
+  /** How well the resume matches the job, 0 to 100; null when nothing could score it. */
+  match_score: number | null;
   /** Days past the stage's time limit; null when in time or without a limit. */
   overdue_days: number | null;
   applied_on: string;
@@ -37,6 +38,9 @@ export type Candidate = {
   next_step: NextStep | null;
   owner: Person | null;
 };
+
+/** A match at or above this percent shows green. */
+export const GOOD_MATCH = 70;
 
 export type Candidates = { has_more: boolean; rows: Candidate[] };
 

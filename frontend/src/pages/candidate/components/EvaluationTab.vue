@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { Avatar, Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
+import { Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import CopyButton from "../../../components/CopyButton.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
+import FormSetupDialog from "../../../components/evaluation/FormSetupDialog.vue";
 import { DocType, INTERVIEW_UNDECIDED, VERDICTS, type Verdict } from "../../../constants";
 import { boot, canWrite } from "../../../data/boot";
 import { daysAgo, plural, shortDate } from "../../../data/format";
@@ -37,6 +39,16 @@ const SPREAD = 2;
 const LOW_AVERAGE = 3.5;
 
 const rows = computed(() => props.interviews?.interviews ?? []);
+
+// A round whose Interview Type has no evaluation form yet cannot be evaluated. Users who
+// may edit Interview Types set it up here, without a seat on its panel.
+const emptyForms = computed(() => props.interviews?.empty_forms ?? []);
+const settingUp = ref<string | null>(null);
+const setupOpen = ref(false);
+function setUp(interviewType: string) {
+	settingUp.value = interviewType;
+	setupOpen.value = true;
+}
 type FeedbackRow = Feedback & { interview: string | null; verdict: Verdict | null };
 const feedback = computed<FeedbackRow[]>(() =>
 	rows.value.flatMap((interview) =>
@@ -58,9 +70,10 @@ const overall = computed(() =>
 		feedback.value.map((item) => item.rating).filter((value): value is number => value != null)
 	)
 );
-// The ring of the overall score.
-const RING = 2 * Math.PI * 22;
-const ringOffset = computed(() => RING * (1 - (overall.value ?? 0) / 5));
+// The overall score as a percent of 5, for the half gauge.
+const overallPercent = computed(() =>
+	overall.value == null ? null : Math.round((overall.value / 5) * 100)
+);
 
 const panel = computed(() => {
 	const members = rows.value.flatMap((interview) => interview.panel);
@@ -245,6 +258,32 @@ function scorecardLink(interview: string): string {
 		</div>
 
 		<div
+			v-for="type in emptyForms"
+			:key="type"
+			class="flex flex-wrap items-center gap-3 rounded-4 border border-outline-amber-2 bg-surface-amber-1 px-3 py-2.5"
+			role="status"
+		>
+			<span
+				class="lucide-clipboard-list size-4 shrink-0 text-ink-amber-8"
+				aria-hidden="true"
+			/>
+			<span class="min-w-0 flex-1 text-p-sm text-ink-amber-8">
+				<span class="font-medium">{{ type }}</span> has no evaluation form yet, so its
+				panel cannot evaluate.
+				<template v-if="!interviews?.can_edit_forms"
+					>Ask an HR manager to set it up.</template
+				>
+			</span>
+			<Button
+				v-if="interviews?.can_edit_forms"
+				icon-left="lucide-list-plus"
+				label="Set up evaluation form"
+				@click="setUp(type)"
+			/>
+		</div>
+		<FormSetupDialog v-model:open="setupOpen" :interview-type="settingUp" />
+
+		<div
 			v-if="submitted"
 			class="flex items-start gap-3 rounded-4 border border-outline-green-2 bg-surface-green-1 px-3 py-2.5"
 			role="status"
@@ -287,7 +326,7 @@ function scorecardLink(interview: string): string {
 					:key="`${row.interview.name}|${row.member.user}`"
 					class="flex flex-wrap items-center gap-3 rounded-4 border border-outline-amber-2 bg-surface-amber-1 px-3 py-2.5"
 				>
-					<Avatar
+					<UserAvatar
 						:label="row.member.full_name"
 						:image="row.member.image ?? undefined"
 						size="md"
@@ -339,42 +378,59 @@ function scorecardLink(interview: string): string {
 			<section
 				class="grid grid-cols-[repeat(auto-fit,minmax(11.25rem,1fr))] divide-outline-gray-1 rounded-4 border border-outline-gray-1 max-sm:divide-y sm:divide-x"
 			>
-				<div class="flex items-center gap-3 px-4 py-3.5">
-					<svg
-						viewBox="0 0 52 52"
-						class="size-14 shrink-0 -rotate-90"
-						aria-hidden="true"
-					>
-						<circle
-							cx="26"
-							cy="26"
-							r="22"
-							fill="none"
-							stroke-width="5"
-							class="stroke-[var(--surface-gray-2)]"
-						/>
-						<circle
-							v-if="overall != null"
-							cx="26"
-							cy="26"
-							r="22"
-							fill="none"
-							stroke-width="5"
-							stroke-linecap="round"
-							class="stroke-[var(--ink-gray-8)]"
-							:stroke-dasharray="RING"
-							:stroke-dashoffset="ringOffset"
-						/>
-					</svg>
-					<span class="flex flex-col gap-0.5">
-						<span class="text-sm text-ink-gray-6">Overall score</span>
-						<span class="text-3xl font-semibold tabular-nums text-ink-gray-9">
-							{{ overall ?? "—" }}<span class="text-lg text-ink-gray-5">/5</span>
-						</span>
-						<span v-if="overall != null" class="text-sm text-ink-gray-5"
-							>{{ Math.round((overall / 5) * 100) }}%</span
-						>
+				<div class="flex flex-col gap-1 px-4 py-3.5">
+					<span class="flex items-center gap-1.5 text-sm text-ink-gray-6">
+						<!-- A solid star: the lucide icon class draws only its outline. -->
+						<svg viewBox="0 0 24 24" class="size-4 shrink-0" aria-hidden="true">
+							<path
+								d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.53L12 17.49l-5.87 3.08 1.12-6.53L2.5 9.41l6.56-.95z"
+								class="fill-[var(--surface-amber-5)] stroke-[var(--surface-amber-6)]"
+								stroke-width="1"
+								stroke-linejoin="round"
+							/>
+						</svg>
+						Overall score
 					</span>
+					<span class="text-2xl font-semibold tabular-nums text-ink-gray-9">
+						{{ overall ?? "—" }}<span class="text-lg text-ink-gray-5">/5</span>
+					</span>
+					<!-- A half gauge: the gray track, then the score's share of it. -->
+					<div class="relative mt-2 w-full max-w-44 self-center">
+						<svg
+							viewBox="0 0 100 56"
+							class="w-full"
+							role="img"
+							:aria-label="
+								overallPercent == null
+									? 'No score yet'
+									: `Overall score ${overallPercent} percent`
+							"
+						>
+							<path
+								d="M 10 50 A 40 40 0 0 1 90 50"
+								fill="none"
+								stroke-width="12"
+								stroke-linecap="round"
+								class="stroke-[var(--surface-gray-2)]"
+							/>
+							<path
+								v-if="overallPercent"
+								d="M 10 50 A 40 40 0 0 1 90 50"
+								fill="none"
+								stroke-width="12"
+								stroke-linecap="round"
+								pathLength="100"
+								:stroke-dasharray="`${overallPercent} 100`"
+								class="stroke-[var(--surface-cyan-7)]"
+							/>
+						</svg>
+						<span class="absolute inset-x-0 -bottom-1 flex flex-col items-center">
+							<span class="text-xl font-semibold tabular-nums text-ink-gray-9">{{
+								overallPercent == null ? "—" : `${overallPercent}%`
+							}}</span>
+							<span class="text-sm text-ink-gray-5">Score</span>
+						</span>
+					</div>
 				</div>
 				<div class="flex flex-col gap-1.5 px-4 py-3.5">
 					<span class="text-sm text-ink-gray-6">Recommended</span>
@@ -481,7 +537,7 @@ function scorecardLink(interview: string): string {
 							:key="person.user"
 							class="flex items-center gap-1.5 text-sm text-ink-gray-7"
 						>
-							<Avatar
+							<UserAvatar
 								:label="person.full_name"
 								:image="person.image ?? undefined"
 								size="xs"
@@ -544,7 +600,7 @@ function scorecardLink(interview: string): string {
 											:key="score.person.user"
 											:text="`${score.person.full_name}: ${score.rating}`"
 										>
-											<Avatar
+											<UserAvatar
 												:label="score.person.full_name"
 												:image="score.person.image ?? undefined"
 												size="sm"
@@ -574,11 +630,10 @@ function scorecardLink(interview: string): string {
 			<section class="flex flex-col gap-3">
 				<h3 class="text-base font-medium text-ink-gray-9">Individual evaluations</h3>
 				<FeedbackCard
-					v-for="(item, index) in feedback"
+					v-for="item in feedback"
 					:key="item.name"
 					:feedback="item"
 					:interview="item.interview"
-					:open="index === 0"
 				/>
 				<p v-if="!feedback.length" class="text-ink-gray-5">No feedback you can see yet.</p>
 			</section>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Badge, Button, Dropdown, Tooltip, call, toast } from "frappe-ui";
+import { Badge, Button, Dropdown, Tooltip, call, toast } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import { DocType, INTERVIEW_UNDECIDED } from "../../../constants";
 import { boot, canRead, canWrite } from "../../../data/boot";
 import { copyText } from "../../../data/clipboard";
@@ -414,7 +415,7 @@ const where = computed(() => {
 			class="m-3 flex flex-col gap-2.5 rounded-4 border border-outline-gray-2 p-3"
 		>
 			<RouterLink :to="candidateLink" class="flex items-center gap-2.5 rounded-3">
-				<Avatar :label="event.applicant_name" size="lg" />
+				<UserAvatar :label="event.applicant_name" size="lg" />
 				<span class="flex min-w-0 flex-1 flex-col gap-px">
 					<TruncatedText
 						class="text-base font-medium text-ink-gray-9"
@@ -473,7 +474,11 @@ const where = computed(() => {
 				:key="person.user"
 				class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 py-1"
 			>
-				<Avatar :label="person.full_name" :image="person.image ?? undefined" size="md" />
+				<UserAvatar
+					:label="person.full_name"
+					:image="person.image ?? undefined"
+					size="md"
+				/>
 				<div class="flex min-w-0 items-center gap-1.5">
 					<span class="flex min-w-0 flex-1 flex-col">
 						<TruncatedText

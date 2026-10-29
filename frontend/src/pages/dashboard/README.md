@@ -72,14 +72,14 @@ The Dashboard charts copy the design board, so they are drawn with HTML and SVG 
 
 | Card | How it is drawn |
 |---|---|
-| Total application | `TrendChart.vue`: SVG lines (optional area fill), a tick column, grid lines, a hover guide and a tooltip |
+| Total application | `components/charts/TrendChart.vue` (shared with the Analytics pages): SVG lines (optional area fill), a tick column, grid lines, a hover guide and a tooltip |
 | Recruitment funnel, Applicants by source, Sources of hire, Average time to hire | Bars made of `span` elements, with widths in percent |
 | Hires by department | A `conic-gradient` ring with the total in the middle and a legend |
 | Hiring plan vs actual | Bar pairs on a tick column, with the month and the actual/planned ratio under each pair |
 
 Rules:
 
-- Colors come from the frappe-ui tokens the board uses: `--chart-categorical-*`, `--chart-sequential-*`, `--surface-orange-6`, `--surface-pink-7` and `--surface-teal-7`. They change with dark mode. `SERIES_COLORS` in `pages/dashboard/utils/chart.ts` holds the shared order. "Not set" and "Others" are gray.
+- Colors come from the frappe-ui tokens the board uses: `--chart-categorical-*`, `--chart-sequential-*`, `--surface-orange-6`, `--surface-pink-7` and `--surface-teal-7`. They change with dark mode. `SERIES_COLORS` in `data/chart.ts` (shared with the Analytics pages) holds the shared order. "Not set" and "Others" are gray.
 - `niceTicks` gives the axis ticks. A step is never less than 1, because the dashboard counts people and days.
 - In scoped CSS, write a half-step spacing key with brackets: `theme("spacing[2.5]")`. `theme("spacing.2.5")` reads `.5` as a nested key and gives an invalid value.
 - The spacing scale has half steps only up to 19.5 and stops at 128. For a larger fixed size from the board, use scoped CSS with a comment.

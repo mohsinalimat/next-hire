@@ -167,6 +167,12 @@ def posted_on(job: frappe._dict):
 	return job.posted_on or job.creation
 
 
+def opened_on(job: frappe._dict):
+	"""When a job last opened (Opened On), from which its days open count; its posted
+	date for a job without one."""
+	return job.get("custom_nh_opened_on") or posted_on(job)
+
+
 def in_open_jobs(doctype: str, field: str = "job_title"):
 	"""A filter for rows whose `field` links an open job the user can read.
 
@@ -725,3 +731,14 @@ def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
 		"<": [fieldname, "<", start],
 		"<=": [fieldname, "<=", end],
 	}[operator]
+
+
+def as_list(value) -> list[str]:
+	"""One value, a list, or a JSON list (as a GET sends it), as a list of non-empty values."""
+	if not value:
+		return []
+	if isinstance(value, str) and value.startswith("["):
+		value = frappe.parse_json(value)
+	values = value if isinstance(value, list | tuple) else [value]
+	# Names only: anything else (a dict, a nested list) would reach the filter as an operator.
+	return [item for item in values if isinstance(item, str) and item]

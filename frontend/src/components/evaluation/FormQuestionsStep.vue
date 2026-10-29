@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { Button, Checkbox, TextInput } from "frappe-ui";
-import { useCachedCall } from "../../../../data/call";
-import { plural } from "../../../../data/format";
-import { EVALUATION_API, type FormSkill, type LibraryQuestion } from "../../utils/evaluation";
+import { useCachedCall } from "../../data/call";
+import { plural } from "../../data/format";
+import { EVALUATION_API, type FormSkill, type LibraryQuestion } from "../../data/evaluationForm";
 
 /** Step 2 of the form editor: the questions of each picked skill. */
 const props = defineProps<{ canAdd: boolean }>();

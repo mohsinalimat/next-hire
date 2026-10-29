@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Avatar, Badge, Button, call, Checkbox, Dialog, TabButtons, toast } from "frappe-ui";
+import { Badge, Button, call, Checkbox, Dialog, TabButtons, toast } from "frappe-ui";
+import UserAvatar from "../../UserAvatar.vue";
 import AddTargetFields from "./AddTargetFields.vue";
 import DebouncedInput from "../../DebouncedInput.vue";
 import { useCachedCall } from "../../../data/call";
@@ -14,11 +15,6 @@ import {
 	type AddTarget,
 } from "../../../data/sourcing";
 
-/**
- * Bring people back for a job (the design's "Add from talent pool"): past applicants of
- * other jobs who were rejected or put on hold, silver medalists among them, and
- * employee referrals nobody has acted on yet.
- */
 const props = defineProps<{ job: string }>();
 const open = defineModel<boolean>("open", { default: false });
 const emit = defineEmits<{ added: [] }>();
@@ -166,7 +162,7 @@ async function add() {
 								:model-value="selected.has(`${row.kind}:${row.id}`)"
 								@update:model-value="(on) => toggle(row, Boolean(on))"
 							/>
-							<Avatar :label="row.name" size="md" />
+							<UserAvatar :label="row.name" size="md" />
 							<span class="flex min-w-0 flex-1 flex-col">
 								<span class="flex items-center gap-2">
 									<span class="truncate text-base text-ink-gray-9">{{

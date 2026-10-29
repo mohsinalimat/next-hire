@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Badge, Button, Checkbox } from "frappe-ui";
-import { VERDICTS } from "../../../../constants";
-import { formItems, panelMinutes, countLabel, type FormSkill } from "../../utils/evaluation";
+import { VERDICTS } from "../../constants";
+import { formItems, panelMinutes, countLabel, type FormSkill } from "../../data/evaluationForm";
 
 /** Step 3 of the form editor: the whole form, before the preview. */
 const skills = defineModel<FormSkill[]>({ required: true });
