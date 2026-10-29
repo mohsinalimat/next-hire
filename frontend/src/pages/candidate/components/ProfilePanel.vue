@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, Button, call, Dropdown, Textarea, toast } from "frappe-ui";
+import { Badge, Button, call, Dropdown, Progress, Textarea, toast } from "frappe-ui";
 import type { RouteLocationRaw } from "vue-router";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
@@ -92,6 +92,14 @@ const stageLimit = computed(
 const daysInStage = computed(() =>
 	candidate.value.stage_since ? Math.max(daysAgo(candidate.value.stage_since), 0) : null
 );
+
+const stageBarColor = computed(() => {
+	if (!stageLimit.value || daysInStage.value == null) return "";
+	const used = daysInStage.value / stageLimit.value;
+	if (used > 1) return "[&_[role=progressbar]>div]:!bg-surface-red-6";
+	if (used >= 0.6) return "[&_[role=progressbar]>div]:!bg-surface-orange-6";
+	return "[&_[role=progressbar]>div]:!bg-surface-green-6";
+});
 
 const daysInStatus = computed(() => Math.max(daysAgo(candidate.value.status_since), 0));
 const next = computed(() => nextInterview(props.interviews));
@@ -405,6 +413,13 @@ async function addNote() {
 						}}<template v-if="stageLimit"> of {{ stageLimit }}</template></span
 					>
 					<span class="truncate text-xs text-ink-gray-5">{{ candidate.stage }}</span>
+					<Progress
+						v-if="stageLimit"
+						class="mt-1.5"
+						:class="stageBarColor"
+						:value="Math.min((daysInStage / stageLimit) * 100, 100)"
+						size="md"
+					/>
 				</template>
 				<template v-else>
 					<span class="text-sm text-ink-gray-5">Time in status</span>
