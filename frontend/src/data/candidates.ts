@@ -1,3 +1,4 @@
+import { reactive, ref } from "vue";
 import { useCachedCall } from "./call";
 import type { Person } from "./people";
 import type { SortOption } from "./sort";
@@ -136,6 +137,24 @@ export function candidateRoute(
 
 /** GET a list's parameters, `start` and `limit`: a page of its candidates, names only. */
 export const GET_CANDIDATE_NAMES = API + "get_candidate_names";
+
+/** A candidate's name in a page of a list, for Previous and Next. */
+export type CandidateNameRow = { name: string; applicant_name: string };
+
+// The Candidate page's Previous and Next read the list it was opened from 20 names at a
+// time (`pages/candidate/utils/neighbors.ts`). The pages are kept here, by
+// "<list params>|<page number>", so any change to a candidate can drop them.
+export const candidateNamePages = reactive(
+  new Map<string, CandidateNameRow[]>()
+);
+/** Bumped each time the pages are dropped, so an open Candidate page reads its page again. */
+export const candidateListsVersion = ref(0);
+
+/** Drop every list's names: a candidate changed or a list reloaded, so the order may have. */
+export function forgetCandidateLists(): void {
+  candidateNamePages.clear();
+  candidateListsVersion.value++;
+}
 
 /**
  * Where a panelist evaluates an interview: the candidate's Evaluation tab with the

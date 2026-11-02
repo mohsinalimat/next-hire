@@ -42,29 +42,66 @@ def on_job_update(doc, method=None) -> None:
 	skills = [row.skill for row in doc.get(REQUIRED_SKILLS_FIELD) or []]
 	if skills == [row.skill for row in before.get(REQUIRED_SKILLS_FIELD) or []]:
 		return
+	enqueue_rematch(doc.name)
+
+
+# Candidates a rematch saves at a time, and how long a job's latest rematch is remembered.
+REMATCH_BATCH = 100
+REMATCH_REVISION_SECONDS = 24 * 60 * 60
+
+
+def enqueue_rematch(job: str) -> None:
+	"""Match a job's candidates again in the background, after the current transaction
+	commits. Each request is a new revision, remembered in the cache; a run that sees a
+	newer revision stops, since the newer run matches every candidate with the latest
+	skills. So a skills edit during a run is never lost, which a deduplicated job would
+	drop while the first run is still going."""
+	revision = frappe.generate_hash(length=10)
+	frappe.db.after_commit.add(
+		lambda: frappe.cache.set_value(_rematch_key(job), revision, expires_in_sec=REMATCH_REVISION_SECONDS)
+	)
 	frappe.enqueue(
 		rematch_job,
 		queue="long",
-		job=doc.name,
+		job=job,
+		revision=revision,
 		enqueue_after_commit=True,
-		job_id=f"next_hire:rematch:{doc.name}",
-		deduplicate=True,
+		job_id=f"next_hire:rematch:{job}:{revision}",
 	)
 
 
-# Candidates a rematch saves at a time.
-REMATCH_BATCH = 100
+def enqueue_rematch_all() -> None:
+	"""Match the candidates of every job again, one background job per job. After the
+	required skills are filled on an existing site or a new install, so scores taken from
+	a candidate's own designation, or from a job that now has no skills, are replaced."""
+	for job in frappe.get_all(
+		JOB_APPLICANT, filters={"job_title": ("is", "set")}, pluck="job_title", distinct=True
+	):
+		enqueue_rematch(job)
 
 
-def rematch_job(job: str) -> None:
+def rematch_job(job: str, revision: str | None = None) -> None:
 	"""Match every candidate of a job again, without reading their resumes again. A
 	background job; it commits every REMATCH_BATCH candidates, so a large job keeps its
-	progress if it fails. A score is only recalculated, so a partial run is safe."""
+	progress if it fails (a score is only recalculated, so a partial run is safe), and it
+	stops when a newer revision was asked for (`enqueue_rematch`)."""
 	applicants = frappe.get_all(JOB_APPLICANT, filters={"job_title": job}, pluck="name")
 	for count, applicant in enumerate(applicants, start=1):
+		if count % REMATCH_BATCH == 1 and _superseded(job, revision):
+			return
 		process_applicant(applicant, parse=False)
 		if count % REMATCH_BATCH == 0:
 			frappe.db.commit()
+
+
+def _rematch_key(job: str) -> str:
+	return f"next_hire:rematch_revision:{job}"
+
+
+def _superseded(job: str, revision: str | None) -> bool:
+	"""A newer rematch of the job was asked for after this one."""
+	latest = frappe.cache.get_value(_rematch_key(job))
+	return bool(revision and latest and latest != revision)
 
 
 def enqueue(applicant: str, parse: bool = True) -> None:

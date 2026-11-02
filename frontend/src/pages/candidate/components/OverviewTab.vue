@@ -51,28 +51,21 @@ const resumePreview = computed(() => {
 	return url && /\.pdf$/i.test(url) ? url : null;
 });
 
-// A resume link without a file (a spreadsheet import) shows inline when it can:
-// a Google Drive file or Google Doc through Google's own preview page, which shows it to
-// whoever Google lets open it, and an https link to a PDF as it is. Nothing is
-// downloaded or stored. Any other link opens in a new tab.
+// A resume link without a file (a spreadsheet import) shows inline only when it is a
+// Google Drive file or Google Doc, through Google's own preview page in a sandboxed frame,
+// which shows it to whoever Google lets open it. Nothing is downloaded or stored. Any
+// other link opens in a new tab: a link ending in ".pdf" can still serve a web page, and
+// Chrome shows no PDF inside a sandboxed frame, so it cannot be shown here safely.
 const GOOGLE_FILE =
 	/^https:\/\/(drive|docs)\.google\.com\/(?:file|document|presentation|spreadsheets)\/d\/([\w-]+)/;
 const GOOGLE_OPEN = /^https:\/\/drive\.google\.com\/(?:open|uc)\?(?:.*&)?id=([\w-]+)/;
-// Google's preview page is a web page, so it runs sandboxed. A PDF is shown by the
-// browser's own viewer, which Chrome refuses inside a sandboxed frame; being on another
-// site, it cannot reach this page either way.
-const linkPreview = computed<{ url: string; sandbox: boolean } | null>(() => {
+const linkPreview = computed<string | null>(() => {
 	const link = props.candidate.resume_link?.trim();
 	if (props.candidate.resume_attachment || !link) return null;
 	const file = link.match(GOOGLE_FILE);
-	if (file)
-		return {
-			url: link.slice(0, link.indexOf(file[2]) + file[2].length) + "/preview",
-			sandbox: true,
-		};
+	if (file) return link.slice(0, link.indexOf(file[2]) + file[2].length) + "/preview";
 	const open = link.match(GOOGLE_OPEN);
-	if (open) return { url: `https://drive.google.com/file/d/${open[1]}/preview`, sandbox: true };
-	return /^https:\/\/[^?#]+\.pdf(?:[?#].*)?$/i.test(link) ? { url: link, sandbox: false } : null;
+	return open ? `https://drive.google.com/file/d/${open[1]}/preview` : null;
 });
 // The attached file can be gone (deleted, or its storage moved): check it before the
 // preview shows, so the tab never embeds the server's "Not Found" page. Only the
@@ -356,19 +349,11 @@ function resumeMenu(openFileSelector: () => void) {
 					the link may need access: use Open resume.
 				</p>
 				<iframe
-					v-if="linkPreview.sandbox"
-					:src="linkPreview.url"
+					:src="linkPreview"
 					:title="`Resume of ${candidate.applicant_name}`"
 					class="h-[45rem] w-full rounded-4 border border-outline-gray-1"
 					referrerpolicy="no-referrer"
 					sandbox="allow-scripts allow-same-origin allow-popups"
-				/>
-				<iframe
-					v-else
-					:src="linkPreview.url"
-					:title="`Resume of ${candidate.applicant_name}`"
-					class="h-[45rem] w-full rounded-4 border border-outline-gray-1"
-					referrerpolicy="no-referrer"
 				/>
 			</div>
 			<p

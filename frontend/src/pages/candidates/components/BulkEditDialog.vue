@@ -4,6 +4,7 @@ import { Button, call, Checkbox, Dialog, Select, Spinner, TabButtons, toast } fr
 import SettingsField from "../../../components/settings/SettingsField.vue";
 import {
 	BULK_UPDATE,
+	forgetCandidateLists,
 	GET_BULK_OPTIONS,
 	type BulkOptions,
 	type BulkResult,
@@ -88,6 +89,7 @@ async function apply() {
 				result.failed.map((row) => `${row.name}: ${row.error}`).join(" "),
 				`Could not update ${plural(result.failed.length, "candidate")}`
 			);
+		forgetCandidateLists();
 		emit("done", result.changed.length);
 		open.value = false;
 	} catch (error) {
