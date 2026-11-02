@@ -22,6 +22,7 @@ import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "../settings/SettingsField.vue";
 import StagesEditor from "./StagesEditor.vue";
 import UserListPicker from "../UserListPicker.vue";
+import SkillListPicker from "./SkillListPicker.vue";
 import RichTextField from "./RichTextField.vue";
 import ApplicationFormEditor from "./ApplicationFormEditor.vue";
 import {
@@ -31,9 +32,10 @@ import {
 	JobOpeningStatus,
 	LinkDocType,
 } from "../../constants";
-import { useCachedCall } from "../../data/call";
+import { getCall, useCachedCall } from "../../data/call";
 import {
 	CREATE_JOB,
+	GET_DESIGNATION_SKILLS,
 	GET_JOB_FORM,
 	GET_PIPELINE_TEMPLATE,
 	UPDATE_JOB,
@@ -215,6 +217,52 @@ const managers = computed({
 		),
 });
 
+// The required skills, a table of skills (`custom_nh_required_skills`), as a list.
+const requiredSkills = computed({
+	get: () => (values.value?.custom_nh_required_skills ?? []).map((row) => row.skill),
+	set: (skills: string[]) =>
+		setValue(
+			"custom_nh_required_skills",
+			skills.map((skill) => ({ skill }))
+		),
+});
+
+// Picking a designation fills the required skills with its skills, as the server does:
+// at once when the job has none or still has the old designation's, else after asking.
+const pendingSkills = ref<{ designation: string; skills: string[] } | null>(null);
+const loadingSkills = ref(false);
+// A form loaded again (another open, another copy) drops the question.
+watch(values, () => (pendingSkills.value = null));
+function sameSkills(a: string[], b: string[]) {
+	return a.length === b.length && a.every((skill, index) => skill === b[index]);
+}
+async function pickDesignation(name: string | null) {
+	if (!values.value) return;
+	const before = values.value.designation;
+	values.value.designation = name;
+	pendingSkills.value = null;
+	if (!name || name === before) return;
+	if (!has("custom_nh_required_skills") || locked("custom_nh_required_skills")) return;
+	loadingSkills.value = true;
+	try {
+		const [skills, oldSkills] = await Promise.all([
+			getCall<string[]>(GET_DESIGNATION_SKILLS, { designation: name }),
+			before ? getCall<string[]>(GET_DESIGNATION_SKILLS, { designation: before }) : [],
+		]);
+		const current = requiredSkills.value;
+		if (!current.length || sameSkills(current, oldSkills)) requiredSkills.value = skills;
+		else if (!sameSkills(current, skills)) pendingSkills.value = { designation: name, skills };
+	} catch (error) {
+		showError(error, "Could not load the designation's skills");
+	} finally {
+		loadingSkills.value = false;
+	}
+}
+function replaceSkills() {
+	if (pendingSkills.value) requiredSkills.value = pendingSkills.value.skills;
+	pendingSkills.value = null;
+}
+
 function setValue(field: string, value: unknown) {
 	if (values.value) values.value[field] = value;
 }
@@ -251,7 +299,7 @@ async function pickTemplate(name: string | null) {
 	if (!name) return;
 	loadingTemplate.value = true;
 	try {
-		const rows = await call<StageRow[]>(GET_PIPELINE_TEMPLATE, { name });
+		const rows = await getCall<StageRow[]>(GET_PIPELINE_TEMPLATE, { name });
 		if (values.value.custom_nh_stages.some((row) => row.stage)) {
 			pendingTemplate.value = { name, rows };
 		} else {
@@ -388,11 +436,12 @@ async function save() {
 							required
 						>
 							<LinkCombobox
-								v-model="values.designation"
+								:model-value="values.designation"
 								:doctype="LinkDocType.DESIGNATION"
 								required
 								placeholder="Pick a designation"
 								:disabled="locked('designation')"
+								@update:model-value="pickDesignation"
 							/>
 						</SettingsField>
 						<SettingsField v-if="has('department')" :label="label('department')">
@@ -523,6 +572,36 @@ async function save() {
 							/>
 						</SettingsField>
 					</div>
+
+					<SettingsField
+						v-if="has('custom_nh_required_skills')"
+						:label="label('custom_nh_required_skills')"
+						description="Filled from the designation. Add or remove skills for this job only."
+						group
+					>
+						<div
+							v-if="pendingSkills"
+							class="mb-2 flex flex-wrap items-center gap-3 rounded-4 bg-surface-amber-1 px-3 py-2 text-p-sm text-ink-amber-8"
+							role="status"
+						>
+							<span class="min-w-0 flex-1">
+								Replace this job's skills with the
+								{{ pendingSkills.skills.length }} skills of
+								{{ pendingSkills.designation }}?
+							</span>
+							<Button label="Keep skills" @click="pendingSkills = null" />
+							<Button variant="solid" label="Replace" @click="replaceSkills" />
+						</div>
+						<Spinner
+							v-if="loadingSkills"
+							class="mb-2 size-4 text-ink-gray-5"
+							aria-label="Loading the designation's skills"
+						/>
+						<SkillListPicker
+							v-model="requiredSkills"
+							:disabled="locked('custom_nh_required_skills')"
+						/>
+					</SettingsField>
 
 					<div
 						v-if="form.data?.extra.length"

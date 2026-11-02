@@ -54,7 +54,24 @@ export const JOB_STATES: Record<
   [JobState.CLOSED]: { label: "Closed", theme: "gray" },
 };
 
-/** Job Opening priorities (`custom_nh_priority`), highest first, with their badge color. */
+export type StageKind = "first" | "step" | "interview";
+export const STAGE_THEMES: Record<StageKind, StatusTheme> = {
+  first: "gray",
+  step: "blue",
+  interview: "violet",
+};
+
+export const JOB_TYPES: Record<string, { theme: StatusTheme; icon: string }> = {
+  Public: {
+    theme: "blue",
+    icon: "lucide-users",
+  },
+  Private: {
+    theme: "violet",
+    icon: "lucide-shield",
+  },
+};
+
 export const JOB_PRIORITIES: Record<string, StatusTheme> = {
   Urgent: "red",
   High: "amber",

@@ -16,6 +16,7 @@ from frappe.utils.html_utils import sanitize_html
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
+	DESIGNATION,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
 	HIRING_MANAGERS_FIELD,
@@ -36,7 +37,9 @@ from next_hire.constants import (
 	JOB_OPENING_CLOSED,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
+	REQUIRED_SKILLS_FIELD,
 )
+from next_hire.matching import designation_skills, job_skills
 from next_hire.pipeline import STAGE_COLUMNS, split_emails
 from next_hire.settings import careers_job_url, fresh_since, get_settings
 from next_hire.utils import (
@@ -278,6 +281,7 @@ def get_job(name: str) -> dict:
 		"state": _state(job),
 		"priority": job.custom_nh_priority or None,
 		"hiring_managers": list(hiring_managers([name]).get(name, [])),
+		"required_skills": job_skills(name),
 		"posted_on": posted_on(job),
 		# When the job last opened: its days open count from here.
 		"opened_on": opened_on(job),
@@ -337,6 +341,7 @@ FORM_FIELDS = (
 	"closes_on",
 	"custom_nh_priority",
 	HIRING_MANAGERS_FIELD,
+	REQUIRED_SKILLS_FIELD,
 	"currency",
 	"lower_range",
 	"upper_range",
@@ -373,7 +378,12 @@ QUESTION_FIELDS = (
 )
 
 # Child tables the form edits, with their columns.
-TABLES = {STAGES_FIELD: STAGE_COLUMNS, APPLICATION_FORM: QUESTION_FIELDS, HIRING_MANAGERS_FIELD: ("user",)}
+TABLES = {
+	STAGES_FIELD: STAGE_COLUMNS,
+	APPLICATION_FORM: QUESTION_FIELDS,
+	HIRING_MANAGERS_FIELD: ("user",),
+	REQUIRED_SKILLS_FIELD: ("skill",),
+}
 # Field types the form can draw for a required field a site adds (for example a required excerpt).
 EXTRA_FIELD_TYPES = (
 	"Data",
@@ -483,6 +493,14 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 		# The Hiring Manager picker lists only users with this role; None lists everyone.
 		"hiring_manager_role": get_settings().hiring_manager_role or None,
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_designation_skills(designation: str) -> list[str]:
+	"""A designation's skills, which fill the job form's required skills when the
+	designation is picked."""
+	frappe.has_permission(DESIGNATION, "read", doc=designation, throw=True)
+	return designation_skills(designation)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -869,6 +887,7 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 				"interviewed": len(interviewed.get(job.name, ())) if interviewed is not None else None,
 				"offered": offered.get(job.name, 0) if offered is not None else None,
 				"priority": job.custom_nh_priority or None,
+				"job_type": job.custom_nh_job_type or None,
 				"hiring_managers": managers.get(job.name, []),
 				"team": teams.get(job.name, []),
 			}

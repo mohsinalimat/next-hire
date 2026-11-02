@@ -6,10 +6,9 @@ const API = "next_hire.api.jobs.";
 export const GET_JOB_FORM = API + "get_job_form";
 export const UPDATE_JOB = API + "update_job";
 export const CREATE_JOB = API + "create_job";
-/** GET `name`: the stage rows of an Interview Pipeline Template. */
+export const GET_DESIGNATION_SKILLS = API + "get_designation_skills";
 export const GET_PIPELINE_TEMPLATE = API + "get_pipeline_template";
 
-/** The tabs of the job form. */
 export type JobFormTab =
   | "details"
   | "description"
@@ -17,20 +16,15 @@ export type JobFormTab =
   | "application"
   | "assignment";
 
-/** One row of the job's Stages tab (Job Opening Stage). */
 export type StageRow = {
   stage: string | null;
-  /** Days a candidate may stay in the stage. 0 or empty is no limit. */
   time_limit: number | null;
-  /** The interview a candidate gets in this stage. An app can create it on entry (careers does). */
   interview_type: string | null;
-  /** Email addresses, separated by commas. */
   team: string | null;
   candidate_email_template: string | null;
   team_email_template: string | null;
 };
 
-/** A Team address and who it is: a User or an Employee, or neither (no `kind`). */
 export type TeamPerson = {
   email: string;
   name?: string;
@@ -47,7 +41,6 @@ export function timeLimitLabel(days: number | null): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-/** The types of an application question, as Application Form Field stores them. */
 export const QUESTION_TYPES = [
   "Text",
   "URL",
@@ -92,7 +85,7 @@ export type JobFormValues = {
   location: string | null;
   custom_nh_work_mode: string | null;
   employment_type: string | null;
-  /** Public or Private, or a type a site adds (careers adds Campus). */
+  /** Public or Private, or a type a site adds. */
   custom_nh_job_type: string | null;
   vacancies: number | null;
   /** A submitted Staffing Plan of the company with a row for the designation. */
@@ -101,6 +94,8 @@ export type JobFormValues = {
   custom_nh_priority: string | null;
   /** The job's hiring managers, one user per row. */
   custom_nh_hiring_managers: { user: string }[];
+  /** What the job asks for (rows of Designation Skill), filled from the designation. */
+  custom_nh_required_skills: { skill: string }[];
   currency: string | null;
   lower_range: number | null;
   upper_range: number | null;

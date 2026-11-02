@@ -105,7 +105,6 @@ async function read(id: number) {
 			...splitName(name || email.split("@")[0] || item.file.name),
 			email,
 			phone: values.phone,
-			linkedin: values.linkedin,
 			current_title: values.current_title,
 			current_company: values.current_company,
 			resume_url: url,

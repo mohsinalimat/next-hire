@@ -7,9 +7,6 @@ import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import { matchLevel, type Candidate } from "../utils/api";
 
-// How the candidate's resume matches their job: the score, what each match provider
-// found (the skills the job asks for that the resume has, and those it lacks), and the
-// other skills in the resume. Opened from the profile panel.
 const props = defineProps<{ candidate: Candidate }>();
 const open = defineModel<boolean>("open", { required: true });
 
@@ -74,8 +71,8 @@ async function readAgain() {
 					<Progress :value="match.score" size="md" />
 				</section>
 				<p v-else-if="candidate.skills.length" class="text-p-base text-ink-gray-6">
-					No match score yet: the job's designation has no skills to compare the resume
-					with. Add skills to the designation in Setup, Designations.
+					No match score yet: the job has no required skills to compare the resume with.
+					Add them in the job's Edit job form.
 				</p>
 				<p v-else class="text-p-base text-ink-gray-6">
 					No skills found yet. Skills come from the attached resume once it is read.

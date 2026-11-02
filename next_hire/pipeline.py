@@ -40,6 +40,7 @@ from next_hire.constants import (
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
+	REQUIRED_SKILLS_FIELD,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
 	STAGE_EMAIL_AUTO,
@@ -113,9 +114,10 @@ def validate_job_opening(doc, method=None) -> None:
 	the pipeline template when one is picked and the job has none, a stage is in the
 	pipeline once, each stage's Team is a list of valid email addresses, stored as
 	"a@x.com, b@x.com", the staffing plan covers the job, and the application form
-	saves answers to real fields."""
+	saves answers to real fields. The required skills start as the designation's."""
 	validate_unique_title(doc)
 	set_opened_on(doc)
+	fill_required_skills(doc)
 	apply_pipeline_template(doc)
 	validate_stage_rows(doc.get("custom_nh_stages") or [])
 	validate_removed_stages(doc)
@@ -132,6 +134,28 @@ def set_opened_on(doc) -> None:
 		doc.custom_nh_opened_on = doc.custom_nh_opened_on or doc.posted_on or today()
 	elif doc.has_value_changed("status"):
 		doc.custom_nh_opened_on = today()
+
+
+def fill_required_skills(doc) -> None:
+	"""A job's required skills start as its designation's skills: on a new job without
+	skills, and when the designation changes while the job has no skills or still has
+	exactly the old designation's. Skills HR changed for the job are kept. The job form
+	does the same when the designation is picked, and asks before replacing changed skills."""
+	from next_hire.matching import designation_skills
+
+	if not doc.meta.has_field(REQUIRED_SKILLS_FIELD) or not doc.designation:
+		return
+	current = [row.skill for row in doc.get(REQUIRED_SKILLS_FIELD) or []]
+	if doc.is_new():
+		if current:
+			return
+	elif not doc.has_value_changed("designation"):
+		return
+	elif current:
+		before = doc.get_doc_before_save()
+		if not before or not before.designation or current != designation_skills(before.designation):
+			return
+	doc.set(REQUIRED_SKILLS_FIELD, [{"skill": skill} for skill in designation_skills(doc.designation)])
 
 
 def validate_removed_stages(doc) -> None:

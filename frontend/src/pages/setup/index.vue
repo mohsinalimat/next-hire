@@ -10,7 +10,8 @@ import DebouncedInput from "../../components/DebouncedInput.vue";
 import TableFooter from "../../components/TableFooter.vue";
 import RecordDialog from "../../components/setup/RecordDialog.vue";
 import FormSetupDialog from "../../components/evaluation/FormSetupDialog.vue";
-import { canCreate, canWrite } from "../../data/boot";
+import BulkRecordActions from "../../components/setup/BulkRecordActions.vue";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -40,12 +41,10 @@ const route = useRoute();
 const router = useRouter();
 const page = computed(() => route.meta.setup as SetupPage);
 
-// A search box (ID or title), and the Filter menu with every field Desk's filter offers.
 const search = useQueryState("q");
 const meta = useFilterMeta(page.value.doctype);
 const { rows: conditions, complete } = useFilterConditions();
-// The search box shows as a row of the Filter menu too, so the Filter count and its
-// clear button cover it, as on Jobs and Candidates.
+
 const filterRows = useFilterRows({ q: { value: search, operator: "like" } }, conditions);
 const filterFields = computed<FilterField[]>(() => [
 	{
@@ -76,7 +75,14 @@ function refresh() {
 	return Promise.all([records.reload(), count.reload()]);
 }
 
-// The title (or ID), the doctype's list view fields, then the last change.
+const selectable = computed(() => canDelete(page.value.doctype));
+const selection = ref<string[]>([]);
+const loadedNames = computed(() => (records.data?.rows ?? []).map((row) => row.name));
+watch(
+	() => JSON.stringify([filters(), sort.value, order.value]),
+	() => (selection.value = [])
+);
+
 const columns = computed<DataTableColumn[]>(() => [
 	{ key: "name", label: "Name", width: "minmax(12rem,1.6fr)" },
 	...(records.data?.columns ?? []).map((column) => ({
@@ -154,21 +160,20 @@ function rowRoute(row: RecordListRow) {
 			v-if="canCreateRecord"
 			variant="solid"
 			icon-left="lucide-plus"
-			:label="`New ${page.label.toLowerCase()}`"
+			:label="`New ${page.doctype}`"
 			@click="show(null)"
 		/>
 	</PageHeader>
 
-	<!-- The header names the section (Setup); the page names itself here, beside its tools. -->
 	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
-		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ page.plural }}</h1>
+		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ page.doctype }}</h1>
 		<div class="flex flex-wrap items-center justify-end gap-2">
 			<RefreshButton :refresh="refresh" />
 			<DebouncedInput
 				v-model="search"
 				icon
 				:loading="records.fetching && Boolean(search)"
-				:placeholder="`Search ${page.plural.toLowerCase()}`"
+				:placeholder="`Search ${page.doctype}`"
 				class="w-56"
 			/>
 			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="records.fetching" />
@@ -176,8 +181,10 @@ function rowRoute(row: RecordListRow) {
 		</div>
 	</div>
 
-	<div class="flex min-h-0 flex-1 flex-col px-5">
+	<div class="relative flex min-h-0 flex-1 flex-col px-5">
 		<DataTable
+			v-model:selection="selection"
+			:selectable="selectable"
 			:columns="columns"
 			:rows="records.data?.rows ?? []"
 			:row-route="rowRoute"
@@ -186,11 +193,11 @@ function rowRoute(row: RecordListRow) {
 			:loading="records.pending"
 			:refreshing="records.refreshing"
 			:error="records.error?.message"
-			:empty-title="`No ${page.plural.toLowerCase()}`"
+			:empty-title="`No ${page.doctype} found`"
 			:empty-description="
 				search || complete.length
-					? `No ${page.label.toLowerCase()} matches these filters.`
-					: `${page.plural} you add will show here.`
+					? `No ${page.doctype} matches these filters.`
+					: `Records you add will show here.`
 			"
 		>
 			<template #cell="{ column, row }">
@@ -208,7 +215,6 @@ function rowRoute(row: RecordListRow) {
 				<span v-else-if="column.key === 'modified'" class="whitespace-nowrap">
 					{{ relativeTime(row.modified) }}
 				</span>
-				<!-- Above the row's link, so it opens the form and not the record. -->
 				<Button
 					v-else-if="column.key === 'evaluation_form'"
 					class="relative z-10"
@@ -220,6 +226,14 @@ function rowRoute(row: RecordListRow) {
 				<span v-else class="truncate">{{ cell(row, column.key) }}</span>
 			</template>
 		</DataTable>
+		<BulkRecordActions
+			v-if="selectable"
+			v-model="selection"
+			:doctype="page.doctype"
+			:all-selected="selection.length === loadedNames.length"
+			@select-all="selection = [...loadedNames]"
+			@done="refresh"
+		/>
 	</div>
 
 	<TableFooter
@@ -240,7 +254,7 @@ function rowRoute(row: RecordListRow) {
 	<RecordDialog
 		v-model:open="dialogOpen"
 		:doctype="page.doctype"
-		:label="page.label"
+		:label="page.doctype"
 		:name="openName"
 		:description="page.description"
 		@changed="refresh"

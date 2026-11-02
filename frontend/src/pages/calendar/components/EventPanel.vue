@@ -57,8 +57,12 @@ function ask(request: NonNullable<typeof confirmAsk.value>) {
 	confirmOpen.value = true;
 }
 
+// The panel without the user: nobody reminds themselves.
+const othersOnPanel = computed(() =>
+	props.event.panel.filter((person) => person.user !== boot.user)
+);
 function askRemind() {
-	const names = props.event.panel.map((person) => person.full_name).join(", ");
+	const names = othersOnPanel.value.map((person) => person.full_name).join(", ");
 	ask({
 		title: "Remind the panel?",
 		message: `This emails the interview reminder to ${names}. Anyone reminded about it in the last 24 hours is left out.`,
@@ -274,7 +278,7 @@ async function copyLink() {
 }
 
 const menu = computed(() => [
-	...(canChange.value && state.value !== "past" && props.event.panel.length
+	...(canChange.value && state.value !== "past" && othersOnPanel.value.length
 		? [{ label: "Remind the panel", icon: "lucide-bell", onClick: askRemind }]
 		: []),
 	...(props.event.email && canOpenCandidate

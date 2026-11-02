@@ -14,6 +14,7 @@ from frappe.utils import getdate
 
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
+	DESIGNATION_SKILL,
 	EMAIL_TEMPLATE,
 	EVENT,
 	EVENT_PARTICIPANTS,
@@ -36,6 +37,7 @@ from next_hire.constants import (
 	MEETING_TYPES,
 	NEXT_HIRE_SETTINGS,
 	REJECTION_REASON,
+	REQUIRED_SKILLS_FIELD,
 	VERDICTS,
 	VERSION,
 )
@@ -75,7 +77,6 @@ CUSTOM_FIELDS = {
 			"default": JOB_TYPE_DEFAULT,
 			"insert_after": "employment_type",
 			"in_standard_filter": 1,
-			"description": "Public or Private. Next Hire stores it; a careers site can use it, for example to list only public jobs.",
 		},
 		{
 			"fieldname": "custom_nh_summary",
@@ -115,6 +116,14 @@ CUSTOM_FIELDS = {
 			"options": JOB_HIRING_MANAGER,
 			"insert_after": "custom_nh_priority",
 			"description": "The people who own this hire. A job can have more than one.",
+		},
+		{
+			"fieldname": REQUIRED_SKILLS_FIELD,
+			"fieldtype": "Table MultiSelect",
+			"label": "Required Skills",
+			"options": DESIGNATION_SKILL,
+			"insert_after": HIRING_MANAGERS_FIELD,
+			"description": "What the job asks for. Filled from the designation; add or remove skills for this job only. Candidates are matched against these.",
 		},
 		{
 			"fieldname": "custom_nh_pipeline_tab",
@@ -267,18 +276,11 @@ CUSTOM_FIELDS = {
 			"insert_after": "custom_nh_current_title",
 		},
 		{
-			"fieldname": "custom_nh_linkedin",
-			"fieldtype": "Data",
-			"options": "URL",
-			"label": "LinkedIn Profile",
-			"insert_after": "custom_nh_current_company",
-		},
-		{
 			"fieldname": "custom_nh_previous_application",
 			"fieldtype": "Link",
 			"label": "Previous Application",
 			"options": JOB_APPLICANT,
-			"insert_after": "custom_nh_linkedin",
+			"insert_after": "custom_nh_current_company",
 			"read_only": 1,
 			"no_copy": 1,
 			"description": "The application this candidate was added again from, through Add from talent pool.",
@@ -419,6 +421,9 @@ def after_install():
 	make_permissions()
 	make_indexes()
 	store_settings_defaults()
+	# An install marks every patch as done without running it, so the jobs a site
+	# already has get their required skills here (the patch does it on existing installs).
+	fill_required_skills()
 
 
 def after_migrate():
@@ -429,6 +434,42 @@ def after_migrate():
 	store_settings_defaults()
 	link_existing_bookings()
 	fill_opened_on()
+
+
+def fill_required_skills():
+	"""Required skills for jobs that have none: their designation's skills. Rows are
+	written to the child table directly, since the patch runs before the custom field
+	exists. Run once (the patch, `after_install`), not on every migrate: a job whose
+	skills HR removed would get them back."""
+	from next_hire.matching import designation_skills
+
+	with_skills = set(
+		frappe.get_all(
+			DESIGNATION_SKILL,
+			filters={"parenttype": JOB_OPENING, "parentfield": REQUIRED_SKILLS_FIELD},
+			pluck="parent",
+			distinct=True,
+		)
+	)
+	skills_of = {}
+	for job, designation in frappe.get_all(
+		JOB_OPENING, filters={"designation": ("is", "set")}, fields=["name", "designation"], as_list=True
+	):
+		if job in with_skills:
+			continue
+		if designation not in skills_of:
+			skills_of[designation] = designation_skills(designation)
+		for idx, skill in enumerate(skills_of[designation], start=1):
+			frappe.get_doc(
+				{
+					"doctype": DESIGNATION_SKILL,
+					"parent": job,
+					"parenttype": JOB_OPENING,
+					"parentfield": REQUIRED_SKILLS_FIELD,
+					"idx": idx,
+					"skill": skill,
+				}
+			).db_insert()
 
 
 def fill_opened_on():
@@ -515,7 +556,10 @@ def _mark_search_index(doctype: str, fieldname: str):
 
 
 # Custom fields an earlier version added and no longer uses. Removed on migrate.
-REMOVED_FIELDS = {JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager"]}
+REMOVED_FIELDS = {
+	JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager"],
+	JOB_APPLICANT: ["custom_nh_linkedin"],
+}
 
 
 def make_custom_fields():

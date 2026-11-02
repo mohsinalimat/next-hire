@@ -36,8 +36,9 @@ const props = withDefaults(
 		columns: DataTableColumn[];
 		rows: T[];
 		rowKey?: string;
-		/** Where a row leads: a route object for an app page, or a URL string (Desk), which opens in a new tab. */
-		rowRoute?: (row: T) => string | object;
+		/** Where a row leads: a route object for an app page, or a URL string (Desk), which
+		 * opens in a new tab. Gets the row's place in `rows` too. */
+		rowRoute?: (row: T, index: number) => string | object;
 		/** The accessible name of the row link. Default: the first column's value. */
 		rowLabel?: (row: T) => string;
 		/** Remembers resized widths in this browser, under this key. */
@@ -191,6 +192,21 @@ function linkLabel(row: T): string {
 	return String((row as Record<string, unknown>)[props.columns[0].key] ?? "");
 }
 
+// Each row's link, worked out once per change of the rows, with the row's place.
+const routes = computed(() =>
+	props.rowRoute
+		? new Map(
+				props.rows.map((row, index) => [
+					row[props.rowKey as keyof T],
+					props.rowRoute!(row, index),
+				])
+		  )
+		: null
+);
+function routeOf(row: T): string | object {
+	return routes.value?.get(row[props.rowKey as keyof T]) ?? "";
+}
+
 function isUrl(route: string | object): route is string {
 	return typeof route === "string";
 }
@@ -268,8 +284,8 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 				>
 					<template v-if="rowRoute">
 						<a
-							v-if="isUrl(rowRoute(item as T))"
-							:href="rowRoute(item as T) as string"
+							v-if="isUrl(routeOf(item as T))"
+							:href="routeOf(item as T) as string"
 							target="_blank"
 							rel="noopener"
 							class="absolute inset-0 rounded-4"
@@ -278,7 +294,7 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 						/>
 						<RouterLink
 							v-else
-							:to="rowRoute(item as T)"
+							:to="routeOf(item as T)"
 							class="absolute inset-0 rounded-4"
 							:aria-label="linkLabel(item as T)"
 							@click.stop

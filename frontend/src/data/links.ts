@@ -25,6 +25,5 @@ export function creatableInApp(doctype: string): DocTypeName | null {
 
 /** "Create a new Branch": the label of the link field's create option. */
 export function createLabel(doctype: string): string {
-  const page = SETUP_PAGES.find((item) => item.doctype === doctype);
-  return `Create a new ${(page?.label ?? doctype).toLowerCase()}`;
+  return `Create a new ${doctype}`;
 }

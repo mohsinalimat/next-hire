@@ -73,7 +73,6 @@ export function newTarget(
   };
 }
 
-/** One candidate to add. `full_name` or the first and last name. */
 export type CandidateRow = {
   first_name?: string;
   last_name?: string;
@@ -82,7 +81,6 @@ export type CandidateRow = {
   phone?: string;
   current_title?: string;
   current_company?: string;
-  linkedin?: string;
   resume_link?: string;
   resume_url?: string | null;
   notes?: string;
@@ -105,7 +103,6 @@ export type ParsedResume = {
       | "last_name"
       | "email"
       | "phone"
-      | "linkedin"
       | "current_title"
       | "current_company",
       string

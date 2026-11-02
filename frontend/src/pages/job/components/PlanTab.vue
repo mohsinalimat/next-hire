@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { Button } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import StagesCard from "./StagesCard.vue";
 import HiringTeamCard from "./HiringTeamCard.vue";
+import EditSkillsDialog from "./EditSkillsDialog.vue";
 import { DocType, JobState } from "../../../constants";
 import { canRead } from "../../../data/boot";
 import { planRoute } from "../../../data/staffing";
 import { plural, shortDate } from "../../../data/format";
 import { salaryRange, type Job } from "../utils/api";
 
-const props = defineProps<{ job: Job }>();
+const props = defineProps<{ job: Job; canEdit?: boolean }>();
+
+const skillsOpen = ref(false);
 
 /** A row with `route` links its value to that app page. */
 type Row = { label: string; value: string | null; route?: object };
@@ -84,5 +88,37 @@ const cards = computed(() => [
 		</SectionCard>
 		<HiringTeamCard :job="job.name" />
 		<StagesCard class="col-span-full" :job="job.name" />
+		<SectionCard
+			class="col-span-full"
+			title="Required skills"
+			info="Candidates are matched against these skills. They start as the designation's and can be changed for this job only."
+		>
+			<template v-if="canEdit" #actions>
+				<Button
+					icon-left="lucide-sparkles"
+					label="Edit skills"
+					@click="skillsOpen = true"
+				/>
+			</template>
+			<ul v-if="job.required_skills.length" class="flex flex-wrap gap-1.5">
+				<li
+					v-for="skill in job.required_skills"
+					:key="skill"
+					class="rounded-full bg-surface-gray-2 px-2.5 py-0.5 text-sm text-ink-gray-8"
+				>
+					{{ skill }}
+				</li>
+			</ul>
+			<p v-else class="text-p-base text-ink-gray-5">
+				No skills yet, so candidates are not matched on skills.
+			</p>
+		</SectionCard>
+		<EditSkillsDialog
+			v-if="canEdit"
+			v-model:open="skillsOpen"
+			:job="job.name"
+			:skills="job.required_skills"
+			:designation="job.designation"
+		/>
 	</div>
 </template>

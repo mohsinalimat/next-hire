@@ -21,6 +21,7 @@ import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
 import PostingTab from "./components/PostingTab.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
+import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import { DocType, JobState } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
 import { copyText } from "../../data/clipboard";
@@ -186,6 +187,15 @@ const moreActions = computed(() => [
 					:theme="JOB_STATES[job.data.state].theme"
 					:label="JOB_STATES[job.data.state].label"
 				/>
+				<button
+					v-if="job.data.job_type"
+					type="button"
+					class="rounded-full"
+					:aria-label="`${job.data.job_type} job. Open the Posting tab`"
+					@click="tab = 'posting'"
+				>
+					<JobTypeBadge :type="job.data.job_type" />
+				</button>
 				<Badge
 					v-if="job.data.priority"
 					:theme="JOB_PRIORITIES[job.data.priority] ?? 'gray'"
@@ -223,7 +233,7 @@ const moreActions = computed(() => [
 				<CandidatesTab :job="name" />
 			</TabPanel>
 			<TabPanel value="plan" :class="[PANEL, 'overflow-y-auto']">
-				<PlanTab :job="job.data" />
+				<PlanTab :job="job.data" :can-edit="canEdit" />
 			</TabPanel>
 			<TabPanel value="posting" :class="[PANEL, 'overflow-y-auto']">
 				<PostingTab :job="job.data" :can-edit="canEdit" @edit="edit('description')" />

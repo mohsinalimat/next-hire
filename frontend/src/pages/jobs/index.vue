@@ -38,6 +38,7 @@ import LinkMultiSelect from "../../components/LinkMultiSelect.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
+import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 
 const COLUMNS: DataTableColumn[] = [
@@ -267,7 +268,6 @@ function actions(job: JobRow) {
 		</div>
 	</PageHeader>
 
-	<!-- The same header as Candidates: title and counts on the left, tools on the right. -->
 	<div class="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
 		<div class="flex min-w-0 flex-col gap-1">
 			<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ pageTitle }}</h1>
@@ -368,7 +368,12 @@ function actions(job: JobRow) {
 		>
 			<template #cell="{ column, row: job }">
 				<span v-if="column.key === 'title'" class="flex min-w-0 flex-col gap-1">
-					<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
+					<span class="flex min-w-0 items-center gap-1.5">
+						<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
+						<span v-if="job.job_type" class="relative z-10 shrink-0">
+							<JobTypeBadge :type="job.job_type" />
+						</span>
+					</span>
 					<span class="truncate text-xs text-ink-gray-5">{{
 						jobMeta(job) || "No department"
 					}}</span>

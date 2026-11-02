@@ -22,7 +22,6 @@ export type JobRow = {
   state: JobStateName;
   department: string | null;
   location: string | null;
-  /** In-Office, Hybrid or Remote (`custom_nh_work_mode`). */
   work_mode: string | null;
   employment_type: string | null;
   vacancies: number;
@@ -38,6 +37,7 @@ export type JobRow = {
   interviewed: number | null;
   offered: number | null;
   priority: string | null;
+  job_type: string | null;
   hiring_managers: Person[];
   team: TeamMember[];
 };
@@ -46,7 +46,6 @@ export type TeamMember = Person & { role: "manager" | "panel" };
 
 export type Jobs = {
   has_more: boolean;
-  /** Active statuses in field order, for the status bar segments. */
   statuses: string[];
   departments: string[];
   rows: JobRow[];

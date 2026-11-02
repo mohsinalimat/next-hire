@@ -27,18 +27,11 @@ const open = defineModel<boolean>("open", { default: false });
 const emit = defineEmits<{ added: [] }>();
 const router = useRouter();
 
-type Field =
-	| "first_name"
-	| "last_name"
-	| "email"
-	| "phone"
-	| "current_title"
-	| "current_company"
-	| "linkedin";
+type Field = "first_name" | "last_name" | "email" | "phone" | "current_title" | "current_company";
 const FIELDS: {
 	key: Field;
 	label: string;
-	type?: "text" | "email" | "tel" | "url";
+	type?: "text" | "email" | "tel";
 	required?: boolean;
 }[] = [
 	{ key: "first_name", label: "First name", required: true },
@@ -47,7 +40,6 @@ const FIELDS: {
 	{ key: "phone", label: "Phone", type: "tel" },
 	{ key: "current_title", label: "Current title" },
 	{ key: "current_company", label: "Current company" },
-	{ key: "linkedin", label: "LinkedIn profile", type: "url" },
 ];
 
 const values = reactive<Record<Field, string>>(blankValues());
@@ -282,7 +274,6 @@ async function save(another: boolean) {
 						:label="field.label"
 						:required="field.required"
 						:description="note(field.key)"
-						:class="{ 'sm:col-span-2': field.key === 'linkedin' }"
 					>
 						<TextInput v-model="values[field.key]" :type="field.type ?? 'text'" />
 					</SettingsField>

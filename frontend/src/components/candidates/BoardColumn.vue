@@ -3,9 +3,11 @@ import { computed, ref } from "vue";
 import { Badge, Button, Dropdown, Spinner } from "frappe-ui";
 import UserAvatar from "../UserAvatar.vue";
 import NextStep from "./NextStep.vue";
+import MatchAvatar from "./MatchAvatar.vue";
+import StageBadge from "./StageBadge.vue";
 import {
 	candidateRoute,
-	GOOD_MATCH,
+	candidateSubtitle,
 	type Candidate,
 	type Candidates,
 } from "../../data/candidates";
@@ -138,16 +140,17 @@ function onDrop(event: DragEvent) {
 			</p>
 
 			<div
-				v-for="row in candidates.data?.rows"
+				v-for="(row, index) in candidates.data?.rows"
 				:key="row.name"
 				:draggable="canMove && !moving.includes(row.name)"
+				style="--nh-card-bg: var(--surface-elevation-2)"
 				class="group/card relative flex shrink-0 flex-col gap-2.5 rounded-4 border border-outline-gray-1 bg-surface-elevation-2 px-3.5 pb-2.5 pt-3 text-base text-ink-gray-9 transition-shadow hover:border-outline-gray-2 hover:shadow-sm"
 				:class="canMove ? 'cursor-grab active:cursor-grabbing' : ''"
 				:aria-busy="moving.includes(row.name)"
 				@dragstart="onDragStart($event, row)"
 			>
 				<RouterLink
-					:to="candidateRoute(row.name)"
+					:to="candidateRoute(row.name, { params: { ...params, status }, index })"
 					class="absolute inset-0 rounded-4"
 					:aria-label="row.applicant_name"
 					draggable="false"
@@ -159,37 +162,21 @@ function onDrop(event: DragEvent) {
 					<Spinner class="size-4" aria-label="Moving" />
 				</span>
 				<span class="flex min-w-0 items-center gap-2">
-					<UserAvatar :label="row.applicant_name" size="md" />
+					<MatchAvatar :label="row.applicant_name" :score="row.match_score" />
 					<span class="flex min-w-0 grow flex-col gap-0.5">
 						<span class="truncate text-base font-medium text-ink-gray-9">{{
 							row.applicant_name
 						}}</span>
-						<span v-if="row.designation" class="truncate text-xs text-ink-gray-5">{{
-							row.designation
-						}}</span>
+						<span
+							v-if="candidateSubtitle(row)"
+							class="truncate text-xs text-ink-gray-5"
+							:title="candidateSubtitle(row) ?? undefined"
+							>{{ candidateSubtitle(row) }}</span
+						>
 					</span>
 				</span>
-				<span
-					v-if="row.stage || row.match_score != null"
-					class="flex min-w-0 flex-wrap items-center gap-1.5"
-				>
-					<Badge
-						v-if="row.stage"
-						theme="gray"
-						class="max-w-full"
-						:title="`Stage: ${row.stage}`"
-					>
-						<template #prefix>
-							<span class="lucide-route size-3" aria-hidden="true" />
-						</template>
-						<span class="truncate">{{ row.stage }}</span>
-					</Badge>
-					<Badge
-						v-if="row.match_score != null"
-						:theme="row.match_score >= GOOD_MATCH ? 'green' : 'gray'"
-						:label="`${Math.round(row.match_score)}% match`"
-						class="tabular-nums"
-					/>
+				<span v-if="row.stage" class="flex min-w-0 flex-wrap items-center gap-1.5">
+					<StageBadge :stage="row.stage" :kind="row.stage_kind" />
 				</span>
 				<Badge
 					v-if="showJob && row.job_title"
@@ -202,8 +189,8 @@ function onDrop(event: DragEvent) {
 					</template>
 					<span class="truncate">{{ row.job_title }}</span>
 				</Badge>
-				<span v-if="row.next_step" class="text-sm"
-					><NextStep :step="row.next_step"
+				<span v-if="row.next_step || row.overdue_days" class="text-sm"
+					><NextStep :step="row.next_step" :overdue-days="row.overdue_days"
 				/></span>
 				<span
 					class="flex items-center justify-between gap-2 border-t border-outline-gray-2 pt-2"

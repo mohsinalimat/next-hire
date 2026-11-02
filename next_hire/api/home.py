@@ -501,6 +501,8 @@ def remind_feedback(interview: str, interviewer: str) -> None:
 	for an interview they have not given feedback on. At most once a day per person
 	and interview."""
 	frappe.has_permission(INTERVIEW, "email", doc=interview, throw=True)
+	if interviewer == frappe.session.user:
+		frappe.throw(_("You cannot send a reminder to yourself"))
 	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
 	if not template:
 		frappe.throw(_("Set the Interview Feedback Reminder template in HR Settings first"))

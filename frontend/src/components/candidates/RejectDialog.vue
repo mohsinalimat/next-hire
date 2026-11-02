@@ -128,7 +128,7 @@ async function reject(sendEmail: boolean) {
 					:to="{ name: 'RejectionReasons' }"
 					class="self-start text-sm text-ink-gray-8 underline"
 					@click="open = false"
-					>Add reasons in Setup, Rejection reasons</RouterLink
+					>Add reasons in Setup, Rejection Reason</RouterLink
 				>
 
 				<div class="flex flex-col gap-2 rounded-4 border border-outline-gray-2 p-3">

@@ -1073,7 +1073,8 @@ def _email_new_time(doc, before: str, after: str, note: str | None) -> None:
 def remind_panel(interview: str) -> dict:
 	"""Email the panel the stock HRMS interview reminder (the Interview Reminder
 	template of HR Settings), for an interview still to happen. A panel member reminded
-	about it in the last day is left out. Returns how many were reminded."""
+	about it in the last day is left out, and so is the user who sends it. Returns how
+	many were reminded."""
 	frappe.has_permission(INTERVIEW, "email", doc=interview, throw=True)
 	template = frappe.db.get_single_value(HR_SETTINGS, "interview_reminder_template")
 	if not template:
@@ -1081,13 +1082,12 @@ def remind_panel(interview: str) -> dict:
 	doc = frappe.get_doc(INTERVIEW, interview)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be reminded"))
+	others = [row.interviewer for row in doc.interview_details if row.interviewer != frappe.session.user]
+	if not others:
+		frappe.throw(_("Nobody else is on the panel to remind"))
 	emails = [
 		email
-		for email in frappe.get_all(
-			USER,
-			filters={"name": ["in", [row.interviewer for row in doc.interview_details] or [""]]},
-			pluck="email",
-		)
+		for email in frappe.get_all(USER, filters={"name": ["in", others]}, pluck="email")
 		if email and _not_reminded(doc.name, email, template)
 	]
 	if not emails:
