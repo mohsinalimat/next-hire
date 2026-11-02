@@ -32,6 +32,41 @@ def on_applicant_update(doc, method=None) -> None:
 		enqueue(doc.name, parse=False)
 
 
+def on_job_update(doc, method=None) -> None:
+	"""Match the job's candidates again when its required skills change."""
+	from next_hire.constants import REQUIRED_SKILLS_FIELD
+
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+	skills = [row.skill for row in doc.get(REQUIRED_SKILLS_FIELD) or []]
+	if skills == [row.skill for row in before.get(REQUIRED_SKILLS_FIELD) or []]:
+		return
+	frappe.enqueue(
+		rematch_job,
+		queue="long",
+		job=doc.name,
+		enqueue_after_commit=True,
+		job_id=f"next_hire:rematch:{doc.name}",
+		deduplicate=True,
+	)
+
+
+# Candidates a rematch saves at a time.
+REMATCH_BATCH = 100
+
+
+def rematch_job(job: str) -> None:
+	"""Match every candidate of a job again, without reading their resumes again. A
+	background job; it commits every REMATCH_BATCH candidates, so a large job keeps its
+	progress if it fails. A score is only recalculated, so a partial run is safe."""
+	applicants = frappe.get_all(JOB_APPLICANT, filters={"job_title": job}, pluck="name")
+	for count, applicant in enumerate(applicants, start=1):
+		process_applicant(applicant, parse=False)
+		if count % REMATCH_BATCH == 0:
+			frappe.db.commit()
+
+
 def enqueue(applicant: str, parse: bool = True) -> None:
 	frappe.enqueue(
 		process_applicant,
@@ -132,7 +167,6 @@ def refresh(name: str) -> None:
 # Contact details a resume shows near its top, read by `resume_fields`.
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_PATTERN = re.compile(r"\+?\d[\d\s().-]{8,}\d")
-LINKEDIN_PATTERN = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[\w\-%]+/?", re.I)
 # A phone number has this many digits, with the country code.
 PHONE_DIGITS = (10, 15)
 # The name is looked for in the first lines only.
@@ -145,7 +179,7 @@ RESUME_PARSERS_HOOK = "next_hire_resume_parsers"
 
 def resume_fields(text: str, file_url: str | None = None) -> dict:
 	"""Fields read from a resume's text, to fill the Add candidate form: `values`
-	(first_name, last_name, email, phone, linkedin, and whatever the hook's parsers add)
+	(first_name, last_name, email, phone, and whatever the hook's parsers add)
 	and `check`, the fields that are a guess and should be checked.
 
 	Next Hire reads the contact details with patterns, and the name from the first lines.
@@ -162,9 +196,6 @@ def resume_fields(text: str, file_url: str | None = None) -> dict:
 			values["phone"] = re.sub(r"\s+", " ", match.group(0)).strip()
 			check.add("phone")
 			break
-	if linkedin := LINKEDIN_PATTERN.search(text):
-		url = linkedin.group(0)
-		values["linkedin"] = url if url.startswith("http") else f"https://{url}"
 	if name := _name_line(text):
 		values["first_name"], _, values["last_name"] = name.partition(" ")
 		check.add("first_name")

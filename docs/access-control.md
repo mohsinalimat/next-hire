@@ -61,7 +61,7 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | Move to stage on the Candidate page | Write on Job Applicant. The server also checks that the stage is one of the job's stages |
 | Candidate checkboxes and bulk Edit stage or status | Write on Job Applicant. The server saves each candidate, so it checks write per candidate |
 | Bulk Schedule interviews | Write on Job Applicant and Interview. The server saves each candidate and Interview |
-| Staffing plans in the sidebar | Read on Staffing Plan. New, Save, Submit, Cancel plan and Delete follow the create, write, submit, cancel and delete permissions |
+| Staffing Plan in the sidebar | Read on Staffing Plan. New, Save, Submit, Cancel plan and Delete follow the create, write, submit, cancel and delete permissions |
 | Careers page and Referral link on the Job page | Read on the job, for an open job when Next Hire Settings has a careers site. The referrer picker uses the select permission on Employee |
 | Settings item in the sidebar | Read on Next Hire Settings. Each panel shows when the user can read its doctype, and its controls are enabled only with write |
 | Pipeline, filled, new and last activity on Jobs | Read on Job Applicant. Otherwise the API sends `null` and the page shows "—" |

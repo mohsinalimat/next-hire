@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Button, call, FileUploader, Spinner, toast } from "frappe-ui";
+import {
+	Button,
+	call,
+	Dialog,
+	Dropdown,
+	FileUploader,
+	Spinner,
+	TextInput,
+	toast,
+} from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import AvatarRow from "./AvatarRow.vue";
@@ -36,10 +45,34 @@ const tile = computed(() => {
 	};
 });
 
-// A PDF resume shows inline. Other files and links open in a new tab.
+// A PDF resume shows inline. Other files open in a new tab.
 const resumePreview = computed(() => {
 	const url = props.candidate.resume_attachment;
 	return url && /\.pdf$/i.test(url) ? url : null;
+});
+
+// A resume link without a file (a spreadsheet import) shows inline when it can:
+// a Google Drive file or Google Doc through Google's own preview page, which shows it to
+// whoever Google lets open it, and an https link to a PDF as it is. Nothing is
+// downloaded or stored. Any other link opens in a new tab.
+const GOOGLE_FILE =
+	/^https:\/\/(drive|docs)\.google\.com\/(?:file|document|presentation|spreadsheets)\/d\/([\w-]+)/;
+const GOOGLE_OPEN = /^https:\/\/drive\.google\.com\/(?:open|uc)\?(?:.*&)?id=([\w-]+)/;
+// Google's preview page is a web page, so it runs sandboxed. A PDF is shown by the
+// browser's own viewer, which Chrome refuses inside a sandboxed frame; being on another
+// site, it cannot reach this page either way.
+const linkPreview = computed<{ url: string; sandbox: boolean } | null>(() => {
+	const link = props.candidate.resume_link?.trim();
+	if (props.candidate.resume_attachment || !link) return null;
+	const file = link.match(GOOGLE_FILE);
+	if (file)
+		return {
+			url: link.slice(0, link.indexOf(file[2]) + file[2].length) + "/preview",
+			sandbox: true,
+		};
+	const open = link.match(GOOGLE_OPEN);
+	if (open) return { url: `https://drive.google.com/file/d/${open[1]}/preview`, sandbox: true };
+	return /^https:\/\/[^?#]+\.pdf(?:[?#].*)?$/i.test(link) ? { url: link, sandbox: false } : null;
 });
 // The attached file can be gone (deleted, or its storage moved): check it before the
 // preview shows, so the tab never embeds the server's "Not Found" page. Only the
@@ -77,28 +110,129 @@ const resumeUrl = computed(() => {
 });
 const offers = computed(() => props.interviews?.offers ?? []);
 
-// No resume yet: users who may edit the candidate upload one. Frappe's upload attaches
-// it to the candidate (private), then it becomes the resume, which reads it again for
-// the skills and the match.
 const RESUME_TYPES = ".pdf,.doc,.docx,.odt,.rtf,.txt";
+const canEditFile = computed(() => props.candidate.editable.includes("resume_attachment"));
+const canEditLink = computed(() => props.candidate.editable.includes("resume_link"));
 const savingResume = ref(false);
-async function useAsResume(file: { file_url?: string }) {
-	if (!file.file_url) return;
+async function setResume(
+	fieldname: "resume_attachment" | "resume_link",
+	value: string | null,
+	done: string
+) {
 	savingResume.value = true;
 	try {
 		await call("frappe.client.set_value", {
 			doctype: DocType.JOB_APPLICANT,
 			name: props.candidate.name,
-			fieldname: "resume_attachment",
-			value: file.file_url,
+			fieldname,
+			value,
 		});
-		toast.success("Resume added. Its skills and match update in a minute.");
+		toast.success(done);
 		refreshAll();
+		return true;
 	} catch (error) {
-		showError(error, "Could not add the resume");
+		showError(error, "Could not change the resume");
+		return false;
 	} finally {
 		savingResume.value = false;
 	}
+}
+function useAsResume(file: { file_url?: string }) {
+	if (!file.file_url) return;
+	setResume(
+		"resume_attachment",
+		file.file_url,
+		"Resume added. Its skills and match update in a minute."
+	);
+}
+
+// Resume link: a dialog with the address.
+const linkOpen = ref(false);
+const linkText = ref("");
+const linkValid = computed(() => {
+	const text = linkText.value.trim();
+	if (!text) return false;
+	try {
+		return ["http:", "https:"].includes(new URL(text).protocol);
+	} catch {
+		return false;
+	}
+});
+function editLink() {
+	linkText.value = props.candidate.resume_link ?? "";
+	linkOpen.value = true;
+}
+async function saveLink() {
+	if (await setResume("resume_link", linkText.value.trim(), "Resume link saved"))
+		linkOpen.value = false;
+}
+
+const removing = ref<"resume_attachment" | "resume_link" | null>(null);
+const REMOVE_TEXT = {
+	resume_attachment: {
+		title: "Remove the resume file?",
+		message:
+			"The file stays in the Documents tab, but it is no longer the candidate's resume.",
+		done: "Resume file removed",
+	},
+	resume_link: {
+		title: "Remove the resume link?",
+		message: "The candidate keeps their attached resume file, if they have one.",
+		done: "Resume link removed",
+	},
+};
+const removeOpen = computed({
+	get: () => removing.value !== null,
+	set: (open: boolean) => {
+		if (!open && !savingResume.value) removing.value = null;
+	},
+});
+async function remove() {
+	const field = removing.value;
+	if (field && (await setResume(field, null, REMOVE_TEXT[field].done))) removing.value = null;
+}
+
+function resumeMenu(openFileSelector: () => void) {
+	const file = props.candidate.resume_attachment;
+	const link = props.candidate.resume_link;
+	return [
+		...(canEditFile.value
+			? [
+					{
+						label: file ? "Replace resume file" : "Upload resume file",
+						icon: "lucide-upload",
+						onClick: openFileSelector,
+					},
+			  ]
+			: []),
+		...(canEditLink.value
+			? [
+					{
+						label: link ? "Edit resume link" : "Add resume link",
+						icon: "lucide-link",
+						onClick: editLink,
+					},
+			  ]
+			: []),
+		...(canEditFile.value && file
+			? [
+					{
+						label: "Remove resume file",
+						icon: "lucide-trash-2",
+						onClick: () => (removing.value = "resume_attachment"),
+					},
+			  ]
+			: []),
+		...(canEditLink.value && link
+			? [
+					{
+						label: "Remove resume link",
+						icon: "lucide-unlink",
+						onClick: () => (removing.value = "resume_link"),
+					},
+			  ]
+			: []),
+	];
 }
 </script>
 
@@ -167,15 +301,48 @@ async function useAsResume(file: { file_url?: string }) {
 		</div>
 
 		<SectionCard title="Resume">
-			<template v-if="resumeUrl && resumeFile !== 'checking'" #actions>
-				<Button icon-right="lucide-arrow-up-right" label="Open resume" :href="resumeUrl" />
+			<template
+				v-if="(resumeUrl && resumeFile !== 'checking') || canEditFile || canEditLink"
+				#actions
+			>
+				<Button
+					v-if="resumeUrl && resumeFile !== 'checking'"
+					icon-right="lucide-arrow-up-right"
+					label="Open resume"
+					:href="resumeUrl"
+				/>
+				<FileUploader
+					v-if="canEditFile || canEditLink"
+					:file-types="RESUME_TYPES"
+					:upload-args="{
+						doctype: DocType.JOB_APPLICANT,
+						docname: candidate.name,
+						private: true,
+					}"
+					@success="useAsResume"
+					@failure="(error: unknown) => showError(error, 'Could not upload the resume')"
+				>
+					<template #default="{ uploading, openFileSelector }">
+						<Dropdown :options="resumeMenu(openFileSelector)" align="end">
+							<Button
+								icon="lucide-ellipsis"
+								aria-label="Change the resume"
+								:loading="uploading || savingResume"
+							/>
+						</Dropdown>
+					</template>
+				</FileUploader>
 			</template>
 			<div v-if="resumeFile === 'checking'" class="flex justify-center py-10">
 				<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the resume" />
 			</div>
 			<p v-else-if="resumeFile === 'missing'" class="text-ink-gray-5">
-				The resume file could not be found. It may have been moved or deleted; attach it
-				again on the candidate.
+				The resume file could not be found. It may have been moved or deleted;
+				{{
+					canEditFile
+						? "replace it from the menu above."
+						: "ask someone who can edit the candidate to attach it again."
+				}}
 			</p>
 			<iframe
 				v-else-if="resumePreview"
@@ -183,6 +350,27 @@ async function useAsResume(file: { file_url?: string }) {
 				:title="`Resume of ${candidate.applicant_name}`"
 				class="h-[45rem] w-full rounded-4 border border-outline-gray-1"
 			/>
+			<div v-else-if="linkPreview" class="flex flex-col gap-2">
+				<p class="text-p-sm text-ink-gray-5">
+					Shown from the resume link, not stored with the candidate. If it does not show,
+					the link may need access: use Open resume.
+				</p>
+				<iframe
+					v-if="linkPreview.sandbox"
+					:src="linkPreview.url"
+					:title="`Resume of ${candidate.applicant_name}`"
+					class="h-[45rem] w-full rounded-4 border border-outline-gray-1"
+					referrerpolicy="no-referrer"
+					sandbox="allow-scripts allow-same-origin allow-popups"
+				/>
+				<iframe
+					v-else
+					:src="linkPreview.url"
+					:title="`Resume of ${candidate.applicant_name}`"
+					class="h-[45rem] w-full rounded-4 border border-outline-gray-1"
+					referrerpolicy="no-referrer"
+				/>
+			</div>
 			<p
 				v-else-if="candidate.resume_attachment || candidate.resume_link"
 				class="text-ink-gray-5"
@@ -192,7 +380,7 @@ async function useAsResume(file: { file_url?: string }) {
 			<div v-else class="flex flex-wrap items-center gap-3">
 				<p class="text-ink-gray-5">No resume attached.</p>
 				<FileUploader
-					v-if="candidate.can_write"
+					v-if="canEditFile"
 					:file-types="RESUME_TYPES"
 					:upload-args="{
 						doctype: DocType.JOB_APPLICANT,
@@ -213,5 +401,53 @@ async function useAsResume(file: { file_url?: string }) {
 				</FileUploader>
 			</div>
 		</SectionCard>
+
+		<Dialog v-model:open="linkOpen" title="Resume link" :dismissible="!savingResume">
+			<Dialog.Description class="-mt-2 mb-3 text-p-base text-ink-gray-6">
+				A link to the resume on another site, such as Google Drive. It opens from here; the
+				file is not stored with the candidate.
+			</Dialog.Description>
+			<TextInput
+				v-model="linkText"
+				type="url"
+				placeholder="https://"
+				aria-label="Resume link"
+				@keydown.enter="linkValid && saveLink()"
+			/>
+			<template #actions>
+				<div class="flex justify-end gap-2">
+					<Button label="Cancel" :disabled="savingResume" @click="linkOpen = false" />
+					<Button
+						variant="solid"
+						label="Save"
+						:loading="savingResume"
+						:disabled="!linkValid"
+						@click="saveLink"
+					/>
+				</div>
+			</template>
+		</Dialog>
+
+		<Dialog
+			v-model:open="removeOpen"
+			:title="removing ? REMOVE_TEXT[removing].title : ''"
+			:dismissible="!savingResume"
+		>
+			<Dialog.Description class="-mt-2 text-p-base text-ink-gray-6">
+				{{ removing ? REMOVE_TEXT[removing].message : "" }}
+			</Dialog.Description>
+			<template #actions>
+				<div class="flex justify-end gap-2">
+					<Button label="Keep it" :disabled="savingResume" @click="removeOpen = false" />
+					<Button
+						variant="solid"
+						theme="red"
+						label="Remove"
+						:loading="savingResume"
+						@click="remove"
+					/>
+				</div>
+			</template>
+		</Dialog>
 	</div>
 </template>

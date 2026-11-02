@@ -13,6 +13,7 @@ import {
 	Tabs,
 	TabTrigger,
 	toast,
+	Tooltip,
 } from "frappe-ui";
 import PageMessage from "../../components/PageMessage.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
@@ -30,6 +31,8 @@ import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import { DocType, JobApplicantStatus } from "../../constants";
 import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
 import { canWrite } from "../../data/boot";
+import { candidateRoute } from "../../data/candidates";
+import { useListNeighbors, type Neighbor } from "./utils/neighbors";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
@@ -58,7 +61,30 @@ const activityKey = ref(0);
 // Bumped by Refresh: the open tab mounts again and reloads quietly (its cached rows stay).
 const tabsKey = ref(0);
 
-/** Refresh: the candidate, the interviews and the open tab. */
+// Previous and Next: the candidates around this one in the list it was opened from, with that list's filters and sort (`?list=` and `?i=`, set by the Candidates list and board). Without them the buttons are hidden.
+const list = computed<Record<string, unknown> | null>(() => {
+	const value = route.query.list;
+	if (typeof value !== "string") return null;
+	try {
+		const parsed = JSON.parse(value);
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
+});
+const neighbors = useListNeighbors(
+	list,
+	computed(() => Number(route.query.i) || 0),
+	name
+);
+/** Open a neighbor on the same tab, keeping the list. */
+function step(to: Neighbor | null | undefined) {
+	if (!to || !list.value) return;
+	const target = candidateRoute(to.name, { params: list.value, index: to.index });
+	const tabQuery = route.query.tab ? { tab: route.query.tab } : {};
+	router.push({ ...target, query: { ...target.query, ...tabQuery } });
+}
+
 function refresh() {
 	tabsKey.value++;
 	activityKey.value++;
@@ -220,8 +246,6 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 
 <template>
 	<PageHeader>
-		<!-- The trail depends on the candidate's job, so it waits for the candidate.
-		     A fallback trail first would change under the user (flicker). -->
 		<Breadcrumbs v-if="candidate.data || candidate.error" :items="breadcrumbs" />
 		<span
 			v-else
@@ -229,6 +253,54 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 			aria-hidden="true"
 		/>
 		<div class="flex items-center gap-2">
+			<div v-if="list" class="flex items-center gap-1">
+				<Button
+					v-if="neighbors.moreBefore.value"
+					icon-left="lucide-chevron-left"
+					label="Load previous 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadPrevious()"
+				/>
+				<Tooltip
+					v-else
+					:text="
+						neighbors.previous.value
+							? `Previous: ${neighbors.previous.value.applicant_name}`
+							: 'First candidate of the list'
+					"
+				>
+					<Button
+						icon="lucide-chevron-left"
+						aria-label="Previous candidate"
+						:loading="neighbors.loading.value && !neighbors.previous.value"
+						:disabled="!neighbors.previous.value"
+						@click="step(neighbors.previous.value)"
+					/>
+				</Tooltip>
+				<Button
+					v-if="neighbors.moreAfter.value"
+					icon-right="lucide-chevron-right"
+					label="Load next 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadNext()"
+				/>
+				<Tooltip
+					v-else
+					:text="
+						neighbors.next.value
+							? `Next: ${neighbors.next.value.applicant_name}`
+							: 'Last candidate of the list'
+					"
+				>
+					<Button
+						icon="lucide-chevron-right"
+						aria-label="Next candidate"
+						:loading="neighbors.loading.value && !neighbors.next.value"
+						:disabled="!neighbors.next.value"
+						@click="step(neighbors.next.value)"
+					/>
+				</Tooltip>
+			</div>
 			<RefreshButton :refresh="refresh" />
 			<Button
 				v-if="candidate.data?.can_email && candidate.data.email_id"
@@ -242,7 +314,6 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				label="Schedule interview"
 				:route="scheduleTo"
 			/>
-			<!-- The More menu is the header's last item, with the subtle background. -->
 			<Dropdown :options="moreActions" align="end">
 				<Button icon="lucide-ellipsis" aria-label="More actions" />
 			</Dropdown>
@@ -284,10 +355,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 			/>
 		</aside>
 
-		<!-- Vertical scroll only: a wide child (the journey) scrolls inside itself, so a
-		     text selection cannot drag the column sideways into empty space. -->
 		<main class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
-			<!-- Pinned to the top of the column; the tabs and their content scroll under it. -->
 			<CandidateJourney
 				:journey="candidate.data.journey"
 				:applied="candidate.data.creation"

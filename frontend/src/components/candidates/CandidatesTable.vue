@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import UserAvatar from "../UserAvatar.vue";
+import MatchAvatar from "./MatchAvatar.vue";
+import StageBadge from "./StageBadge.vue";
 import TableFooter from "../TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../DataTable.vue";
 import StatusBadge from "../StatusBadge.vue";
 import NextStep from "./NextStep.vue";
 import {
 	candidateRoute,
-	GOOD_MATCH,
+	candidateSubtitle,
 	type Candidate,
 	type Candidates,
 } from "../../data/candidates";
@@ -38,7 +40,6 @@ const ALL_COLUMNS: DataTableColumn[] = [
 	{ key: "candidate", label: "Candidate", width: "minmax(11.875rem,1.7fr)" },
 	{ key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
 	{ key: "stage", label: "Stage", width: "9.5rem" },
-	{ key: "match", label: "Match", width: "5.5rem", align: "right" },
 	{ key: "status", label: "Status", width: "9.5rem" },
 	{ key: "source", label: "Source", width: "8rem" },
 	{ key: "applied", label: "Applied", width: "7rem" },
@@ -50,8 +51,9 @@ const columns = computed(() =>
 	ALL_COLUMNS.filter((column) => !props.hiddenColumns.includes(column.key))
 );
 
-function rowRoute(row: Candidate) {
-	return candidateRoute(row.name);
+// The row's link carries the list, so the Candidate page can step to the next one.
+function rowRoute(row: Candidate, index: number) {
+	return candidateRoute(row.name, { params: props.params, index });
 }
 
 const pageLength = ref(20);
@@ -120,35 +122,26 @@ defineExpose({
 		>
 			<template #cell="{ column, row }">
 				<span v-if="column.key === 'candidate'" class="flex min-w-0 items-center gap-2">
-					<UserAvatar :label="row.applicant_name" size="md" />
+					<MatchAvatar :label="row.applicant_name" :score="row.match_score" />
 					<span class="flex min-w-0 flex-col gap-0.5">
 						<span class="truncate font-medium text-ink-gray-9">{{
 							row.applicant_name
 						}}</span>
-						<span v-if="row.designation" class="truncate text-xs text-ink-gray-5">{{
-							row.designation
-						}}</span>
+						<span
+							v-if="candidateSubtitle(row)"
+							class="truncate text-xs text-ink-gray-5"
+							:title="candidateSubtitle(row) ?? undefined"
+							>{{ candidateSubtitle(row) }}</span
+						>
 					</span>
 				</span>
 				<span v-else-if="column.key === 'role'" class="truncate text-ink-gray-8">
 					{{ row.job_title || "—" }}
 				</span>
-				<span v-else-if="column.key === 'stage'" class="truncate text-ink-gray-8">
-					{{ row.stage || "—" }}
-				</span>
-				<span
-					v-else-if="column.key === 'match'"
-					class="tabular-nums"
-					:class="
-						row.match_score == null
-							? 'text-ink-gray-4'
-							: row.match_score >= GOOD_MATCH
-							? 'text-ink-green-7'
-							: 'text-ink-gray-8'
-					"
-				>
-					{{ row.match_score == null ? "—" : `${Math.round(row.match_score)}%` }}
-				</span>
+				<template v-else-if="column.key === 'stage'">
+					<StageBadge v-if="row.stage" :stage="row.stage" :kind="row.stage_kind" />
+					<span v-else class="text-ink-gray-4">—</span>
+				</template>
 				<StatusBadge
 					v-else-if="column.key === 'status'"
 					:doctype="DocType.JOB_APPLICANT"

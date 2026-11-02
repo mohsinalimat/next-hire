@@ -101,7 +101,6 @@ APPLICANT_FIELDS = [
 	"custom_nh_match_details",
 	"custom_nh_current_title",
 	"custom_nh_current_company",
-	"custom_nh_linkedin",
 	"custom_nh_previous_application",
 	"custom_nh_rejection_reason",
 	"custom_nh_assignment_deadline",
@@ -109,7 +108,7 @@ APPLICANT_FIELDS = [
 ]
 
 # Profile fields Next Hire adds, sent under their field names (the panel edits them in place).
-PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company", "custom_nh_linkedin")
+PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company")
 
 
 # Sent only to users who may email the candidate. See `get_candidate`.
@@ -127,6 +126,9 @@ EDITABLE_FIELDS = (
 	"source",
 	"source_name",
 	*PROFILE_FIELDS,
+	# The Overview tab's resume menu: upload, replace or remove the file, set or clear the link.
+	"resume_attachment",
+	"resume_link",
 )
 
 
@@ -819,10 +821,12 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 			"average_rating",
 			"feedback",
 			"creation",
+			"amended_from",
 		],
 		filters=[["interview", "in", interview_names], SUBMITTED],
 		order_by="creation asc",
 	)
+	first_submitted = _first_submitted(rows)
 	skills = {}
 	if rows:
 		for skill in frappe.get_list(
@@ -847,11 +851,38 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 				"answers": answers.get(row.name, []),
 				"rating": _stars(row.average_rating),
 				"comment": unescape(strip_html(row.feedback or "")).strip() or None,
-				"submitted_on": row.creation,
+				# An edit cancels and amends the feedback: the first submit, and the edit.
+				"submitted_on": first_submitted.get(row.name, row.creation),
+				"edited_on": row.creation if row.amended_from else None,
 				"skills": skills.get(row.name, []),
 			}
 		)
 	return feedback
+
+
+# Edits of one feedback followed back to the first submit. A panelist edits a few times at most.
+MAX_AMENDMENTS = 20
+
+
+def _first_submitted(rows: list[frappe._dict]) -> dict[str, str]:
+	"""When each edited feedback was first submitted: the creation of the first version
+	in its chain of amendments (cancelled feedback the user's own feedback amends).
+	Read without permissions: only the dates of earlier versions of readable feedback."""
+	first = {row.name: row.amended_from for row in rows if row.amended_from}
+	created = {}
+	for _step in range(MAX_AMENDMENTS):
+		pending = {older for older in first.values() if older and older not in created}
+		if not pending:
+			break
+		for older in frappe.get_all(
+			INTERVIEW_FEEDBACK,
+			fields=["name", "creation", "amended_from"],
+			filters={"name": ["in", list(pending)]},
+		):
+			created[older.name] = older.creation
+			if older.amended_from:
+				first.update({name: older.amended_from for name, at in first.items() if at == older.name})
+	return {name: created[at] for name, at in first.items() if at in created}
 
 
 def _offers(name: str) -> list[dict]:

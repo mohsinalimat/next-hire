@@ -164,6 +164,8 @@ doc_events = {
 	"Job Opening": {
 		"validate": "next_hire.pipeline.validate_job_opening",
 		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
+		"on_update": "next_hire.resume.on_job_update",
+		"on_update_after_submit": "next_hire.resume.on_job_update",
 	},
 	"Job Applicant": {
 		"after_insert": "next_hire.referrals.create_referral",

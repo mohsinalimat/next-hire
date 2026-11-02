@@ -46,6 +46,7 @@ STAFFING_PLAN = "Staffing Plan"
 STAFFING_PLAN_DETAIL = "Staffing Plan Detail"
 DESIGNATION = "Designation"
 DESIGNATION_SKILL = "Designation Skill"
+REQUIRED_SKILLS_FIELD = "custom_nh_required_skills"
 SKILL = "Skill"
 BRANCH = "Branch"
 INTERVIEW_TYPE = "Interview Type"
@@ -157,7 +158,7 @@ DOCSTATUS_CANCELLED = 2
 EVENT_ATTENDING = "Yes"
 # Job Opening priority that shows the Urgent badge.
 PRIORITY_URGENT = "Urgent"
-# Job Opening custom_nh_job_type values. A site can add its own (careers adds Campus).
+# Job Opening custom_nh_job_type values. A site can add its own with a property setter.
 JOB_TYPES = ("Public", "Private")
 JOB_TYPE_DEFAULT = "Public"
 # Next Hire Settings stage_email_mode values.

@@ -9,6 +9,7 @@ import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { sendReminder, useHomeCall, type PendingFeedback } from "../utils/api";
 import { evaluationRoute } from "../utils/routes";
 import { plural } from "../../../data/format";
+import { boot } from "../../../data/boot";
 
 const feedback = useHomeCall<PendingFeedback>("get_pending_feedback", () => ({ limit: 5 }));
 // Remind emails the panel member, so it asks first.
@@ -76,7 +77,7 @@ function late(days: number): string {
 						</span>
 					</span>
 					<Button
-						v-if="feedback.data?.can_remind"
+						v-if="feedback.data?.can_remind && row.interviewer.user !== boot.user"
 						class="relative shrink-0"
 						label="Remind"
 						icon-left="lucide-bell-ring"

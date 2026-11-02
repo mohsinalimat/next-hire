@@ -79,7 +79,7 @@ function meta(card: LibrarySkill): string {
 			{{
 				search
 					? `No skill matches "${search}".`
-					: "No skills yet. Add them in Setup, Skills."
+					: "No skills yet. Add them in Setup, Skill."
 			}}
 		</p>
 		<div

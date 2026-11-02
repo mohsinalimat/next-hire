@@ -6,7 +6,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import { useCall } from "frappe-ui";
+import { frappeRequest, useCall } from "frappe-ui";
 import { errorMessage, showError } from "./notify";
 
 export const API = "/api/v2/method/";
@@ -66,6 +66,21 @@ export function queryParams(
         : value;
   }
   return encoded;
+}
+
+/**
+ * Calls a read-only method once, with GET, and returns its answer. frappe-ui's `call`
+ * always POSTs, which a method whitelisted with `methods=["GET"]` refuses ("Not permitted").
+ */
+export function getCall<T>(
+  method: string,
+  params: Record<string, unknown> = {}
+): Promise<T> {
+  return frappeRequest<T>({
+    url: method,
+    method: "GET",
+    params: queryParams(params),
+  });
 }
 
 /**

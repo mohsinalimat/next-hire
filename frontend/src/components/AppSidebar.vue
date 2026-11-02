@@ -124,7 +124,6 @@ const SECTION_ICONS: Record<string, string> = {
 	Planning: "lucide-calendar-range",
 	Analytics: "lucide-chart-column",
 	Setup: "lucide-wrench",
-	"Frappe Appointment": "lucide-calendar-check",
 };
 const COLLAPSED_BY_DEFAULT = ["Setup"];
 const collapsed = ref<Record<string, boolean>>(readCollapsed());

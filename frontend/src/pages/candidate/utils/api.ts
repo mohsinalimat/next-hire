@@ -53,10 +53,9 @@ export type Candidate = {
   designation: string | null;
   /** The Job Opening name. */
   job_title: string | null;
-  /** The candidate's job and company now, and their LinkedIn profile (Add candidate fills them). */
+  /** The candidate's job and company now (Add candidate fills them). */
   custom_nh_current_title: string | null;
   custom_nh_current_company: string | null;
-  custom_nh_linkedin: string | null;
   status: string;
   source: string | null;
   source_name: string | null;
@@ -165,7 +164,10 @@ export type Feedback = {
   }[];
   rating: number | null;
   comment: string | null;
+  /** When the feedback was first submitted. */
   submitted_on: string;
+  /** When it was last edited, or null when it was never changed after submitting. */
+  edited_on: string | null;
   skills: { skill: string; rating: number | null }[];
 };
 

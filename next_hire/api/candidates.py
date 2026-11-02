@@ -88,6 +88,8 @@ FIELDS = [
 	"name",
 	"applicant_name",
 	"designation",
+	"custom_nh_current_title",
+	"custom_nh_current_company",
 	"job_title",
 	"status",
 	"custom_nh_stage",
@@ -117,25 +119,59 @@ def get_candidates(
 	status (the parameter or a Filter menu row), the active candidates (not Accepted or
 	Rejected). With `overdue`, only candidates past their stage's time limit."""
 	check_read(JOB_APPLICANT)
-	if sort not in SORTS:
-		frappe.throw(_("Unknown sort: {0}").format(sort))
-	if order not in ORDERS:
-		frappe.throw(_("Unknown order: {0}").format(order))
-
 	limit = page_size(limit, MAX_LIST_ROWS)
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=FIELDS,
 		filters=_list_filters(job, status, conditions, overdue, search),
 		or_filters=_search_filters(search),
-		# The name breaks ties, so pages never repeat or skip a candidate.
-		order_by=f"{SORTS[sort]} {order}, name {order}",
+		order_by=_order_by(sort, order),
 		start=max(cint(offset), 0),
 		# One row more than the page tells whether a next page exists, without a COUNT.
 		limit=limit + 1,
 	)
 	page = paged(rows, limit)
 	return {**page, "rows": _rows(page["rows"])}
+
+
+# Names one `get_candidate_names` call returns at most.
+MAX_NAME_PAGE = 50
+
+
+@frappe.whitelist(methods=["GET"])
+def get_candidate_names(
+	job: str | None = None,
+	status: str | None = None,
+	search: str | None = None,
+	conditions: str | list | None = None,
+	sort: str = "last_activity",
+	order: str = "desc",
+	overdue: bool = False,
+	start: int = 0,
+	limit: int = 20,
+) -> list[dict]:
+	"""A page of a list's candidates, names only, with the same filters and sort as
+	`get_candidates`. The Candidate page's Previous and Next read the list it was opened
+	from a page at a time, and step through a page without asking again."""
+	check_read(JOB_APPLICANT)
+	return frappe.get_list(
+		JOB_APPLICANT,
+		fields=["name", "applicant_name"],
+		filters=_list_filters(job, status, conditions, overdue, search),
+		or_filters=_search_filters(search),
+		order_by=_order_by(sort, order),
+		start=max(cint(start), 0),
+		limit=page_size(limit, MAX_NAME_PAGE),
+	)
+
+
+def _order_by(sort: str, order: str) -> str:
+	if sort not in SORTS:
+		frappe.throw(_("Unknown sort: {0}").format(sort))
+	if order not in ORDERS:
+		frappe.throw(_("Unknown order: {0}").format(order))
+	# The name breaks ties, so pages never repeat or skip a candidate.
+	return f"{SORTS[sort]} {order}, name {order}"
 
 
 @frappe.whitelist(methods=["GET"])
@@ -227,7 +263,9 @@ def get_job_options(search: str | None = None, selected: str | None = None, limi
 def _rows(rows: list[frappe._dict]) -> list[dict]:
 	names = [row.name for row in rows]
 	steps = _next_steps(names)
-	limits = _time_limits({row.job_title for row in rows if row.job_title})
+	jobs = {row.job_title for row in rows if row.job_title}
+	limits = _time_limits(jobs)
+	kinds = _stage_kinds(jobs)
 	now = now_datetime()
 	titles = _job_titles({row.job_title for row in rows})
 	owners = {row.name: first_assignee(row._assign) for row in rows}
@@ -237,10 +275,14 @@ def _rows(rows: list[frappe._dict]) -> list[dict]:
 			"name": row.name,
 			"applicant_name": row.applicant_name,
 			"designation": row.designation,
+			"current_title": row.custom_nh_current_title,
+			"current_company": row.custom_nh_current_company,
 			"job_opening": row.job_title,
 			"job_title": titles.get(row.job_title) or row.job_title,
 			"status": row.status,
 			"stage": row.custom_nh_stage,
+			# What the stage is in the job's pipeline, for its badge color: "first", "interview" or "step".
+			"stage_kind": kinds.get((row.job_title, row.custom_nh_stage)) if row.custom_nh_stage else None,
 			# A Percent column stores "no score" as 0: a score counts only with its details.
 			"match_score": row.custom_nh_match_score if row.custom_nh_match_details else None,
 			# Days past the stage's time limit, or None when in time or without a limit.
@@ -379,6 +421,27 @@ def _time_limits(jobs) -> dict[tuple[str, str], int]:
 			},
 		)
 	}
+
+
+def _stage_kinds(jobs) -> dict[tuple[str, str], str]:
+	"""What each stage is in its job's pipeline, by (job, stage): the job's first stage
+	("first", where new candidates start), a stage with an Interview Type ("interview"),
+	or another step such as screening or an assignment ("step"). Read without
+	permissions, like the time limits: only the jobs' stage settings."""
+	jobs = [job for job in jobs if job]
+	if not jobs:
+		return {}
+	kinds, started = {}, set()
+	for row in frappe.get_all(
+		JOB_OPENING_STAGE,
+		fields=["parent", "stage", "interview_type", "idx"],
+		filters={"parent": ["in", jobs], "parenttype": JOB_OPENING, "parentfield": "custom_nh_stages"},
+		order_by="idx asc",
+	):
+		first = row.parent not in started
+		started.add(row.parent)
+		kinds[(row.parent, row.stage)] = "first" if first else ("interview" if row.interview_type else "step")
+	return kinds
 
 
 def _overdue_filter(job: str | None):

@@ -20,7 +20,7 @@ The form comes from `next_hire.api.records` (`get_record_form`, `save_record`, `
 
 ## Frontend
 
-- Header: "Setup" (the section) and New staffing plan (users who can create one). "Staffing plans" is the title on the left of the toolbar row.
+- Header: "Setup" (the section) and New Staffing Plan (users who can create one). "Staffing Plan", the doctype's name, is the title on the left of the toolbar row.
 - Under it search (`?q=`, the plan name or department), Refresh, the status menu (`?state=`: All plans, Draft, Submitted, Cancelled) and Filter with every field Desk's filter offers ([docs/frontend.md](../../../../docs/frontend.md#filters)).
 - Columns: Plan (with the department, or the company), Period, Designations, Positions, Budget, Jobs, Status, Last updated. Numbers are right-aligned. The footer has the page sizes, Load More and the count.
 - A row opens the plan in the shared record dialog (`components/setup/RecordDialog.vue`). `?open=<name>` opens it from a link (the Job page's Hiring plan tab), then leaves the URL.

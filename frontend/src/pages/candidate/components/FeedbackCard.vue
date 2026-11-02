@@ -3,13 +3,12 @@ import { computed, ref, watch } from "vue";
 import { Badge, Button } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import VerdictBadge from "./evaluation/VerdictBadge.vue";
-import { relativeTime } from "../../../data/format";
+import { longDate, relativeTime } from "../../../data/format";
 import { RESULT_THEMES, type Feedback } from "../utils/api";
 
 const props = withDefaults(
 	defineProps<{
 		feedback: Feedback;
-		/** The interview, shown under the reviewer's name. */
 		interview?: string | null;
 		open?: boolean;
 	}>(),
@@ -17,7 +16,6 @@ const props = withDefaults(
 );
 
 const expanded = ref(props.open);
-// "Expand all" and "Collapse all" on the Interview tab.
 watch(
 	() => props.open,
 	(value) => (expanded.value = value)
@@ -48,7 +46,14 @@ const sections = computed(() => {
 				</span>
 				<span class="truncate text-sm text-ink-gray-5">
 					{{ interview ? `${interview} · ` : "" }}Submitted
-					{{ relativeTime(feedback.submitted_on) }}
+					{{ relativeTime(feedback.submitted_on)
+					}}<span
+						v-if="feedback.edited_on"
+						class="text-ink-amber-8"
+						:title="`Changed after submitting, on ${longDate(feedback.edited_on)}`"
+					>
+						· Edited {{ relativeTime(feedback.edited_on) }}</span
+					>
 				</span>
 			</span>
 			<VerdictBadge v-if="feedback.recommendation" :verdict="feedback.recommendation" />

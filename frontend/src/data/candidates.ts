@@ -1,6 +1,7 @@
 import { useCachedCall } from "./call";
 import type { Person } from "./people";
 import type { SortOption } from "./sort";
+import type { StageKind } from "./status";
 
 const API = "next_hire.api.candidates.";
 
@@ -23,12 +24,17 @@ export type Candidate = {
   name: string;
   applicant_name: string;
   designation: string | null;
+  /** The candidate's job and company now. */
+  current_title: string | null;
+  current_company: string | null;
   job_opening: string | null;
   job_title: string | null;
   status: string;
   source: string | null;
   /** The candidate's stage in their job's pipeline. */
   stage: string | null;
+  /** What that stage is in the pipeline, for its badge color (`STAGE_THEMES`). */
+  stage_kind: StageKind | null;
   /** How well the resume matches the job, 0 to 100; null when nothing could score it. */
   match_score: number | null;
   /** Days past the stage's time limit; null when in time or without a limit. */
@@ -38,6 +44,21 @@ export type Candidate = {
   next_step: NextStep | null;
   owner: Person | null;
 };
+
+/** The line under a candidate's name: their job and company now ("Product Manager at
+ * Acme"), else the designation they applied for. */
+export function candidateSubtitle(row: Candidate): string | null {
+  const { current_title: title, current_company: company } = row;
+  if (title && company) return `${title} at ${company}`;
+  return title || company || row.designation;
+}
+
+/** The color of a match score on the Candidates list and board, as on the design boards:
+ * green from 80%, amber from 65%, else gray. */
+export function matchTier(score: number): "green" | "amber" | "gray" {
+  if (score >= 80) return "green";
+  return score >= 65 ? "amber" : "gray";
+}
 
 /** A match at or above this percent shows green. */
 export const GOOD_MATCH = 70;
@@ -78,9 +99,43 @@ export const SORTS: readonly SortOption<SortValue>[] = [
 ];
 
 /** The Candidate page of a Job Applicant. */
-export function candidateRoute(name: string) {
-  return { name: "Candidate", params: { name } };
+/**
+ * The list a candidate was opened from: its filters and sort (`get_candidates`'s
+ * parameters), and the row's place in it. The Candidate page steps through the same
+ * list with Previous and Next (`get_candidate_names`, a page at a time).
+ */
+export type CandidateList = { params: Record<string, unknown>; index: number };
+
+/** The `get_candidates` parameters a list keeps in the candidate's URL (`?list=`). */
+const LIST_PARAMS = [
+  "job",
+  "status",
+  "search",
+  "conditions",
+  "sort",
+  "order",
+  "overdue",
+];
+
+export function candidateRoute(
+  name: string,
+  list?: CandidateList
+): { name: string; params: { name: string }; query?: Record<string, string> } {
+  const route = { name: "Candidate", params: { name } };
+  if (!list) return route;
+  const params = Object.fromEntries(
+    LIST_PARAMS.filter(
+      (key) => list.params[key] != null && list.params[key] !== ""
+    ).map((key) => [key, list.params[key]])
+  );
+  return {
+    ...route,
+    query: { list: JSON.stringify(params), i: String(list.index) },
+  };
 }
+
+/** GET a list's parameters, `start` and `limit`: a page of its candidates, names only. */
+export const GET_CANDIDATE_NAMES = API + "get_candidate_names";
 
 /**
  * Where a panelist evaluates an interview: the candidate's Evaluation tab with the

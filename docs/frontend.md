@@ -70,7 +70,7 @@ Rule: every tab, filter, search, sort, date range and view a page offers lives i
 | Candidates | `job`, `stage` (the status menu), `view` (list, board), `q`, `filters`, `sort` |
 | Job | `tab` (pipeline, plan, posting), and on Pipeline `view` (board, list), `q`, `stage`, `sort` |
 | Candidate | `tab` (overview, documents, interview, evaluation, activity), `interview` (the interview open on the Interview tab), `rounds` (all, panel, attention: the Interview tab's round filter). `evaluate` opens the Evaluate modal for that interview and then leaves the URL (the scorecard link) |
-| Staffing plans, Setup pages | `q`, `state` (Staffing plans: draft, submitted, cancelled), `filters`, `sort` (Setup pages). `open` opens a record's dialog and then leaves the URL |
+| Staffing Plan, Setup pages | `q`, `state` (Staffing plans: draft, submitted, cancelled), `filters`, `sort` (Setup pages). `open` opens a record's dialog and then leaves the URL |
 
 ## Wait states and errors
 
@@ -214,6 +214,7 @@ When you copy markup from Frappe CRM or Helpdesk, map the old names: `rounded` â
 
 - Use the frappe-ui type scale as it is: `text-xs` to `text-xl` for UI text, `text-p-*` for paragraphs, and the weights `font-medium` and `font-semibold`. The scale sets line height and letter spacing, so do not add `leading-*` or `tracking-*`, and do not use `font-bold`.
 - A page title is an `h1` in `text-xl font-semibold`. Section and card titles are `text-base font-medium`.
+- A page that lists one doctype's records (Setup pages, Staffing Plan) is named exactly as the doctype, as Desk names it: "Branch", not "Branches"; "Interview Type", not "Interview types". The sidebar, title, New button, search box, empty state and record dialog all read the doctype, with no separate label.
 - A large number is `text-3xl font-semibold` (Dashboard KPIs, the evaluation score) and never larger.
 
 ## Board

@@ -82,7 +82,7 @@ async function run(action: NonNullable<typeof busy.value>, work: () => Promise<v
 		// Other pages may show this record (a stage, a type): bring them up to date.
 		refreshAll();
 	} catch (error) {
-		showError(error, `Could not ${action} the ${props.label.toLowerCase()}`);
+		showError(error, `Could not ${action} the ${props.label}`);
 	} finally {
 		busy.value = null;
 	}
@@ -144,7 +144,7 @@ function remove() {
 <template>
 	<Dialog
 		v-model:open="open"
-		:title="isNew ? `New ${label.toLowerCase()}` : current ?? ''"
+		:title="isNew ? `New ${label}` : current ?? ''"
 		size="4xl"
 		:dismissible="!busy"
 	>
@@ -157,20 +157,14 @@ function remove() {
 		</Dialog.Description>
 
 		<div v-if="form.pending" class="flex h-80 items-center justify-center">
-			<Spinner
-				class="size-5 text-ink-gray-5"
-				:aria-label="`Loading the ${label.toLowerCase()}`"
-			/>
+			<Spinner class="size-5 text-ink-gray-5" :aria-label="`Loading the ${label}`" />
 		</div>
 		<p v-else-if="!form.data" class="py-10 text-center text-p-base text-ink-gray-6">
-			{{ form.error?.message ?? `Could not open the ${label.toLowerCase()}.` }}
+			{{ form.error?.message ?? `Could not open the ${label}.` }}
 		</p>
 		<div v-else class="-m-1 flex max-h-[calc(100dvh-16rem)] flex-col overflow-y-auto p-1">
 			<SettingsField v-if="form.data.needs_name" label="Name" required class="mb-2">
-				<TextInput
-					v-model="newName"
-					:placeholder="`Name of the new ${label.toLowerCase()}`"
-				/>
+				<TextInput v-model="newName" :placeholder="`Name of the new ${label}`" />
 			</SettingsField>
 			<RecordFormBody
 				:groups="groups"
@@ -216,7 +210,7 @@ function remove() {
 						v-if="form.data?.can_cancel"
 						variant="ghost"
 						theme="red"
-						:label="`Cancel ${label.toLowerCase()}`"
+						:label="`Cancel ${label}`"
 						@click="confirming = 'cancel'"
 					/>
 					<span class="ml-auto text-sm text-ink-gray-5" aria-live="polite">

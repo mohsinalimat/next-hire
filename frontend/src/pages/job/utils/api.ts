@@ -31,11 +31,11 @@ export type Job = {
   status: string;
   priority: string | null;
   hiring_managers: Person[];
+  required_skills: string[];
   department: string | null;
   location: string | null;
   work_mode: string | null;
   employment_type: string | null;
-  /** Public or Private, or a type the site adds. */
   job_type: string | null;
   designation: string | null;
   company: string | null;

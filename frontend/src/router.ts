@@ -36,10 +36,10 @@ function recordPageRoute(page: SetupPage): RouteRecordRaw {
     component: () => import("./pages/setup/index.vue"),
     meta: {
       doctype: page.doctype,
-      title: page.plural,
+      title: page.doctype,
       fill: true,
       setup: page,
-      nav: { label: page.plural, icon: page.icon, section: page.section },
+      nav: { label: page.doctype, icon: page.icon, section: page.section },
     },
   };
 }
@@ -121,10 +121,10 @@ const routes: RouteRecordRaw[] = [
     component: () => import("./pages/staffing-plans/index.vue"),
     meta: {
       doctype: DocType.STAFFING_PLAN,
-      title: "Staffing plans",
+      title: DocType.STAFFING_PLAN,
       fill: true,
       nav: {
-        label: "Staffing plans",
+        label: DocType.STAFFING_PLAN,
         icon: "lucide-clipboard-list",
         section: "Planning",
       },

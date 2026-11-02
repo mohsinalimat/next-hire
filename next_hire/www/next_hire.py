@@ -70,6 +70,9 @@ def get_boot() -> dict:
 			"can_read": _permitted("read"),
 			"can_write": _permitted("write"),
 			"can_create": _permitted("create"),
+			"can_delete": _permitted("delete"),
+			"can_submit": _permitted("submit"),
+			"can_cancel": _permitted("cancel"),
 			# Interview times are in the site's time zone, whatever the browser's is.
 			"time_zone": get_system_timezone(),
 			# Optional apps Next Hire works with when they are installed.
@@ -81,4 +84,7 @@ def get_boot() -> dict:
 
 def _permitted(ptype: str) -> list[str]:
 	doctypes = (*APP_DOCTYPES, *frappe_appointment.app_doctypes())
+	if ptype in ("submit", "cancel"):
+		# Administrator passes every check; only submittable doctypes can be submitted.
+		doctypes = [doctype for doctype in doctypes if frappe.get_meta(doctype).is_submittable]
 	return [doctype for doctype in doctypes if frappe.has_permission(doctype, ptype)]
