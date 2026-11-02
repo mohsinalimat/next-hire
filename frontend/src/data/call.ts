@@ -31,6 +31,9 @@ export function refreshAll(): void {
   generation.value++;
 }
 
+/** How many times `refreshAll` ran, for state kept outside these calls to follow it. */
+export const refreshCount = computed(() => generation.value);
+
 function cacheKey(method: string, params: Record<string, unknown>): string {
   return `${method}:${JSON.stringify(params)}`;
 }

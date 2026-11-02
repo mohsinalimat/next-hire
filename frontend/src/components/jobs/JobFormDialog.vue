@@ -236,6 +236,8 @@ watch(values, () => (pendingSkills.value = null));
 function sameSkills(a: string[], b: string[]) {
 	return a.length === b.length && a.every((skill, index) => skill === b[index]);
 }
+// Each pick counts; only the latest pick's answer is used.
+let picks = 0;
 async function pickDesignation(name: string | null) {
 	if (!values.value) return;
 	const before = values.value.designation;
@@ -243,19 +245,22 @@ async function pickDesignation(name: string | null) {
 	pendingSkills.value = null;
 	if (!name || name === before) return;
 	if (!has("custom_nh_required_skills") || locked("custom_nh_required_skills")) return;
+	const pick = ++picks;
 	loadingSkills.value = true;
 	try {
 		const [skills, oldSkills] = await Promise.all([
 			getCall<string[]>(GET_DESIGNATION_SKILLS, { designation: name }),
 			before ? getCall<string[]>(GET_DESIGNATION_SKILLS, { designation: before }) : [],
 		]);
+		// Another designation was picked while these loaded: its own answer applies.
+		if (pick !== picks || values.value?.designation !== name) return;
 		const current = requiredSkills.value;
 		if (!current.length || sameSkills(current, oldSkills)) requiredSkills.value = skills;
 		else if (!sameSkills(current, skills)) pendingSkills.value = { designation: name, skills };
 	} catch (error) {
-		showError(error, "Could not load the designation's skills");
+		if (pick === picks) showError(error, "Could not load the designation's skills");
 	} finally {
-		loadingSkills.value = false;
+		if (pick === picks) loadingSkills.value = false;
 	}
 }
 function replaceSkills() {

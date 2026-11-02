@@ -6,7 +6,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from next_hire import setup
+from next_hire import resume, setup
 from next_hire.api import calendar, candidate, candidates, home
 from next_hire.constants import (
 	DESIGNATION_SKILL,
@@ -116,6 +116,23 @@ class TestSkillMatch(IntegrationTestCase):
 			patch("next_hire.resume.applicant_skills", return_value=["Java"]),
 		):
 			self.assertEqual(skill_match(applicant)["score"], 100)
+
+
+class TestRematch(IntegrationTestCase):
+	def test_a_run_stops_when_a_newer_one_was_asked_for(self):
+		key = resume._rematch_key("NH Test Job")
+		frappe.cache.set_value(key, "newer")
+		try:
+			with (
+				patch("next_hire.resume.frappe.get_all", return_value=["A", "B"]),
+				patch("next_hire.resume.process_applicant") as process,
+			):
+				resume.rematch_job("NH Test Job", revision="older")
+				process.assert_not_called()
+				resume.rematch_job("NH Test Job", revision="newer")
+				self.assertEqual(process.call_count, 2)
+		finally:
+			frappe.cache.delete_value(key)
 
 
 class TestReminders(IntegrationTestCase):

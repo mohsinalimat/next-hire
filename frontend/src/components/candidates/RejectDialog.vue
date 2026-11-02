@@ -5,6 +5,7 @@ import DialogBody from "../DialogBody.vue";
 import SettingsField from "../settings/SettingsField.vue";
 import { useCachedCall } from "../../data/call";
 import {
+	forgetCandidateLists,
 	GET_REJECTION_OPTIONS,
 	REJECT,
 	type RejectionOptions,
@@ -95,6 +96,7 @@ async function reject(sendEmail: boolean) {
 				result.failed.map((row) => `${row.name}: ${row.error}`).join(" "),
 				`Could not reject ${plural(result.failed.length, "candidate")}`
 			);
+		forgetCandidateLists();
 		emit("done", result.changed.length);
 		open.value = false;
 	} catch (error) {

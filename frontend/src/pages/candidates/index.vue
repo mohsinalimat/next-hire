@@ -16,6 +16,7 @@ import DebouncedInput from "../../components/DebouncedInput.vue";
 import CandidatesTable from "../../components/candidates/CandidatesTable.vue";
 import CandidateBoard from "../../components/candidates/CandidateBoard.vue";
 import {
+	forgetCandidateLists,
 	MAX_BULK_CANDIDATES,
 	SORTS,
 	useCandidatesCall,
@@ -195,6 +196,7 @@ function afterBulk() {
 }
 /** Refresh: the counts per status and the list or board on screen. */
 function refresh() {
+	forgetCandidateLists();
 	return Promise.all([stages.reload(), shown.value?.reload()]);
 }
 </script>

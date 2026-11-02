@@ -14,6 +14,7 @@ import {
 import SettingsField from "../../../components/settings/SettingsField.vue";
 import {
 	BULK_SCHEDULE,
+	forgetCandidateLists,
 	GET_BULK_OPTIONS,
 	type BulkOptions,
 	type BulkResult,
@@ -94,6 +95,7 @@ async function schedule() {
 				result.failed.map((row) => `${row.name}: ${row.error}`).join(" "),
 				`Could not schedule ${plural(result.failed.length, "candidate")}`
 			);
+		forgetCandidateLists();
 		emit("done", result.scheduled.length);
 		open.value = false;
 	} catch (error) {

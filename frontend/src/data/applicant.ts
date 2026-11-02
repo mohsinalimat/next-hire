@@ -1,6 +1,7 @@
 import { call, toast } from "frappe-ui";
 import { showError } from "./notify";
 import { DocType } from "../constants";
+import { forgetCandidateLists } from "./candidates";
 
 export async function setApplicantStatus(
   name: string,
@@ -13,6 +14,7 @@ export async function setApplicantStatus(
       fieldname: "status",
       value: status,
     });
+    forgetCandidateLists();
     return true;
   } catch (error) {
     showError(error, `Could not set the status to ${status}`);
@@ -42,6 +44,7 @@ export async function setApplicantStage(
     );
     if (result?.interview)
       toast.success(`Interview ${result.interview} created for ${stage}`);
+    forgetCandidateLists();
     return true;
   } catch (error) {
     showError(error, `Could not move the candidate to ${stage}`);

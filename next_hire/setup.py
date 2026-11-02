@@ -422,8 +422,12 @@ def after_install():
 	make_indexes()
 	store_settings_defaults()
 	# An install marks every patch as done without running it, so the jobs a site
-	# already has get their required skills here (the patch does it on existing installs).
+	# already has get their required skills here (the patch does it on existing installs),
+	# and their candidates are matched against them.
 	fill_required_skills()
+	from next_hire.resume import enqueue_rematch_all
+
+	enqueue_rematch_all()
 
 
 def after_migrate():
