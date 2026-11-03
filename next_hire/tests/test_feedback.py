@@ -162,6 +162,31 @@ class TestFeedbackReminders(IntegrationTestCase):
 		remind_log(interview, BOB)
 		self.assertNotIn(interview, self.due())
 
+	def test_a_failed_send_leaves_no_record_and_does_not_stop_the_others(self):
+		broken = make_interview(NOW.date(), "10:00:00", [ALICE])
+		working = make_interview(NOW.date(), "10:00:00", [BOB])
+
+		def send(template, emails, context, doctype, name, check_permission=True):
+			# What send_template writes first, before the email is queued.
+			remind_log(name, emails[0])
+			if name == broken:
+				raise frappe.OutgoingEmailError("SMTP is down")
+
+		frappe.db.set_single_value(HR_SETTINGS, "feedback_reminder_notification_template", TEMPLATE)
+		frappe.db.set_single_value(HR_SETTINGS, "send_interview_feedback_reminder", 1)
+		with (
+			patch("next_hire.feedback.now_datetime", return_value=NOW),
+			patch("next_hire.feedback.send_template", side_effect=send),
+			patch("next_hire.feedback.frappe.log_error"),
+		):
+			feedback.send_feedback_reminders()
+		logged = lambda name: frappe.db.exists(  # noqa: E731
+			COMMUNICATION, {"reference_name": name, "email_template": TEMPLATE}
+		)
+		# The failed one can be tried again on the next run; the other one was sent.
+		self.assertFalse(logged(broken))
+		self.assertTrue(logged(working))
+
 	def test_follows_the_hr_settings_switch(self):
 		interview = make_interview(NOW.date(), "10:00:00", [ALICE])
 		frappe.db.set_single_value(HR_SETTINGS, "feedback_reminder_notification_template", TEMPLATE)
@@ -216,19 +241,25 @@ class TestFeedbackAlerts(IntegrationTestCase):
 		self.assertEqual(mail["recipients"], [BOB])
 
 	def test_all_feedback_is_in_goes_out_once(self):
-		# Two panelists submit at once: both jobs see the whole panel in.
+		# The last two panelists submit at once: both jobs see the whole panel in.
 		alice = make_feedback(self.interview, ALICE, NOW)
 		bob = make_feedback(self.interview, BOB, NOW + timedelta(seconds=1))
-		self.assertEqual(self.alerts(alice), [])
 		(mail,) = self.alerts(bob)
 		self.assertIn("All feedback is in", mail["subject"])
-		self.assertEqual(mail["recipients"], [OWNER])
+		self.assertEqual(self.alerts(alice), [])
+		note = frappe.db.get_value(
+			"Comment", {"reference_doctype": INTERVIEW, "reference_name": self.interview}, "content"
+		)
+		self.assertEqual(note, f"{feedback.ALERT_NOTE} {OWNER}")
 
-	def test_an_edit_at_the_same_moment_does_not_stop_the_alert(self):
-		alice_first = make_feedback(self.interview, ALICE, NOW, docstatus=2)
-		make_feedback(self.interview, ALICE, NOW + timedelta(seconds=2), amended_from=alice_first)
-		bob = make_feedback(self.interview, BOB, NOW + timedelta(seconds=1))
-		(mail,) = self.alerts(bob)
+	def test_a_draft_submitted_last_still_sends_the_alert(self):
+		# Alice drafted first and submitted after Bob: her job is the one that sees all in.
+		alice = make_feedback(self.interview, ALICE, NOW - timedelta(hours=1))
+		frappe.db.set_value(INTERVIEW_FEEDBACK, alice, "docstatus", 0)
+		bob = make_feedback(self.interview, BOB, NOW)
+		self.assertEqual(self.alerts(bob), [])
+		frappe.db.set_value(INTERVIEW_FEEDBACK, alice, "docstatus", 1)
+		(mail,) = self.alerts(alice)
 		self.assertIn("All feedback is in", mail["subject"])
 
 	def test_a_decided_interview_sends_nothing(self):

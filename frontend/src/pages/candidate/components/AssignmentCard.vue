@@ -5,7 +5,7 @@ import SectionCard from "../../../components/SectionCard.vue";
 import SettingsField from "../../../components/settings/SettingsField.vue";
 import { DocType } from "../../../constants";
 import { refreshAll } from "../../../data/call";
-import { daysAgo, shortDate } from "../../../data/format";
+import { shortDate, siteNow, timeLabel } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import type { Candidate } from "../utils/api";
 
@@ -22,13 +22,19 @@ const editable = computed(() =>
 );
 const canEdit = computed(() => editable.value.length > 0);
 const isEmpty = computed(() => !assignment.value.deadline && !assignment.value.links.length);
+// The deadline is a Datetime on the site's clock: compare its date and time with the
+// site's now, so a deadline earlier today already shows as late.
 const due = computed(() => {
 	const deadline = assignment.value.deadline;
 	if (!deadline) return null;
-	const days = -daysAgo(deadline);
-	if (days < 0) return { label: `Was due ${shortDate(deadline)}`, late: true };
-	if (days === 0) return { label: "Due today", late: false };
-	return { label: `Due ${shortDate(deadline)}`, late: false };
+	const day = deadline.slice(0, 10);
+	const time = deadline.slice(11, 16);
+	const [hours = 0, minutes = 0] = time.split(":").map(Number);
+	const now = siteNow();
+	const late = day < now.date || (day === now.date && hours * 60 + minutes <= now.minutes);
+	const when =
+		day === now.date ? `today${time ? ` at ${timeLabel(time)}` : ""}` : shortDate(day);
+	return { label: late ? `Was due ${when}` : `Due ${when}`, late };
 });
 
 /** A site file's name from its URL. A name with a bare "%" cannot be decoded: show it as it is. */

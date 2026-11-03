@@ -36,6 +36,8 @@ EMPLOYEE = "Employee"
 SKILL_ASSESSMENT = "Skill Assessment"
 COMMUNICATION = "Communication"
 COMMENT = "Comment"
+# A system note on a document's timeline.
+COMMENT_INFO = "Info"
 FILE = "File"
 VERSION = "Version"
 EVENT = "Event"

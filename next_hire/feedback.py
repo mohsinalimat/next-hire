@@ -22,6 +22,8 @@ from frappe.utils import cint, escape_html, get_url, getdate, now_datetime
 
 from next_hire.constants import (
 	APP_ROUTE,
+	COMMENT,
+	COMMENT_INFO,
 	HIRING_MANAGERS_FIELD,
 	HR_SETTINGS,
 	INTERVIEW,
@@ -56,6 +58,12 @@ DECIDED = (INTERVIEW_CLEARED, INTERVIEW_REJECTED, INTERVIEW_CANCELLED)
 REMIND_AFTER = timedelta(hours=1)
 # Interviews held more than this many days ago get no more reminders.
 REMIND_DAYS = 5
+# The start of the timeline note that records the sent feedback alert. Not translated:
+# `_alert_sent` looks for it, whatever the language of the user who submitted.
+ALERT_NOTE = "Feedback alert sent:"
+# Each reminder is sent inside this savepoint, so a failed send leaves no Communication
+# behind that would hold back the next try for a day.
+REMINDER_SAVEPOINT = "nh_feedback_reminder"
 
 
 def on_feedback_submit(doc, method=None) -> None:
@@ -77,8 +85,10 @@ def send_feedback_alerts(feedback: str) -> None:
 	email per interview. Runs as the submitter, but reads the panel and the owner without
 	permission checks (`get_all`, `get_value`): it sends only to the people on them.
 
-	When the last two panelists submit at once, both jobs see the whole panel in; only
-	the job of the newest feedback sends, so the owner gets one email."""
+	The jobs of one interview run one at a time (the Interview row is locked until the
+	job commits), and the sent alert is recorded on the interview (`ALERT_NOTE`). So when
+	the last two panelists submit at once, the second job finds the note and sends
+	nothing, whichever order the feedback was drafted in."""
 	doc = frappe.db.get_value(
 		INTERVIEW_FEEDBACK,
 		feedback,
@@ -92,42 +102,57 @@ def send_feedback_alerts(feedback: str) -> None:
 		doc.interview,
 		["name", "job_applicant", "job_opening", "interview_type", "status"],
 		as_dict=True,
+		for_update=True,
 	)
 	if not interview or interview.status in DECIDED:
 		return
 
 	panel = _panel(interview.name)
 	done = {who for name, who in submitted_feedback([interview.name]) if name == interview.name}
-	if not panel or any(user not in done for user in panel):
+	if not panel or any(user not in done for user in panel) or _alert_sent(interview.name):
 		return
-	if not _is_newest_feedback(doc.name, interview.name):
-		return
-	_notify_owners(interview)
+	owners = _notify_owners(interview)
+	if owners:
+		_record_alert(interview.name, owners)
 
 
-def _is_newest_feedback(feedback: str, interview: str) -> bool:
-	"""Whether this is the latest first submit on the interview. Edits (amended feedback)
-	are left out: they send no alert, and an edit made at the same moment must not stop
-	the alert of a first submit."""
-	newest = frappe.get_all(
-		INTERVIEW_FEEDBACK,
-		filters={"interview": interview, "docstatus": 1, "amended_from": ["is", "not set"]},
-		order_by="creation desc, name desc",
-		limit=1,
-		pluck="name",
+def _alert_sent(interview: str) -> bool:
+	return bool(
+		frappe.db.exists(
+			COMMENT,
+			{
+				"reference_doctype": INTERVIEW,
+				"reference_name": interview,
+				"comment_type": COMMENT_INFO,
+				"content": ["like", f"{ALERT_NOTE}%"],
+			},
+		)
 	)
-	return bool(newest) and newest[0] == feedback
 
 
-def _notify_owners(interview) -> None:
+def _record_alert(interview: str, owners: list[str]) -> None:
+	"""Note on the interview's timeline that the alert went out, and to whom."""
+	frappe.get_doc(
+		{
+			"doctype": COMMENT,
+			"comment_type": COMMENT_INFO,
+			"reference_doctype": INTERVIEW,
+			"reference_name": interview,
+			"content": f"{ALERT_NOTE} {', '.join(owners)}",
+		}
+	).insert(ignore_permissions=True)
+
+
+def _notify_owners(interview) -> list[str]:
+	"""Email the candidate's owners to decide the interview. Returns who got it."""
 	applicant = frappe.db.get_value(
 		JOB_APPLICANT, interview.job_applicant, ["name", "applicant_name", "_assign"], as_dict=True
 	)
 	if not applicant:
-		return
+		return []
 	owners = _owners(applicant._assign, interview.job_opening)
 	if not owners:
-		return
+		return []
 	name = applicant.applicant_name or applicant.name
 	round_name = round_of(interview, interview_rounds([interview])) or _("Interview")
 	subject = _("All feedback is in for {0} ({1}). Mark the interview Cleared or Rejected.").format(
@@ -150,6 +175,7 @@ def _notify_owners(interview) -> None:
 		reference_name=interview.name,
 		now=frappe.flags.in_test,
 	)
+	return owners
 
 
 def _verdicts(interview: str) -> list[tuple[str, str]]:
@@ -209,11 +235,13 @@ def send_feedback_reminders() -> None:
 	if not template:
 		return
 	for interview, emails in due_reminders(now_datetime(), template).items():
+		frappe.db.savepoint(REMINDER_SAVEPOINT)
 		try:
 			doc = frappe.get_doc(INTERVIEW, interview)
 			send_template(template, emails, doc.as_dict(), INTERVIEW, interview, check_permission=False)
 		except Exception:
 			# One interview that cannot be rendered or sent does not stop the others.
+			frappe.db.rollback(save_point=REMINDER_SAVEPOINT)
 			frappe.log_error(title=_("Feedback reminder failed for {0}").format(interview))
 
 

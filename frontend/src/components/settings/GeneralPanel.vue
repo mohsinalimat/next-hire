@@ -147,6 +147,7 @@ async function save() {
 						offer_reminder_template: values.offer_reminder_template,
 						rejection_email_template: values.rejection_email_template,
 						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
+						feedback_alerts: values.feedback_alerts ? 1 : 0,
 						hiring_manager_role: values.hiring_manager_role,
 						default_pipeline_template: values.default_pipeline_template,
 						interview_day_start: `${
