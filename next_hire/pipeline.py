@@ -52,7 +52,7 @@ from next_hire.settings import get_settings
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
 # Functions called with (applicant, stage_row, context) that return extra template values.
 EMAIL_CONTEXT_HOOK = "next_hire_email_context"
-# The columns of a stage row (Job Opening Stage), on a job and on a pipeline template.
+UNSAFE_SCHEMES = ("javascript:", "data:", "vbscript:")
 STAGE_COLUMNS = (
 	"stage",
 	"time_limit",
@@ -320,7 +320,8 @@ def validate_unique_title(doc) -> None:
 def validate_applicant(doc, method=None) -> None:
 	"""Start a new candidate in the job's first stage, and allow only the job's stages.
 	A new candidate needs an open job, whichever way they come in (HRMS refuses only
-	Closed, and only in its own controller)."""
+	Closed, and only in its own controller). The assignment links are web addresses."""
+	validate_assignment_links(doc)
 	if doc.is_new() and doc.job_title:
 		status = frappe.db.get_value(JOB_OPENING, doc.job_title, "status")
 		if status and status != JOB_OPENING_OPEN:
@@ -348,6 +349,29 @@ def validate_applicant(doc, method=None) -> None:
 	if doc.is_new() or doc.has_value_changed("custom_nh_stage"):
 		doc.custom_nh_stage_since = now_datetime() if stage else None
 		start_assignment(doc)
+
+
+def validate_assignment_links(doc) -> None:
+	"""The candidate's assignment links, one per line, kept as the candidate sent them:
+	any address or file. Only a link the browser would run as code is refused
+	(`is_assignment_link`). Blank lines and spaces around a link are dropped."""
+	text = doc.get("custom_nh_assignment_link")
+	if not text:
+		return
+	links = [line.strip() for line in text.splitlines() if line.strip()]
+	for link in links:
+		if not is_assignment_link(link):
+			frappe.throw(
+				_("{0} cannot be opened safely as a link").format(frappe.bold(link)),
+				title=_("Invalid assignment link"),
+			)
+	doc.custom_nh_assignment_link = "\n".join(links) or None
+
+
+def is_assignment_link(link: str) -> bool:
+	"""Any link but one the browser runs as code: `javascript:`, `data:` or `vbscript:`.
+	Browsers ignore spaces and control characters inside the scheme, so they go first."""
+	return not re.sub(r"[\x00-\x20]", "", link).lower().startswith(UNSAFE_SCHEMES)
 
 
 def start_assignment(doc) -> None:

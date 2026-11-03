@@ -81,8 +81,6 @@ export const VERDICT_POINTS: Record<Verdict, number> = {
   Yes: 4,
   "Strong yes": 5,
 };
-/** Verdicts that need a note when the form asks for one. */
-export const NEGATIVE_VERDICTS: readonly Verdict[] = ["Strong no", "No"];
 
 export const TodoStatus = {
   OPEN: "Open",

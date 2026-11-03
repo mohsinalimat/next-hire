@@ -7,13 +7,12 @@ import { showError } from "./notify";
 const API = "next_hire.api.settings.";
 
 export type SettingsValues = {
-  /** Working days an application counts as new. */
   fresh_days: number | null;
   offer_expiry_days: number | null;
   offer_reminder_template: string | null;
   rejection_email_template: string | null;
   stage_email_mode: string | null;
-  /** The Hiring Manager picker on a job lists only users with this role. */
+  feedback_alerts: number | null;
   hiring_manager_role: string | null;
   /** A new job without stages gets the stages of this Interview Pipeline Template. */
   default_pipeline_template: string | null;

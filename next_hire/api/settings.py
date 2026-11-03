@@ -31,6 +31,7 @@ SETTINGS_FIELDS = (
 	"interview_day_start",
 	"interview_day_end",
 	"slot_interval",
+	"feedback_alerts",
 	"assignment_stage",
 	"assignment_status",
 	"careers_site_url",

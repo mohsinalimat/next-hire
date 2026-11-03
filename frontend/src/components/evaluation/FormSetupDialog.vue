@@ -40,7 +40,6 @@ const form = useCachedCall<EvaluationForm>(
 
 const step = ref<Step>("skills");
 const draft = ref<FormSkill[]>([]);
-const noteOnNo = ref(true);
 const focusSkill = ref<string | null>(null);
 
 // Each opening starts from the saved form: on Review when it has skills, else Skills.
@@ -49,7 +48,6 @@ watch(
 	(loaded) => {
 		if (!loaded) return;
 		draft.value = loaded.skills.map((row) => ({ ...row, questions: [...row.questions] }));
-		noteOnNo.value = loaded.note_on_no;
 		step.value = loaded.skills.length ? "review" : "skills";
 	},
 	{ immediate: true }
@@ -60,16 +58,11 @@ const questionCount = computed(() =>
 	draft.value.reduce((sum, row) => sum + row.questions.length, 0)
 );
 const skillsNoteWarn = computed(() => draft.value.length < 2 || draft.value.length > 5);
-function formKey(skills: FormSkill[], note: boolean) {
-	return JSON.stringify([
-		skills.map((row) => [row.skill, row.questions.map((q) => q.question)]),
-		note,
-	]);
+function formKey(skills: FormSkill[]) {
+	return JSON.stringify(skills.map((row) => [row.skill, row.questions.map((q) => q.question)]));
 }
 const dirty = computed(
-	() =>
-		Boolean(form.data) &&
-		formKey(draft.value, noteOnNo.value) !== formKey(form.data!.skills, form.data!.note_on_no)
+	() => Boolean(form.data) && formKey(draft.value) !== formKey(form.data!.skills)
 );
 
 function goQuestions() {
@@ -94,7 +87,6 @@ async function save() {
 					row.questions.map((item) => ({ question: item.question, skill: row.skill }))
 				)
 			),
-			note_on_no: noteOnNo.value ? 1 : 0,
 		});
 		toast.success("Evaluation form saved");
 		emit("saved", props.interviewType);
@@ -173,12 +165,7 @@ async function save() {
 					v-model:skill="focusSkill"
 					:can-add="form.data.can_add_questions"
 				/>
-				<FormReviewStep
-					v-else
-					v-model="draft"
-					v-model:note-on-no="noteOnNo"
-					@edit="editSkill"
-				/>
+				<FormReviewStep v-else v-model="draft" @edit="editSkill" />
 			</template>
 		</div>
 

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Badge, Button, Checkbox } from "frappe-ui";
+import { Badge, Button } from "frappe-ui";
 import { VERDICTS } from "../../constants";
 import { formItems, panelMinutes, countLabel, type FormSkill } from "../../data/evaluationForm";
 
 /** Step 3 of the form editor: the whole form, before the preview. */
 const skills = defineModel<FormSkill[]>({ required: true });
-const noteOnNo = defineModel<boolean>("noteOnNo", { required: true });
 const emit = defineEmits<{ edit: [skill: string] }>();
 
 const questions = computed(() => skills.value.reduce((sum, row) => sum + row.questions.length, 0));
@@ -78,7 +77,6 @@ function remove(skill: string, question: string) {
 						<span class="text-p-base text-ink-gray-9">{{ item.question }}</span>
 						<span class="flex flex-wrap gap-1" aria-hidden="true">
 							<Badge v-for="verdict in VERDICTS" :key="verdict" :label="verdict" />
-							<Badge v-if="noteOnNo" label="+ note" />
 						</span>
 					</span>
 					<Button
@@ -91,9 +89,9 @@ function remove(skill: string, question: string) {
 			</ol>
 		</section>
 
-		<label class="flex items-center gap-2 text-p-base text-ink-gray-8">
-			<Checkbox v-model="noteOnNo" />
-			Ask for a note when a panelist answers No or Strong no
-		</label>
+		<p class="text-p-sm text-ink-gray-6">
+			Panelists rate only the questions they asked, at least one, and always add an overall
+			recommendation with a comment.
+		</p>
 	</div>
 </template>

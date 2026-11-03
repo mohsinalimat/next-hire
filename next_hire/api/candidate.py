@@ -24,23 +24,26 @@ from next_hire.constants import (
 	EMPLOYEE,
 	EXPECTED_SKILL_SET,
 	FILE,
+	HIRING_MANAGERS_FIELD,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_TYPE,
 	INTERVIEW_TYPE_QUESTION,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
+	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OPENING,
 	SKILL_ASSESSMENT,
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
+	SYSTEM_MANAGER,
 	TODO,
 	TODO_OPEN,
 	USER,
 	VERSION,
 )
-from next_hire.pipeline import job_stages
+from next_hire.pipeline import is_assignment_link, job_stages
 from next_hire.resume import applicant_skills
 from next_hire.settings import get_settings
 from next_hire.utils import (
@@ -70,6 +73,7 @@ TEXT_LENGTH = 600
 # Campaign fields, filled from the careers site's link (`?utm_source=...`) on apply.
 UTM_PARTS = ("source", "medium", "campaign", "term", "content")
 UTM_FIELDS = tuple(f"custom_nh_utm_{part}" for part in UTM_PARTS)
+ASSIGNMENT_FIELDS = ("custom_nh_assignment_deadline", "custom_nh_assignment_link")
 
 APPLICANT_FIELDS = [
 	"name",
@@ -103,7 +107,7 @@ APPLICANT_FIELDS = [
 	"custom_nh_current_company",
 	"custom_nh_previous_application",
 	"custom_nh_rejection_reason",
-	"custom_nh_assignment_deadline",
+	*ASSIGNMENT_FIELDS,
 	*UTM_FIELDS,
 ]
 
@@ -129,6 +133,8 @@ EDITABLE_FIELDS = (
 	# The Overview tab's resume menu: upload, replace or remove the file, set or clear the link.
 	"resume_attachment",
 	"resume_link",
+	# The Overview tab's Assignment card.
+	*ASSIGNMENT_FIELDS,
 )
 
 
@@ -176,6 +182,7 @@ def get_candidate(name: str) -> dict:
 		# Only the hiring team (who may edit the candidate) sees why they were rejected.
 		"rejection_reason": applicant.custom_nh_rejection_reason if can_write else None,
 		"assignment_deadline": applicant.custom_nh_assignment_deadline,
+		"assignment": _assignment(applicant),
 		"previous_application": _previous_application(applicant.custom_nh_previous_application),
 		"utm": {
 			part: applicant[f"custom_nh_utm_{part}"]
@@ -270,14 +277,17 @@ def _empty_forms(types: set[str]) -> list[str]:
 
 @frappe.whitelist(methods=["GET"])
 def get_documents(name: str) -> dict:
-	"""Files attached to the candidate, newest first, and the resume link.
+	"""Files attached to the candidate, newest first, the resume link and the
+	assignment links.
 
 	Reads File without its doctype permissions, the same as the Desk form sidebar
 	(`frappe.desk.form.load.get_attachments`): attachments follow the permission of
 	the document they are attached to, which `_check_applicant` checked.
 	"""
 	_check_applicant(name)
-	resume = frappe.db.get_value(JOB_APPLICANT, name, ["resume_attachment", "resume_link"], as_dict=True)
+	resume = frappe.db.get_value(
+		JOB_APPLICANT, name, ["resume_attachment", "resume_link", *ASSIGNMENT_FIELDS], as_dict=True
+	)
 	files = frappe.get_all(
 		FILE,
 		fields=["name", "file_name", "file_url", "file_size", "is_private", "creation", "owner"],
@@ -287,6 +297,7 @@ def get_documents(name: str) -> dict:
 	)
 	return {
 		"resume_link": resume.resume_link or None,
+		"assignment_links": _assignment(resume)["links"],
 		"rows": [
 			{
 				"name": row.name,
@@ -527,6 +538,47 @@ def _job(job_name: str | None) -> dict | None:
 	return {"name": job.name, "title": job.job_title or job.name, "salary_per": job.salary_per}
 
 
+def _assignment(applicant: frappe._dict) -> dict:
+	"""The candidate's assignment: when it is due and the links to their work. Links a
+	browser would run as code are left out (`is_assignment_link`)."""
+	lines = (applicant.custom_nh_assignment_link or "").splitlines()
+	return {
+		"deadline": applicant.custom_nh_assignment_deadline,
+		"links": [link for line in lines if (link := line.strip()) and is_assignment_link(link)],
+	}
+
+
+def _deciders(applicant: str, jobs: set[str]) -> dict:
+	"""Who decides an interview, on the Interview tab: System Managers, users with the
+	hiring manager role of Next Hire Settings and the candidate's owner (`anyone`), and
+	the hiring managers of each job (`jobs`). Others see the status only. Write
+	permission on the Interview is still needed."""
+	user = frappe.session.user
+	roles = set(frappe.get_roles(user))
+	role = get_settings().hiring_manager_role
+	owner = first_assignee(frappe.db.get_value(JOB_APPLICANT, applicant, "_assign"))
+	rows = (
+		frappe.get_all(
+			JOB_HIRING_MANAGER,
+			filters={
+				"parent": ["in", list(jobs)],
+				"parenttype": JOB_OPENING,
+				"parentfield": HIRING_MANAGERS_FIELD,
+			},
+			fields=["parent", "user"],
+		)
+		if jobs
+		else []
+	)
+	managers = {}
+	for row in rows:
+		managers.setdefault(row.parent, set()).add(row.user)
+	return {
+		"anyone": SYSTEM_MANAGER in roles or bool(role and role in roles) or owner == user,
+		"jobs": managers,
+	}
+
+
 def _previous_application(name: str | None) -> dict | None:
 	"""The application this one was added again from (Add from talent pool): its job
 	and date, when the user may read it."""
@@ -739,6 +791,7 @@ def _interviews(name: str) -> list[dict]:
 			"average_rating",
 			"job_opening",
 			"job_applicant",
+			"docstatus",
 		],
 		filters=[["job_applicant", "=", name], NOT_CANCELLED],
 		order_by="scheduled_on desc, from_time desc",
@@ -761,6 +814,8 @@ def _interviews(name: str) -> list[dict]:
 		else {}
 	)
 	now = now_datetime()
+	deciders = _deciders(name, {row.job_opening for row in interviews if row.job_opening})
+	may_write = bool(frappe.has_permission(INTERVIEW, "write"))
 
 	rows = []
 	for row in interviews:
@@ -777,6 +832,14 @@ def _interviews(name: str) -> list[dict]:
 				"from_time": _time(row.from_time),
 				"to_time": _time(row.to_time),
 				"status": row.status,
+				# The user may set the stock status (Cleared, Rejected...) on a draft
+				# interview (`_deciders`). Submitting is left to Desk: it locks the interview.
+				"can_set_status": may_write
+				and row.docstatus == 0
+				and (
+					deciders["anyone"] or frappe.session.user in deciders["jobs"].get(row.job_opening, set())
+				)
+				and bool(frappe.has_permission(INTERVIEW, "write", doc=row.name)),
 				# Until it ends, as the Calendar counts it; an interview without a date is still to come.
 				"upcoming": row.status in INTERVIEW_UNDECIDED
 				and not (row.scheduled_on and interview_ended(row, now)),

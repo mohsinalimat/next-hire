@@ -75,14 +75,42 @@ const overallPercent = computed(() =>
 	overall.value == null ? null : Math.round((overall.value / 5) * 100)
 );
 
+function roundLabel(row: Interview): string {
+	return `${row.title || "Interview"}${row.date ? ` · ${shortDate(row.date)}` : ""}`;
+}
+
+const rounds = computed(() =>
+	rows.value
+		.filter((row) => row.ended || row.panel.some((member) => member.submitted))
+		.map((row) => {
+			const open = INTERVIEW_UNDECIDED.includes(row.status);
+			const submitted = row.panel.filter((member) => member.submitted);
+			const pending = open ? row.panel.filter((member) => !member.submitted) : [];
+			return { row, submitted, pending, total: submitted.length + pending.length };
+		})
+		.filter((round) => round.total)
+);
 const panel = computed(() => {
-	const members = rows.value.flatMap((interview) => interview.panel);
+	const submitted = rounds.value.flatMap((round) => round.submitted);
 	return {
-		total: members.length,
-		submitted: members.filter((member) => member.submitted),
-		pending: members.filter((member) => !member.submitted),
+		total: rounds.value.reduce((sum, round) => sum + round.total, 0),
+		submitted,
+		pending: rounds.value.flatMap((round) => round.pending),
+		// Each person once, for the avatars.
+		people: [...new Map(submitted.map((member) => [member.user, member])).values()],
 	};
 });
+
+const feedbackGroups = computed(() =>
+	rows.value
+		.filter((row) => row.feedback.length)
+		.map((row) => ({
+			row,
+			items: feedback.value.filter((item) =>
+				row.feedback.some((own) => own.name === item.name)
+			),
+		}))
+);
 
 const verdicts = computed(() =>
 	feedback.value.map((item) => item.verdict).filter((value): value is Verdict => Boolean(value))
@@ -380,7 +408,6 @@ function scorecardLink(interview: string): string {
 			>
 				<div class="flex flex-col gap-1 px-4 py-3.5">
 					<span class="flex items-center gap-1.5 text-sm text-ink-gray-6">
-						<!-- A solid star: the lucide icon class draws only its outline. -->
 						<svg viewBox="0 0 24 24" class="size-4 shrink-0" aria-hidden="true">
 							<path
 								d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.53L12 17.49l-5.87 3.08 1.12-6.53L2.5 9.41l6.56-.95z"
@@ -461,19 +488,38 @@ function scorecardLink(interview: string): string {
 					<span class="text-2xl font-semibold tabular-nums text-ink-gray-9">
 						{{ panel.submitted.length }} of {{ panel.total }}
 					</span>
-					<span
-						class="text-sm"
-						:class="panel.pending.length ? 'text-ink-amber-8' : 'text-ink-green-7'"
+					<span v-if="!rounds.length" class="text-sm text-ink-gray-5"
+						>No feedback due yet</span
 					>
-						{{
-							panel.pending.length
-								? `${panel.pending.length} pending: ${panel.pending
-										.map((member) => member.full_name)
-										.join(", ")}`
-								: "All feedback in"
-						}}
-					</span>
-					<AvatarRow v-if="panel.submitted.length" :people="panel.submitted" />
+					<ul v-else class="flex flex-col gap-1.5">
+						<li v-for="round in rounds" :key="round.row.name" class="flex flex-col">
+							<span class="flex items-baseline justify-between gap-2 text-sm">
+								<span
+									class="truncate text-ink-gray-8"
+									:title="roundLabel(round.row)"
+									>{{ roundLabel(round.row) }}</span
+								>
+								<span class="shrink-0 tabular-nums text-ink-gray-6"
+									>{{ round.submitted.length }} of {{ round.total }}</span
+								>
+							</span>
+							<span
+								class="text-p-xs"
+								:class="
+									round.pending.length ? 'text-ink-amber-8' : 'text-ink-green-7'
+								"
+							>
+								{{
+									round.pending.length
+										? `Waiting on ${round.pending
+												.map((member) => member.full_name)
+												.join(", ")}`
+										: "All feedback in"
+								}}
+							</span>
+						</li>
+					</ul>
+					<AvatarRow v-if="panel.people.length" :people="panel.people" />
 				</div>
 			</section>
 
@@ -594,18 +640,24 @@ function scorecardLink(interview: string): string {
 											: ''
 									"
 								>
-									<span class="inline-flex -space-x-1.5">
+									<span class="isolate inline-flex">
 										<Tooltip
-											v-for="score in inCell(row, cell.value)"
+											v-for="(score, index) in inCell(row, cell.value)"
 											:key="score.person.user"
 											:text="`${score.person.full_name}: ${score.rating}`"
 										>
-											<UserAvatar
-												:label="score.person.full_name"
-												:image="score.person.image ?? undefined"
-												size="sm"
-												class="ring-2 ring-[var(--surface-gray-1)]"
-											/>
+											<!-- The hover of the other avatar rows (AvatarStack). -->
+											<span
+												class="relative flex shrink-0 cursor-pointer rounded-full transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-0.5 hover:scale-110 motion-reduce:transition-none motion-reduce:hover:transform-none"
+												:class="index ? '-ml-1.5' : ''"
+											>
+												<UserAvatar
+													:label="score.person.full_name"
+													:image="score.person.image ?? undefined"
+													size="sm"
+													class="ring-2 ring-[var(--surface-gray-1)]"
+												/>
+											</span>
 										</Tooltip>
 									</span>
 								</td>
@@ -629,12 +681,20 @@ function scorecardLink(interview: string): string {
 
 			<section class="flex flex-col gap-3">
 				<h3 class="text-base font-medium text-ink-gray-9">Individual evaluations</h3>
-				<FeedbackCard
-					v-for="item in feedback"
-					:key="item.name"
-					:feedback="item"
-					:interview="item.interview"
-				/>
+				<div
+					v-for="group in feedbackGroups"
+					:key="group.row.name"
+					class="flex flex-col gap-2"
+				>
+					<h4 class="text-sm text-ink-gray-6">
+						<span class="font-medium text-ink-gray-8">{{
+							group.row.title || "Interview"
+						}}</span>
+						{{ group.row.date ? `· ${shortDate(group.row.date)}` : "" }} ·
+						{{ plural(group.items.length, "evaluation") }}
+					</h4>
+					<FeedbackCard v-for="item in group.items" :key="item.name" :feedback="item" />
+				</div>
 				<p v-if="!feedback.length" class="text-ink-gray-5">No feedback you can see yet.</p>
 			</section>
 		</template>

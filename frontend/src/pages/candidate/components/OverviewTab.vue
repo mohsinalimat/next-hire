@@ -330,7 +330,7 @@ function resumeMenu(openFileSelector: () => void) {
 				<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the resume" />
 			</div>
 			<p v-else-if="resumeFile === 'missing'" class="text-ink-gray-5">
-				The resume file could not be found. It may have been moved or deleted;
+				The resume file could not be found. It may have been moved or deleted,
 				{{
 					canEditFile
 						? "replace it from the menu above."
@@ -362,29 +362,7 @@ function resumeMenu(openFileSelector: () => void) {
 			>
 				The resume opens in a new tab.
 			</p>
-			<div v-else class="flex flex-wrap items-center gap-3">
-				<p class="text-ink-gray-5">No resume attached.</p>
-				<FileUploader
-					v-if="canEditFile"
-					:file-types="RESUME_TYPES"
-					:upload-args="{
-						doctype: DocType.JOB_APPLICANT,
-						docname: candidate.name,
-						private: true,
-					}"
-					@success="useAsResume"
-					@failure="(error: unknown) => showError(error, 'Could not upload the resume')"
-				>
-					<template #default="{ uploading, progress, openFileSelector }">
-						<Button
-							icon-left="lucide-upload"
-							:label="uploading ? `Uploading ${progress}%` : 'Upload resume'"
-							:loading="uploading || savingResume"
-							@click="openFileSelector"
-						/>
-					</template>
-				</FileUploader>
-			</div>
+			<p v-else class="text-ink-gray-5">No resume attached.</p>
 		</SectionCard>
 
 		<Dialog v-model:open="linkOpen" title="Resume link" :dismissible="!savingResume">

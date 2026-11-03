@@ -12,6 +12,7 @@ NOTIFICATION_SETTINGS = "Notification Settings"
 HAS_ROLE = "Has Role"
 # The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
 HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
+SYSTEM_MANAGER = "System Manager"
 TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
@@ -76,8 +77,6 @@ INTERVIEW_FEEDBACK_ANSWER = "Interview Feedback Answer"
 # skill's rating is the average of its questions' points; Neutral (3) is never given.
 VERDICTS = ("Strong no", "No", "Yes", "Strong yes")
 VERDICT_POINTS = {"Strong no": 1, "No": 2, "Yes": 4, "Strong yes": 5}
-# Verdicts that ask for a note when the Interview Type says so (`custom_nh_note_on_no`).
-NEGATIVE_VERDICTS = ("Strong no", "No")
 
 APP_DOCTYPES = (
 	JOB_OPENING,

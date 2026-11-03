@@ -17,6 +17,8 @@
   "interview_day_start",
   "interview_day_end",
   "slot_interval",
+  "feedback_section",
+  "feedback_alerts",
   "jobs_section",
   "hiring_manager_role",
   "default_pipeline_template",
@@ -117,6 +119,18 @@
    "description": "The gap between the start times offered."
   },
   {
+   "fieldname": "feedback_section",
+   "fieldtype": "Section Break",
+   "label": "Interview Feedback"
+  },
+  {
+   "fieldname": "feedback_alerts",
+   "fieldtype": "Check",
+   "label": "Feedback Alerts",
+   "default": "1",
+   "description": "When an interviewer submits feedback, the candidate's owner gets an email with who submitted and their recommendation; once the whole panel has submitted, it asks them to mark the interview Cleared or Rejected. Interviewers who have not submitted yet get the feedback reminder template of HR Settings, at most once a day."
+  },
+  {
    "fieldname": "jobs_section",
    "fieldtype": "Section Break",
    "label": "Jobs"
@@ -186,7 +200,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-10-23 18:00:00.000000",
+ "modified": "2026-11-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

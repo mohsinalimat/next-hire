@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
-import { Button, Progress, TabButtons, Textarea } from "frappe-ui";
+import { Button, Checkbox, TabButtons, Textarea } from "frappe-ui";
 import type { Verdict } from "../../../../constants";
+import { plural } from "../../../../data/format";
 import {
 	VERDICT_OPTIONS,
-	answerComplete,
-	noteRequired,
+	answerPending,
 	type Answer,
 	type EvaluationForm,
 } from "../../utils/evaluation";
 
-/**
- * Step 4: the form as panelists fill it. One section per skill, then Overall with the
- * recommendation and the comments. The parent owns the answers and the open section.
- */
 const props = defineProps<{
 	form: EvaluationForm;
 	applicantName: string;
@@ -22,19 +18,12 @@ const props = defineProps<{
 const answers = defineModel<Answer[]>("answers", { required: true });
 const recommendation = defineModel<Verdict | null>("recommendation", { required: true });
 const comment = defineModel<string>("comment", { required: true });
-/** The open section: a skill's index, or the skills' count for Overall. */
 const section = defineModel<number>("section", { required: true });
 
 const overallIndex = computed(() => props.form.skills.length);
 const isOverall = computed(() => section.value >= overallIndex.value);
 const current = computed(() => props.form.skills[section.value] ?? null);
 
-function complete(answer: Answer): boolean {
-	return answerComplete(answer, props.form.note_on_no);
-}
-function needsNote(answer: Answer): boolean {
-	return noteRequired(answer, props.form.note_on_no);
-}
 function itemsOf(skill: string) {
 	return answers.value.filter((row) => row.skill === skill);
 }
@@ -42,21 +31,29 @@ function itemsOf(skill: string) {
 const nav = computed(() => [
 	...props.form.skills.map((row) => {
 		const items = itemsOf(row.skill);
-		const done = items.filter(complete).length;
-		return { name: row.skill, done, total: items.length };
+		return {
+			name: row.skill,
+			rated: items.filter((item) => item.asked && item.verdict).length,
+			pending: items.some(answerPending),
+			done: false,
+		};
 	}),
-	{ name: "Overall", done: recommendation.value ? 1 : 0, total: 1 },
+	{
+		name: "Overall",
+		rated: 0,
+		pending: false,
+		done: Boolean(recommendation.value && comment.value.trim()),
+	},
 ]);
-const rated = computed(() => nav.value.reduce((sum, row) => sum + row.done, 0));
-const total = computed(() => nav.value.reduce((sum, row) => sum + row.total, 0));
+const rated = computed(() => nav.value.reduce((sum, row) => sum + row.rated, 0));
 
-// Notes opened by hand, by answer index. A note a verdict asks for is always open.
+// Notes opened by hand, by answer index.
 const openNotes = reactive(new Set<number>());
 function indexOf(answer: Answer) {
 	return answers.value.indexOf(answer);
 }
 function noteShown(answer: Answer): boolean {
-	return openNotes.has(indexOf(answer)) || Boolean(answer.note) || needsNote(answer);
+	return openNotes.has(indexOf(answer)) || Boolean(answer.note);
 }
 function toggleNote(answer: Answer) {
 	const index = indexOf(answer);
@@ -67,6 +64,19 @@ function toggleNote(answer: Answer) {
 function update(answer: Answer, change: Partial<Answer>) {
 	const index = indexOf(answer);
 	answers.value = answers.value.map((row, at) => (at === index ? { ...row, ...change } : row));
+}
+/** Ticking a question marks it asked. Unticking drops its rating and note. */
+function setAsked(answer: Answer, asked: boolean) {
+	update(answer, asked ? { asked } : { asked, verdict: null, note: "" });
+	if (!asked) openNotes.delete(indexOf(answer));
+}
+
+function questionText(answer: Answer): string {
+	return answer.question ?? `How strong is ${props.applicantName} in ${answer.skill}?`;
+}
+function hint(answer: Answer): string {
+	if (!answer.asked) return "Tick it if you asked it";
+	return answer.verdict ? "Rated" : "Pick a rating";
 }
 </script>
 
@@ -86,84 +96,115 @@ function update(answer: Answer, change: Partial<Answer>) {
 				<span class="flex w-full min-w-0 items-center gap-2">
 					<span class="flex-1 truncate text-left">{{ row.name }}</span>
 					<span
-						v-if="row.done === row.total"
+						v-if="row.pending"
+						class="lucide-circle-alert size-3.5 text-ink-amber-7"
+						aria-label="Asked, not rated yet"
+					/>
+					<span
+						v-else-if="row.done"
 						class="lucide-check size-3.5 text-ink-green-6"
 						aria-label="Done"
 					/>
-					<span v-else class="text-xs tabular-nums text-ink-gray-5"
-						>{{ row.done }}/{{ row.total }}</span
-					>
+					<span v-else-if="row.rated" class="text-xs tabular-nums text-ink-gray-5">{{
+						row.rated
+					}}</span>
 				</span>
 			</Button>
-			<div class="mt-3 flex flex-col gap-1.5 px-2">
-				<Progress :value="total ? (rated / total) * 100 : 0" size="sm" />
-				<span class="text-xs text-ink-gray-5">{{ rated }} of {{ total }} rated</span>
-			</div>
+			<p class="px-2 pt-2 text-p-xs text-ink-gray-5">
+				Rate only the questions you asked. {{ plural(rated, "question") }} rated so far.
+			</p>
 		</nav>
 
-		<section v-if="!isOverall && current" class="flex min-w-0 flex-col gap-4">
-			<div class="flex flex-col gap-0.5">
-				<div class="flex items-baseline justify-between gap-2">
-					<span class="text-lg font-medium text-ink-gray-9">{{ current.skill }}</span>
-					<span class="text-sm text-ink-gray-5"
-						>{{ nav[section].done }} of {{ nav[section].total }} rated</span
-					>
-				</div>
-				<span v-if="current.description" class="text-p-sm text-ink-gray-6">{{
-					current.description
-				}}</span>
+		<section v-if="!isOverall && current" class="flex min-w-0 flex-col gap-3">
+			<div class="flex items-baseline justify-between gap-2">
+				<span class="text-base font-medium text-ink-gray-9"
+					>{{ current.skill }} questions</span
+				>
+				<span class="text-sm text-ink-gray-5"
+					>{{ nav[section].rated }} of {{ itemsOf(current.skill).length }} rated</span
+				>
 			</div>
+			<span class="text-xs text-ink-gray-5">{{
+				current.description || "Tick the questions you asked, then rate each one"
+			}}</span>
 
-			<div
-				v-for="(answer, index) in itemsOf(current.skill)"
-				:key="answer.question ?? answer.skill"
-				class="flex flex-col gap-2.5 rounded-4 border border-outline-gray-1 p-3"
-			>
-				<div class="flex items-start gap-2">
-					<span class="flex-1 text-p-base text-ink-gray-9">
-						<span class="me-1.5 text-sm tabular-nums text-ink-gray-5"
-							>Q{{ index + 1 }}</span
-						>
-						{{
-							answer.question ?? `How strong is ${applicantName} in ${answer.skill}?`
-						}}
-					</span>
-					<Button
-						v-if="!needsNote(answer)"
-						variant="ghost"
-						icon-left="lucide-message-square"
-						:label="noteShown(answer) ? 'Hide note' : 'Add note'"
-						:aria-expanded="noteShown(answer)"
-						@click="toggleNote(answer)"
-					/>
-					<span v-else class="text-xs text-ink-gray-5">Note required</span>
-				</div>
-				<TabButtons
-					:model-value="answer.verdict ?? undefined"
-					:options="VERDICT_OPTIONS"
-					:aria-label="answer.question ?? answer.skill"
-					@update:model-value="(value) => update(answer, { verdict: value as Verdict })"
-				/>
-				<Textarea
-					v-if="noteShown(answer)"
-					:model-value="answer.note"
-					:rows="2"
-					:placeholder="
-						needsNote(answer)
-							? 'Why this answer? Required for No and Strong no'
-							: 'Add a note'
-					"
-					aria-label="Note"
-					@update:model-value="(value: string) => update(answer, { note: value })"
-				/>
-			</div>
+			<ul class="flex flex-col gap-1.5">
+				<li
+					v-for="(answer, index) in itemsOf(current.skill)"
+					:key="answer.question ?? answer.skill"
+				>
+					<div class="flex items-start gap-3 py-2.5">
+						<Checkbox
+							:model-value="answer.asked"
+							class="mt-0.5"
+							:aria-label="`Asked: ${questionText(answer)}`"
+							@update:model-value="(on) => setAsked(answer, Boolean(on))"
+						/>
+						<div class="flex min-w-0 flex-1 flex-col gap-2">
+							<div class="flex items-start gap-2">
+								<button
+									type="button"
+									class="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 text-left"
+									@click="setAsked(answer, !answer.asked)"
+								>
+									<span class="text-p-base text-ink-gray-9">
+										<span class="me-1.5 text-sm tabular-nums text-ink-gray-5"
+											>Q{{ index + 1 }}</span
+										>{{ questionText(answer) }}
+									</span>
+									<span
+										class="text-xs"
+										:class="
+											answerPending(answer)
+												? 'text-ink-amber-8'
+												: 'text-ink-gray-5'
+										"
+										>{{ hint(answer) }}</span
+									>
+								</button>
+								<Button
+									v-if="answer.asked"
+									variant="ghost"
+									icon-left="lucide-message-square"
+									:label="noteShown(answer) ? 'Hide note' : 'Add note'"
+									:aria-expanded="noteShown(answer)"
+									@click="toggleNote(answer)"
+								/>
+							</div>
+							<template v-if="answer.asked">
+								<TabButtons
+									:model-value="answer.verdict ?? undefined"
+									:options="VERDICT_OPTIONS"
+									:aria-label="questionText(answer)"
+									@update:model-value="
+										(value) => update(answer, { verdict: value as Verdict })
+									"
+								/>
+								<Textarea
+									v-if="noteShown(answer)"
+									:model-value="answer.note"
+									:rows="2"
+									placeholder="Add a note"
+									aria-label="Note"
+									@update:model-value="
+										(value: string) => update(answer, { note: value })
+									"
+								/>
+							</template>
+						</div>
+					</div>
+				</li>
+			</ul>
 		</section>
 
-		<section v-else class="flex min-w-0 flex-col gap-4">
-			<span class="text-lg font-medium text-ink-gray-9">Overall</span>
-			<div class="flex flex-col gap-2">
+		<section v-else class="flex min-w-0 flex-col gap-3">
+			<span class="text-base font-medium text-ink-gray-9">Overall</span>
+			<span class="text-xs text-ink-gray-5">Your recommendation and why.</span>
+			<div class="flex flex-col gap-2 py-2.5">
 				<span class="text-p-base text-ink-gray-9">
 					Would you hire {{ applicantName }}{{ jobTitle ? ` as ${jobTitle}` : "" }}?
+					<span class="select-none text-ink-red-5" aria-hidden="true">*</span>
+					<span class="sr-only">(required)</span>
 				</span>
 				<TabButtons
 					:model-value="recommendation ?? undefined"
@@ -173,11 +214,16 @@ function update(answer: Answer, change: Partial<Answer>) {
 				/>
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<label for="evaluation-comment" class="text-sm text-ink-gray-7">Comments</label>
+				<label for="evaluation-comment" class="text-sm text-ink-gray-7">
+					Comments
+					<span class="select-none text-ink-red-5" aria-hidden="true">*</span>
+					<span class="sr-only">(required)</span>
+				</label>
 				<Textarea
 					id="evaluation-comment"
 					v-model="comment"
 					:rows="5"
+					required
 					placeholder="Explain why you gave this recommendation"
 				/>
 			</div>

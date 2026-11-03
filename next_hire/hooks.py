@@ -175,6 +175,10 @@ doc_events = {
 		"on_update_after_submit": _applicant_updated,
 		"on_trash": "next_hire.pipeline.on_applicant_trash",
 	},
+	# Feedback alerts: tell the candidate's owner, remind the rest of the panel (Next Hire Settings).
+	"Interview Feedback": {
+		"on_submit": "next_hire.feedback.on_feedback_submit",
+	},
 	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
 	"Event": {
 		"after_insert": "next_hire.integrations.frappe_appointment.link_booking",

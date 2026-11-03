@@ -266,7 +266,9 @@ async function save() {
 						:disabled="!settings.can_write"
 						@update:model-value="
 							(value: string) =>
-								(form.interview_day_start = value ? value.slice(0, 5) : DEFAULT_DAY_START)
+								(form.interview_day_start = value
+									? value.slice(0, 5)
+									: DEFAULT_DAY_START)
 						"
 					/>
 				</SettingsField>
@@ -284,7 +286,9 @@ async function save() {
 						:disabled="!settings.can_write"
 						@update:model-value="
 							(value: string) =>
-								(form.interview_day_end = value ? value.slice(0, 5) : DEFAULT_DAY_END)
+								(form.interview_day_end = value
+									? value.slice(0, 5)
+									: DEFAULT_DAY_END)
 						"
 					/>
 				</SettingsField>
@@ -378,7 +382,9 @@ async function save() {
 						type="url"
 						placeholder="https://careers.example.com"
 						:disabled="!settings.can_write"
-						@update:model-value="(text: string) => (form.careers_site_url = textOrNull(text))"
+						@update:model-value="
+							(text: string) => (form.careers_site_url = textOrNull(text))
+						"
 					/>
 				</SettingsField>
 				<template v-if="form.careers_site_url">
@@ -390,7 +396,9 @@ async function save() {
 							:model-value="form.careers_job_path ?? ''"
 							placeholder="/job/{name}/"
 							:disabled="!settings.can_write"
-							@update:model-value="(text: string) => (form.careers_job_path = textOrNull(text))"
+							@update:model-value="
+								(text: string) => (form.careers_job_path = textOrNull(text))
+							"
 						/>
 					</SettingsField>
 					<SettingsField
@@ -401,70 +409,81 @@ async function save() {
 							:model-value="form.referral_parameter ?? ''"
 							placeholder="ref"
 							:disabled="!settings.can_write"
-							@update:model-value="(text: string) => (form.referral_parameter = textOrNull(text))"
+							@update:model-value="
+								(text: string) => (form.referral_parameter = textOrNull(text))
+							"
 						/>
 					</SettingsField>
 				</template>
 			</div>
 		</SettingsSection>
 
-		<SettingsSection v-if="settings.reminders" title="Reminders">
+		<SettingsSection title="Reminders">
 			<SettingsRow
-				title="Interview reminder"
-				description="HRMS emails the template to the candidate and the interview panel before each pending interview."
+				title="Feedback alerts"
+				description="When an interviewer submits feedback, the candidate's owner (else the job's hiring managers) gets an email. Once the whole panel is in, it asks them to mark the interview Cleared or Rejected. Interviewers still to submit get the feedback reminder template below, at most once a day."
 			>
-				<Switch v-model="form.interview_enabled" :disabled="!canWriteReminders" />
+				<Switch
+					:model-value="Boolean(form.feedback_alerts)"
+					:disabled="!settings.can_write"
+					@update:model-value="(on: boolean) => (form.feedback_alerts = on ? 1 : 0)"
+				/>
 			</SettingsRow>
-			<div
-				v-if="form.interview_enabled"
-				class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3"
-			>
-				<SettingsField
-					label="Interview reminder template"
-					description="Required. It is rendered with the Interview."
+			<template v-if="settings.reminders">
+				<SettingsRow
+					title="Interview reminder"
+					description="HRMS emails the template to the candidate and the interview panel before each pending interview."
 				>
-					<LinkCombobox
-						v-model="form.interview_template"
-						:doctype="EMAIL_TEMPLATE"
-						:disabled="!canWriteReminders"
-					/>
-				</SettingsField>
-				<SettingsField
-					label="Remind before (hours:minutes)"
-					description="How far ahead HRMS looks for interviews. HRMS compares only the interview date, so the email goes early on the interview day, or the evening before when this reaches past midnight."
+					<Switch v-model="form.interview_enabled" :disabled="!canWriteReminders" />
+				</SettingsRow>
+				<div
+					v-if="form.interview_enabled"
+					class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3"
 				>
-					<TimePicker
-						:model-value="pickerTime(form.remind_before)"
-						:interval="15"
-						:disabled="!canWriteReminders"
-						@update:model-value="
-							(value: string) =>
-								(form.remind_before = value ? `${value.slice(0, 5)}:00` : null)
-						"
-					/>
-				</SettingsField>
-			</div>
-			<SettingsRow
-				title="Daily feedback reminder"
-				description="HRMS emails the template every day to interviewers who have not given feedback."
-			>
-				<Switch v-model="form.feedback_enabled" :disabled="!canWriteReminders" />
-			</SettingsRow>
-			<div
-				v-if="form.feedback_enabled"
-				class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3"
-			>
-				<SettingsField
-					label="Feedback reminder template"
-					description="Required. It is rendered with the Interview. Pending feedback on Home also shows Remind, which emails it to one interviewer."
+					<SettingsField
+						label="Interview reminder template"
+						description="Required. It is rendered with the Interview."
+					>
+						<LinkCombobox
+							v-model="form.interview_template"
+							:doctype="EMAIL_TEMPLATE"
+							:disabled="!canWriteReminders"
+						/>
+					</SettingsField>
+					<SettingsField
+						label="Remind before (hours:minutes)"
+						description="How far ahead HRMS looks for interviews. HRMS compares only the interview date, so the email goes early on the interview day, or the evening before when this reaches past midnight."
+					>
+						<TimePicker
+							:model-value="pickerTime(form.remind_before)"
+							:interval="15"
+							:disabled="!canWriteReminders"
+							@update:model-value="
+								(value: string) =>
+									(form.remind_before = value ? `${value.slice(0, 5)}:00` : null)
+							"
+						/>
+					</SettingsField>
+				</div>
+				<SettingsRow
+					title="Daily feedback reminder"
+					description="HRMS emails the template every day to interviewers who have not given feedback."
 				>
-					<LinkCombobox
-						v-model="form.feedback_template"
-						:doctype="EMAIL_TEMPLATE"
-						:disabled="!canWriteReminders"
-					/>
-				</SettingsField>
-			</div>
+					<Switch v-model="form.feedback_enabled" :disabled="!canWriteReminders" />
+				</SettingsRow>
+				<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
+					<SettingsField
+						label="Feedback reminder template"
+						description="Rendered with the Interview. Required for the daily reminder. Feedback alerts and Remind (on Home and the candidate) email it too."
+					>
+						<LinkCombobox
+							v-model="form.feedback_template"
+							:doctype="EMAIL_TEMPLATE"
+							:disabled="!canWriteReminders"
+						/>
+					</SettingsField>
+				</div>
+			</template>
 		</SettingsSection>
 	</SettingsPage>
 	<SettingsFooter

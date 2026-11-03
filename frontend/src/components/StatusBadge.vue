@@ -13,5 +13,7 @@ const theme = computed(() => statusTheme(props.doctype, props.status));
 </script>
 
 <template>
-	<Badge v-if="status" :label="status" :theme="theme" />
+	<Badge v-if="status" :label="status" :theme="theme">
+		<template v-if="$slots.suffix" #suffix><slot name="suffix" /></template>
+	</Badge>
 </template>

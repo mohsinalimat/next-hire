@@ -225,14 +225,6 @@ CUSTOM_FIELDS = {
 			"insert_after": "expected_skill_set",
 			"description": "The questions interviewers of this type ask, in order. Each brings its skill.",
 		},
-		{
-			"fieldname": "custom_nh_note_on_no",
-			"fieldtype": "Check",
-			"label": "Ask for a Note on No",
-			"default": "1",
-			"insert_after": "custom_nh_questions",
-			"description": "Panelists explain a No or Strong no answer in Next Hire's evaluation form.",
-		},
 	],
 	INTERVIEW_FEEDBACK: [
 		{
@@ -305,14 +297,6 @@ CUSTOM_FIELDS = {
 			"no_copy": 1,
 		},
 		{
-			"fieldname": "custom_nh_assignment_deadline",
-			"fieldtype": "Datetime",
-			"label": "Assignment Deadline",
-			"insert_after": "custom_nh_stage_since",
-			"no_copy": 1,
-			"description": "Set when the candidate enters the assignment stage of Next Hire Settings: that time plus the job's Days to Complete.",
-		},
-		{
 			"fieldname": "custom_nh_utm_section",
 			"fieldtype": "Section Break",
 			"label": "Campaign",
@@ -374,6 +358,29 @@ CUSTOM_FIELDS = {
 			"insert_after": "custom_nh_match_details",
 			"read_only": 1,
 			"no_copy": 1,
+		},
+		{
+			"fieldname": "custom_nh_assignment_tab",
+			"fieldtype": "Tab Break",
+			"label": "Assignment",
+			"insert_after": "custom_nh_resume_text",
+		},
+		{
+			"fieldname": "custom_nh_assignment_deadline",
+			"fieldtype": "Datetime",
+			"label": "Assignment Deadline",
+			"insert_after": "custom_nh_assignment_tab",
+			"no_copy": 1,
+			"description": "Set when the candidate enters the assignment stage of Next Hire Settings: that time plus the job's Days to Complete.",
+		},
+		{
+			"fieldname": "custom_nh_assignment_link",
+			"fieldtype": "Small Text",
+			"options": "",
+			"label": "Assignment Links",
+			"insert_after": "custom_nh_assignment_deadline",
+			"no_copy": 1,
+			"description": "The candidate's work, one per line, as the candidate sent them: a repository, a document, a video or a file.",
 		},
 	],
 }
@@ -562,7 +569,8 @@ def _mark_search_index(doctype: str, fieldname: str):
 # Custom fields an earlier version added and no longer uses. Removed on migrate.
 REMOVED_FIELDS = {
 	JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager"],
-	JOB_APPLICANT: ["custom_nh_linkedin"],
+	JOB_APPLICANT: ["custom_nh_linkedin", "custom_nh_assignment"],
+	INTERVIEW_TYPE: ["custom_nh_note_on_no"],
 }
 
 

@@ -25,6 +25,7 @@ import InterviewTab from "./components/InterviewTab.vue";
 import EvaluationTab from "./components/EvaluationTab.vue";
 import ActivityTab from "./components/ActivityTab.vue";
 import EmailTab from "./components/EmailTab.vue";
+import AssignmentCard from "./components/AssignmentCard.vue";
 import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
 import EmailDialog from "../../components/EmailDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
@@ -374,6 +375,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 						</template>
 					</TabTrigger>
 					<TabTrigger value="evaluation" label="Evaluation" />
+					<TabTrigger value="assignment" label="Assignment" />
 					<TabTrigger value="email" label="Email" />
 					<TabTrigger value="activity" label="Activity" />
 				</TabList>
@@ -402,6 +404,9 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 							@evaluate="evaluate"
 							@dismiss="justEvaluated = false"
 						/>
+					</TabPanel>
+					<TabPanel value="assignment">
+						<AssignmentCard :candidate="candidate.data" />
 					</TabPanel>
 					<TabPanel value="email">
 						<EmailTab

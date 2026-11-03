@@ -1,7 +1,6 @@
 import { call } from "frappe-ui";
 import {
   InterviewStatus,
-  NEGATIVE_VERDICTS,
   VERDICT_POINTS,
   VERDICTS,
   type Verdict,
@@ -22,17 +21,6 @@ export {
   type LibraryQuestion,
   type LibrarySkill,
 } from "../../../data/evaluationForm";
-
-/** An interview waiting for the user's evaluation, for the candidate menu. */
-export type QueueItem = {
-  interview: string;
-  applicant: string;
-  applicant_name: string;
-  round: string | null;
-  submitted: boolean;
-  days_late: number;
-  ended: boolean;
-};
 
 /** What the Evaluate modal loads for one interview (`get_evaluation`). */
 export type Evaluation = {
@@ -62,7 +50,6 @@ export type Evaluation = {
   } | null;
   /** Why the user cannot submit, or null. */
   blocker: string | null;
-  queue: QueueItem[];
 };
 
 /** Badge colors of the verdicts. */
@@ -162,18 +149,12 @@ export function remindFeedback(interview: string, interviewer: string) {
   return call("next_hire.api.home.remind_feedback", { interview, interviewer });
 }
 
-/** The answer is a No or Strong no on a form that asks for a note on those. */
-export function noteRequired(answer: Answer, noteOnNo: boolean): boolean {
-  return (
-    noteOnNo &&
-    Boolean(answer.verdict && NEGATIVE_VERDICTS.includes(answer.verdict))
-  );
+/** A question the panelist marked as asked but has not rated yet. */
+export function answerPending(answer: Answer): boolean {
+  return answer.asked && !answer.verdict;
 }
 
-/** An answer is complete with a verdict, and a note when the form asks for one. */
-export function answerComplete(answer: Answer, noteOnNo: boolean): boolean {
-  return (
-    Boolean(answer.verdict) &&
-    !(noteRequired(answer, noteOnNo) && !answer.note.trim())
-  );
+/** The questions the panelist asked and rated: the ones that count. */
+export function ratedAnswers(answers: Answer[]): Answer[] {
+  return answers.filter((answer) => answer.asked && answer.verdict);
 }

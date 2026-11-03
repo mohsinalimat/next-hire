@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Button, call, Dialog, Dropdown, Spinner, toast } from "frappe-ui";
+import { Button, call, Dialog, Spinner, toast } from "frappe-ui";
 import FormSkillsStep from "../../../../components/evaluation/FormSkillsStep.vue";
 import FormQuestionsStep from "../../../../components/evaluation/FormQuestionsStep.vue";
 import FormReviewStep from "../../../../components/evaluation/FormReviewStep.vue";
@@ -12,22 +12,16 @@ import { plural } from "../../../../data/format";
 import { showError } from "../../../../data/notify";
 import {
 	EVALUATION_API,
-	answerComplete,
+	answerPending,
 	evaluationScore,
 	formItems,
 	panelMinutes,
+	ratedAnswers,
 	type Answer,
 	type Evaluation,
 	type FormSkill,
-	type QueueItem,
 } from "../../utils/evaluation";
 
-/**
- * The Evaluate modal (the design's Questions modal, Alt C). Steps 1 to 3 set up the
- * Interview Type's form (skills, questions, review), for users who may edit the type.
- * Step 4 is the form a panelist fills, and its summary once submitted. The candidate
- * menu switches to the user's other interviews waiting for their evaluation.
- */
 const props = defineProps<{ interview: string | null }>();
 const open = defineModel<boolean>("open", { default: false });
 const emit = defineEmits<{ submitted: [interview: string] }>();
@@ -57,28 +51,30 @@ const data = computed(() => evaluation.data);
 
 const step = ref<Step>("evaluate");
 const draft = ref<FormSkill[]>([]);
-const noteOnNo = ref(true);
 const focusSkill = ref<string | null>(null);
 const answers = ref<Answer[]>([]);
 const recommendation = ref<Verdict | null>(null);
 const comment = ref("");
 const section = ref(0);
-// Came to the form from the editor: the footer goes back to the review.
 const previewing = ref(false);
 
-/** Fills the modal from a loaded interview. `keep` keeps the answers given so far. */
 function start(loaded: Evaluation, keep = false) {
 	const form = loaded.form;
 	draft.value = form.skills.map((row) => ({ ...row, questions: [...row.questions] }));
-	noteOnNo.value = form.note_on_no;
 	const given: Answer[] = keep
 		? answers.value
-		: (loaded.mine?.answers ?? []).map((row) => ({ ...row, note: row.note ?? "" }));
+		: (loaded.mine?.answers ?? []).map((row) => ({
+				...row,
+				asked: true,
+				note: row.note ?? "",
+		  }));
 	answers.value = formItems(form).map((item) => {
 		const old = given.find(
 			(row) => row.skill === item.skill && (row.question ?? null) === item.question
 		);
-		return old ? { ...item, verdict: old.verdict, note: old.note ?? "" } : item;
+		return old
+			? { ...item, asked: old.asked, verdict: old.verdict, note: old.note ?? "" }
+			: item;
 	});
 	section.value = 0;
 	if (keep) return;
@@ -99,17 +95,11 @@ watch(
 const isSetup = computed(() => SETUP_STEPS.some((row) => row.step === step.value));
 const stepIndex = computed(() => SETUP_STEPS.findIndex((row) => row.step === step.value));
 
-function formKey(skills: FormSkill[], note: boolean) {
-	return JSON.stringify([
-		skills.map((row) => [row.skill, row.questions.map((q) => q.question)]),
-		note,
-	]);
+function formKey(skills: FormSkill[]) {
+	return JSON.stringify(skills.map((row) => [row.skill, row.questions.map((q) => q.question)]));
 }
 const formDirty = computed(
-	() =>
-		Boolean(data.value) &&
-		formKey(draft.value, noteOnNo.value) !==
-			formKey(data.value!.form.skills, data.value!.form.note_on_no)
+	() => Boolean(data.value) && formKey(draft.value) !== formKey(data.value!.form.skills)
 );
 
 const title = computed(() => {
@@ -160,7 +150,6 @@ async function saveAndPreview() {
 						}))
 					)
 				),
-				note_on_no: noteOnNo.value ? 1 : 0,
 			});
 			await evaluation.reload();
 			if (evaluation.data) start(evaluation.data, true);
@@ -176,32 +165,37 @@ async function saveAndPreview() {
 	step.value = "evaluate";
 }
 
-// ---- Evaluate ----
 const lastSection = computed(() => data.value?.form.skills.length ?? 0);
-function firstIncomplete(): number | null {
+const rated = computed(() => ratedAnswers(answers.value));
+const gap = computed<{ note: string; section: number } | null>(() => {
 	const form = data.value?.form;
 	if (!form) return null;
-	const index = form.skills.findIndex((row) =>
-		answers.value.some(
-			(answer) => answer.skill === row.skill && !answerComplete(answer, form.note_on_no)
-		)
-	);
-	if (index >= 0) return index;
-	return recommendation.value ? null : form.skills.length;
-}
-const missing = computed(() => {
-	const form = data.value?.form;
-	if (!form) return 0;
-	return (
-		answers.value.filter((answer) => !answerComplete(answer, form.note_on_no)).length +
-		(recommendation.value ? 0 : 1)
-	);
+	const pending = answers.value.filter(answerPending);
+	if (pending.length) {
+		return {
+			note: `Rate the ${plural(pending.length, "question")} you ticked`,
+			section: form.skills.findIndex((row) => row.skill === pending[0].skill),
+		};
+	}
+	if (!rated.value.length) {
+		return { note: "Tick and rate at least one question you asked", section: 0 };
+	}
+	if (!recommendation.value) {
+		return { note: "Pick an overall recommendation", section: form.skills.length };
+	}
+	if (!comment.value.trim()) {
+		return {
+			note: "Add a comment that explains your recommendation",
+			section: form.skills.length,
+		};
+	}
+	return null;
 });
 const evaluateNote = computed(() => {
 	if (data.value?.blocker) return data.value.blocker;
-	if (missing.value) return `${missing.value} still to rate before you can submit`;
+	if (gap.value && section.value >= lastSection.value) return gap.value.note;
 	if (data.value?.mine) return "Already submitted. Changes update the evaluation.";
-	return "All rated";
+	return `${plural(rated.value.length, "question")} rated`;
 });
 const nextLabel = computed(() => {
 	if (section.value < lastSection.value) {
@@ -218,9 +212,8 @@ async function next() {
 		section.value++;
 		return;
 	}
-	const gap = firstIncomplete();
-	if (gap !== null) {
-		section.value = gap;
+	if (gap.value) {
+		section.value = gap.value.section;
 		return;
 	}
 	await submit();
@@ -237,7 +230,7 @@ async function submit() {
 				interview: loaded.interview.name,
 				recommendation: recommendation.value,
 				answers: JSON.stringify(
-					answers.value.map(({ skill, question, verdict, note }) => ({
+					rated.value.map(({ skill, question, verdict, note }) => ({
 						skill,
 						question,
 						verdict,
@@ -258,30 +251,8 @@ async function submit() {
 		submitting.value = false;
 	}
 }
-
-// ---- Candidate menu and the summary ----
-function dueLabel(item: QueueItem): string {
-	if (item.submitted) return "Submitted";
-	if (!item.ended) return "Later today";
-	if (item.days_late > 0) return `${plural(item.days_late, "day")} late`;
-	return "Due today";
-}
-const queue = computed(() => data.value?.queue ?? []);
-const candidateOptions = computed(() =>
-	queue.value.map((item) => ({
-		label: `${item.applicant_name} · ${item.round ?? "Interview"} · ${dueLabel(item)}`,
-		onClick: () => (current.value = item.interview),
-	}))
-);
-const position = computed(() => {
-	const index = queue.value.findIndex((item) => item.interview === current.value);
-	return index >= 0 ? `${index + 1} of ${queue.value.length}` : "";
-});
-const nextInQueue = computed(
-	() => queue.value.find((item) => !item.submitted && item.interview !== current.value) ?? null
-);
 const score = computed(
-	() => submitted.value?.score ?? evaluationScore(answers.value, recommendation.value)
+	() => submitted.value?.score ?? evaluationScore(rated.value, recommendation.value)
 );
 
 function close() {
@@ -295,15 +266,6 @@ function close() {
 			class="-mt-2 mb-3 flex flex-wrap items-center gap-2 text-p-base text-ink-gray-6"
 		>
 			<span class="flex-1">{{ subtitle }}</span>
-			<Dropdown v-if="!isSetup && queue.length > 1" :options="candidateOptions" align="end">
-				<Button
-					icon-right="lucide-chevron-down"
-					:aria-label="`Candidates to evaluate, ${position}`"
-				>
-					{{ data?.interview.applicant_name }}
-					<span class="text-ink-gray-5">{{ position }}</span>
-				</Button>
-			</Dropdown>
 		</Dialog.Description>
 
 		<ol v-if="isSetup" class="mb-4 flex items-center gap-2" aria-label="Steps">
@@ -363,12 +325,7 @@ function close() {
 					v-model:skill="focusSkill"
 					:can-add="data.form.can_add_questions"
 				/>
-				<FormReviewStep
-					v-else-if="step === 'review'"
-					v-model="draft"
-					v-model:note-on-no="noteOnNo"
-					@edit="editSkill"
-				/>
+				<FormReviewStep v-else-if="step === 'review'" v-model="draft" @edit="editSkill" />
 				<template v-else-if="step === 'evaluate'">
 					<p
 						v-if="!data.form.skills.length"
@@ -414,7 +371,7 @@ function close() {
 									>Overall recommendation</span
 								>
 								<span class="text-sm text-ink-gray-5">
-									{{ answers.length }} of {{ answers.length }} rated ·
+									{{ rated.length }} of {{ answers.length }} rated ·
 									{{ data.interview.round ?? data.interview.interview_type }}
 								</span>
 							</span>
@@ -426,7 +383,7 @@ function close() {
 						</div>
 						<ol class="flex flex-col divide-y divide-outline-gray-1">
 							<li
-								v-for="(answer, index) in answers"
+								v-for="(answer, index) in rated"
 								:key="`${answer.skill}|${answer.question}`"
 								class="flex items-center gap-3 px-4 py-2"
 							>
@@ -506,15 +463,13 @@ function close() {
 					/>
 					<span
 						class="flex-1 text-center text-sm"
-						:class="missing && !data.blocker ? 'text-ink-red-6' : 'text-ink-gray-5'"
+						:class="
+							gap && section >= lastSection && !data.blocker
+								? 'text-ink-red-6'
+								: 'text-ink-gray-5'
+						"
 						>{{ evaluateNote }}</span
 					>
-					<Button
-						v-if="section > 0"
-						icon="lucide-arrow-left"
-						aria-label="Previous section"
-						@click="section--"
-					/>
 					<Button
 						variant="solid"
 						:label="nextLabel"
@@ -533,23 +488,9 @@ function close() {
 						@click="step = 'evaluate'"
 					/>
 					<span class="flex-1 text-center text-sm text-ink-gray-5">
-						{{
-							nextInQueue
-								? `${plural(
-										queue.filter((item) => !item.submitted).length,
-										"interview"
-								  )} left to evaluate`
-								: "You can edit it until the interview is decided"
-						}}
+						You can edit it until the interview is decided
 					</span>
-					<Button
-						v-if="nextInQueue"
-						variant="solid"
-						:label="`Next: ${nextInQueue.applicant_name}`"
-						icon-right="lucide-arrow-right"
-						@click="current = nextInQueue.interview"
-					/>
-					<Button v-else variant="solid" label="Done" @click="close" />
+					<Button variant="solid" label="Done" @click="close" />
 				</template>
 			</div>
 		</template>

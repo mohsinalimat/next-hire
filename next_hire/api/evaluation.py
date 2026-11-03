@@ -2,8 +2,9 @@
 
 The form is the Interview Type's skills (`expected_skill_set`) and questions
 (`custom_nh_questions`, each linking an Interview Question with its skill). A skill
-without questions is rated as a whole. A panelist answers each question Strong no, No,
-Yes or Strong yes, and gives an overall recommendation.
+without questions is rated as a whole. A panelist rates the questions they asked
+(Strong no, No, Yes or Strong yes), at least one, and gives an overall recommendation
+and a comment. Questions they did not ask stay out of the score.
 
 The evaluation is a stock Interview Feedback: the answers in `custom_nh_answers`, the
 recommendation in `custom_nh_recommendation`, which sets the stock `result`. Each skill's
@@ -12,11 +13,10 @@ assessment and average rating stay right for every report that reads them.
 """
 
 import json
-from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, getdate, now_datetime
+from frappe.utils import cint, getdate
 
 from next_hire.constants import (
 	INTERVIEW,
@@ -29,28 +29,15 @@ from next_hire.constants import (
 	INTERVIEW_REJECTED,
 	INTERVIEW_TYPE,
 	INTERVIEW_TYPE_QUESTION,
-	INTERVIEW_UNDECIDED,
-	NEGATIVE_VERDICTS,
 	SKILL,
 	VERDICT_POINTS,
 	VERDICTS,
 )
-from next_hire.utils import (
-	COUNT,
-	interview_ended,
-	interview_rounds,
-	page_size,
-	round_of,
-	submitted_feedback,
-)
+from next_hire.utils import COUNT, interview_rounds, round_of
 
 # Skill cards and library questions the form editor loads; a search finds the rest.
 MAX_SKILLS = 24
 MAX_QUESTIONS = 30
-# The interviews in the Evaluate modal's candidate menu: the user's own, held in the
-# last QUEUE_DAYS days or today, without their feedback.
-QUEUE_DAYS = 30
-MAX_QUEUE = 20
 # Questions and skills one form may hold, so a form stays one screen per skill.
 MAX_FORM_SKILLS = 12
 MAX_SKILL_QUESTIONS = 30
@@ -137,7 +124,7 @@ def get_questions(skill: str, txt: str = "") -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
-def save_form(interview_type: str, skills: str | list, questions: str | list, note_on_no: int = 1) -> dict:
+def save_form(interview_type: str, skills: str | list, questions: str | list) -> dict:
 	"""Save the evaluation form of an Interview Type.
 
 	`skills` are Skill names in order. `questions` are `{question, skill}` in order; a
@@ -181,7 +168,6 @@ def save_form(interview_type: str, skills: str | list, questions: str | list, no
 			if row.question and not (row.question in seen or seen.add(row.question))
 		],
 	)
-	doc.custom_nh_note_on_no = cint(note_on_no)
 	doc.save()
 	return _form(doc)
 
@@ -189,8 +175,7 @@ def save_form(interview_type: str, skills: str | list, questions: str | list, no
 @frappe.whitelist(methods=["GET"])
 def get_evaluation(interview: str) -> dict:
 	"""What the Evaluate modal needs for one interview: the interview, its form, the
-	user's own submitted evaluation (to edit it), whether they may submit, and the other
-	interviews waiting for their evaluation."""
+	user's own submitted evaluation (to edit it) and whether they may submit."""
 	frappe.has_permission(INTERVIEW, "read", doc=interview, throw=True)
 	row = frappe.get_all(
 		INTERVIEW,
@@ -226,7 +211,6 @@ def get_evaluation(interview: str) -> dict:
 		"form": form,
 		"mine": _my_evaluation(interview, user),
 		"blocker": _blocker(row, user, panel) or _form_blocker(form),
-		"queue": _queue(user, interview),
 	}
 
 
@@ -235,8 +219,9 @@ def submit_evaluation(interview: str, recommendation: str, answers: str | list, 
 	"""Submit the user's evaluation of an interview as Interview Feedback. When they
 	submitted one before, it is cancelled and amended, so the latest one counts.
 
-	`answers` are `{question, skill, verdict, note}`, one per question of the form, or
-	one per skill without questions (`question` empty)."""
+	`answers` are `{question, skill, verdict, note}` for the questions the panelist
+	asked, or for a skill without questions (`question` empty). At least one is needed;
+	the others are left out of the skill ratings and the score."""
 	frappe.has_permission(INTERVIEW, "read", doc=interview, throw=True)
 	row = frappe.db.get_value(
 		INTERVIEW,
@@ -251,6 +236,9 @@ def submit_evaluation(interview: str, recommendation: str, answers: str | list, 
 		frappe.throw(blocker)
 	if recommendation not in VERDICTS:
 		frappe.throw(_("Pick an overall recommendation"))
+	comment = (comment or "").strip()
+	if not comment:
+		frappe.throw(_("Add a comment that explains your recommendation"))
 
 	form = _form(frappe.get_doc(INTERVIEW_TYPE, row.interview_type))
 	if _form_blocker(form):
@@ -261,14 +249,16 @@ def submit_evaluation(interview: str, recommendation: str, answers: str | list, 
 		items = [question["question"] for question in section["questions"]] or [None]
 		for question in items:
 			answer = given.get((section["skill"], question))
-			if not answer or answer.verdict not in VERDICTS:
-				frappe.throw(_("Answer every question of {0} first").format(section["skill"]))
+			if not answer or not answer.verdict:
+				continue
+			if answer.verdict not in VERDICTS:
+				frappe.throw(_("{0} is not a valid answer").format(answer.verdict))
 			note = (answer.note or "").strip()
-			if form["note_on_no"] and answer.verdict in NEGATIVE_VERDICTS and not note:
-				frappe.throw(_("Add a note to each No or Strong no answer"))
 			rows.append(
 				{"question": question, "skill": section["skill"], "verdict": answer.verdict, "note": note}
 			)
+	if not rows:
+		frappe.throw(_("Rate at least one question you asked"))
 
 	previous = frappe.db.get_value(
 		INTERVIEW_FEEDBACK, {"interview": interview, "interviewer": user, "docstatus": 1}, "name"
@@ -285,7 +275,7 @@ def submit_evaluation(interview: str, recommendation: str, answers: str | list, 
 			"interview_type": row.interview_type,
 			"result": INTERVIEW_CLEARED if recommendation in VERDICTS[2:] else INTERVIEW_REJECTED,
 			"custom_nh_recommendation": recommendation,
-			"feedback": comment.strip(),
+			"feedback": comment,
 			"amended_from": previous,
 		}
 	)
@@ -355,7 +345,6 @@ def _form(doc) -> dict:
 			}
 			for skill in skills
 		],
-		"note_on_no": bool(cint(doc.get("custom_nh_note_on_no", 1))),
 		"can_edit": bool(frappe.has_permission(INTERVIEW_TYPE, "write", doc=doc)),
 		"can_add_questions": bool(frappe.has_permission(INTERVIEW_QUESTION, "create")),
 	}
@@ -397,58 +386,6 @@ def _form_blocker(form: dict) -> str | None:
 	if not form["skills"]:
 		return _("{0} has no skills to rate yet. Set up its evaluation form first.").format(form["name"])
 	return None
-
-
-def _queue(user: str, current: str) -> list[dict]:
-	"""The user's interviews waiting for their evaluation, the oldest first: held in the
-	last QUEUE_DAYS days or today, still undecided. The current interview is included,
-	so the menu shows where the user is."""
-	since = getdate() - timedelta(days=QUEUE_DAYS)
-	names = frappe.get_all(
-		INTERVIEW_DETAIL, filters={"interviewer": user, "parenttype": INTERVIEW}, pluck="parent"
-	)
-	if not names:
-		return []
-	rows = frappe.get_list(
-		INTERVIEW,
-		fields=[
-			"name",
-			"interview_type",
-			"job_opening",
-			"job_applicant",
-			"job_applicant.applicant_name as applicant_name",
-			"scheduled_on",
-			"to_time",
-		],
-		filters=[
-			["name", "in", list(set(names))],
-			["status", "in", INTERVIEW_UNDECIDED],
-			["scheduled_on", "between", [since, getdate()]],
-		],
-		order_by="scheduled_on asc, from_time asc",
-		limit=page_size(MAX_QUEUE * 2, MAX_QUEUE * 2),
-	)
-	submitted = submitted_feedback([row.name for row in rows])
-	rounds = interview_rounds(rows)
-	now = now_datetime()
-	queue = []
-	for row in rows:
-		done = (row.name, user) in submitted
-		if done and row.name != current:
-			continue
-		days = (getdate() - getdate(row.scheduled_on)).days
-		queue.append(
-			{
-				"interview": row.name,
-				"applicant": row.job_applicant,
-				"applicant_name": row.applicant_name or row.job_applicant,
-				"round": round_of(row, rounds),
-				"submitted": done,
-				"days_late": days,
-				"ended": interview_ended(row, now),
-			}
-		)
-	return queue[:MAX_QUEUE]
 
 
 def _skill_points(answers: list[dict]) -> dict[str, float]:

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
-import { Badge, Button, TabButtons, toast } from "frappe-ui";
+import { Badge, Button, call, Dropdown, TabButtons, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
@@ -8,6 +8,7 @@ import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
 import { DocType, INTERVIEW_UNDECIDED, InterviewStatus } from "../../../constants";
 import { boot, canWrite } from "../../../data/boot";
+import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
 import { remindFeedback, summaryTone, verdictOf, verdictSummary } from "../utils/evaluation";
 import { CANDIDATE_REPLY_BADGES, interviewRoute, scheduleRoute } from "../../../data/interviews";
@@ -106,6 +107,39 @@ async function remind(interview: Interview, member: PanelMember) {
 	}
 }
 
+const STATUS_CHOICES = [
+	InterviewStatus.PENDING,
+	InterviewStatus.UNDER_REVIEW,
+	InterviewStatus.CLEARED,
+	InterviewStatus.REJECTED,
+];
+const settingStatus = ref<string | null>(null);
+function statusOptions(interview: Interview) {
+	return STATUS_CHOICES.map((status) => ({
+		label: status,
+		icon: status === interview.status ? "lucide-check" : undefined,
+		disabled: status === interview.status,
+		onClick: () => setStatus(interview, status),
+	}));
+}
+async function setStatus(interview: Interview, status: string) {
+	settingStatus.value = interview.name;
+	try {
+		await call("frappe.client.set_value", {
+			doctype: DocType.INTERVIEW,
+			name: interview.name,
+			fieldname: "status",
+			value: status,
+		});
+		toast.success(`${interview.title || "Interview"} marked ${status}`);
+		refreshAll();
+	} catch (error) {
+		showError(error, "Could not change the interview status");
+	} finally {
+		settingStatus.value = null;
+	}
+}
+
 const scheduleTo = computed(() => scheduleRoute(props.name));
 const canSchedule = canWrite(DocType.INTERVIEW);
 // Where a row opens. The Calendar lists only dated interviews that are not cancelled:
@@ -144,7 +178,6 @@ function progress(interview: Interview): string {
 }
 
 const pending = computed(() => (selected.value ? pendingOf(selected.value) : []));
-// The user already evaluated the open interview: its button edits that evaluation.
 const evaluatedSelected = computed(() =>
 	Boolean(selected.value?.panel.some((member) => member.user === boot.user && member.submitted))
 );
@@ -242,7 +275,37 @@ const evaluatedSelected = computed(() =>
 							CANDIDATE_REPLY_BADGES[interview.candidate_reply].label
 						}`"
 					/>
-					<StatusBadge :doctype="DocType.INTERVIEW" :status="interview.status" />
+					<div v-if="interview.can_set_status" class="relative z-10 flex">
+						<Dropdown :options="statusOptions(interview)" align="end">
+							<template #default="{ open }">
+								<button
+									type="button"
+									class="flex cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-gray-3 disabled:cursor-default disabled:opacity-60"
+									:disabled="settingStatus === interview.name"
+									:aria-label="`Status: ${interview.status}. Change it`"
+								>
+									<StatusBadge
+										class="pointer-events-none"
+										:doctype="DocType.INTERVIEW"
+										:status="interview.status"
+									>
+										<template #suffix>
+											<span
+												class="size-3"
+												:class="
+													open
+														? 'lucide-chevron-up'
+														: 'lucide-chevron-down'
+												"
+												aria-hidden="true"
+											/>
+										</template>
+									</StatusBadge>
+								</button>
+							</template>
+						</Dropdown>
+					</div>
+					<StatusBadge v-else :doctype="DocType.INTERVIEW" :status="interview.status" />
 				</li>
 			</ul>
 		</section>

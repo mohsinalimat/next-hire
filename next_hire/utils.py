@@ -321,22 +321,29 @@ def interview_panels(interview_names: list[str]) -> dict[str, list[str]]:
 
 
 def check_once_a_day(doctype: str, name: str, email: str, template: str) -> None:
-	"""Refuse a second reminder to the same person about the same document within a day.
+	"""Refuse a second reminder to the same person about the same document within a day."""
+	if reminded_recently(doctype, name, email, template):
+		frappe.throw(_("A reminder was already sent to {0} in the last 24 hours").format(email))
+
+
+def reminded_recently(doctype: str, name: str, email: str, template: str) -> bool:
+	"""Whether the person got the reminder about the document in the last 24 hours.
 	Only an email sent with that reminder's `template` counts, not any other email
 	about the document (a reschedule, a stage email)."""
 	since = now_datetime() - timedelta(days=1)
-	if frappe.db.exists(
-		COMMUNICATION,
-		{
-			"reference_doctype": doctype,
-			"reference_name": name,
-			"email_template": template,
-			"sent_or_received": "Sent",
-			"recipients": ["like", f"%{email}%"],
-			"creation": [">=", since],
-		},
-	):
-		frappe.throw(_("A reminder was already sent to {0} in the last 24 hours").format(email))
+	return bool(
+		frappe.db.exists(
+			COMMUNICATION,
+			{
+				"reference_doctype": doctype,
+				"reference_name": name,
+				"email_template": template,
+				"sent_or_received": "Sent",
+				"recipients": ["like", f"%{email}%"],
+				"creation": [">=", since],
+			},
+		)
+	)
 
 
 def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:

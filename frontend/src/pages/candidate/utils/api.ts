@@ -65,17 +65,18 @@ export type Candidate = {
   rejection_reason: string | null;
   /** When the take-home assignment is due, set on entering the assignment stage. */
   assignment_deadline: string | null;
-  /** The application this one was added again from (Add from talent pool). */
+  assignment: {
+    deadline: string | null;
+    links: string[];
+  };
   previous_application: {
     name: string;
     job_title: string | null;
     applied_on: string;
   } | null;
-  /** The campaign the candidate applied from: only the UTM parts that are set. */
   utm: Partial<
     Record<"source" | "medium" | "campaign" | "term" | "content", string>
   >;
-  /** Who referred the candidate (Source Name, an Employee), with their name. */
   referrer: { employee: string; name: string; image: string | null } | null;
   employee_referral: string | null;
   cover_letter: string | null;
@@ -86,7 +87,6 @@ export type Candidate = {
   upper_range: number | null;
   creation: string;
   modified: string;
-  /** `salary_per` is the job's pay period (Month, Year...), which the expected salary uses. */
   job: { name: string; title: string; salary_per: string | null } | null;
   journey: Journey;
   status_since: string;
@@ -183,6 +183,8 @@ export type Interview = {
   from_time: string | null;
   to_time: string | null;
   status: string;
+  /** The user may change the stock status (a draft interview they may edit). */
+  can_set_status: boolean;
   upcoming: boolean;
   /** It has ended, so feedback is due. */
   ended: boolean;
@@ -222,7 +224,11 @@ export type Document = {
   is_resume: boolean;
 };
 
-export type Documents = { resume_link: string | null; rows: Document[] };
+export type Documents = {
+  resume_link: string | null;
+  assignment_links: string[];
+  rows: Document[];
+};
 
 export type ActivityItem =
   | { kind: "applied"; on: string; by: string }
@@ -261,18 +267,17 @@ export const CANDIDATE_TABS = [
   "documents",
   "interview",
   "evaluation",
+  "assignment",
   "email",
   "activity",
 ] as const;
 
-/** The Email tab's page of emails (`get_emails`). */
 export type Emails = {
   rows: Email[];
   has_more: boolean;
   people: Record<string, Person>;
 };
 
-/** A reply's addresses, as Desk's Reply and Reply all fill them. */
 export type EmailReply = {
   to: string;
   cc: string;
@@ -280,7 +285,6 @@ export type EmailReply = {
   subject: string;
 };
 
-/** The Activity tab's categories, and the kinds each shows. */
 export type ActivityCategory =
   | "all"
   | "emails"
