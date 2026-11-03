@@ -14,11 +14,13 @@ candidate, or a dict:
 		"weight": 1,                # optional, default 1
 		"matched": ["Python"],      # optional, what counted for the candidate
 		"missing": ["Go"],          # optional, what the job asks for and is missing
+		"reason": "…",              # optional, one sentence on why, shown with the score
+		"summary": "…",             # optional, a short summary of the candidate
 	}
 
 The match score is the weighted mean of the scores returned. A provider can use
 anything: skills, experience, location, screening answers or a language model. Next
-Hire ships `skill_match`.
+Hire ships `skill_match` and `next_hire.ai.ai_match` (off until AI Match is turned on).
 """
 
 import frappe

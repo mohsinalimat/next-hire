@@ -14,8 +14,9 @@ import re
 import zipfile
 
 import frappe
+from frappe.utils import flt
 
-from next_hire.constants import FILE, JOB_APPLICANT, SKILL
+from next_hire.constants import FILE, JOB_APPLICANT, JOB_OPENING, JOB_OPENING_OPEN, SKILL
 
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
 MAX_TEXT_LENGTH = 100_000
@@ -33,16 +34,20 @@ def on_applicant_update(doc, method=None) -> None:
 
 
 def on_job_update(doc, method=None) -> None:
-	"""Match the job's candidates again when its required skills change."""
+	"""Match the job's candidates again when its required skills change, or, while AI
+	Match is on, its title, description or status (AI Match leaves closed jobs out)."""
+	from next_hire.ai import ai_settings
 	from next_hire.constants import REQUIRED_SKILLS_FIELD
 
 	before = doc.get_doc_before_save()
 	if not before:
 		return
 	skills = [row.skill for row in doc.get(REQUIRED_SKILLS_FIELD) or []]
-	if skills == [row.skill for row in before.get(REQUIRED_SKILLS_FIELD) or []]:
-		return
-	enqueue_rematch(doc.name)
+	changed = skills != [row.skill for row in before.get(REQUIRED_SKILLS_FIELD) or []]
+	if not changed and ai_settings():
+		changed = any(doc.get(field) != before.get(field) for field in ("job_title", "description", "status"))
+	if changed:
+		enqueue_rematch(doc.name)
 
 
 # Candidates a rematch saves at a time, and how long a job's latest rematch is remembered.
@@ -80,12 +85,23 @@ def enqueue_rematch_all() -> None:
 		enqueue_rematch(job)
 
 
+def enqueue_rematch_open_jobs() -> None:
+	"""Match the candidates of every open job again, one background job per job. After the
+	Match scoring settings change: scoring with AI leaves closed jobs out, so their
+	candidates keep their match."""
+	for job in frappe.get_all(JOB_OPENING, filters={"status": JOB_OPENING_OPEN}, pluck="name"):
+		enqueue_rematch(job)
+
+
 def rematch_job(job: str, revision: str | None = None) -> None:
 	"""Match every candidate of a job again, without reading their resumes again. A
 	background job; it commits every REMATCH_BATCH candidates, so a large job keeps its
 	progress if it fails (a score is only recalculated, so a partial run is safe), and it
 	stops when a newer revision was asked for (`enqueue_rematch`)."""
-	applicants = frappe.get_all(JOB_APPLICANT, filters={"job_title": job}, pluck="name")
+	# Newest first: with a daily limit on scoring with AI, recent applicants come first.
+	applicants = frappe.get_all(
+		JOB_APPLICANT, filters={"job_title": job}, pluck="name", order_by="creation desc"
+	)
 	for count, applicant in enumerate(applicants, start=1):
 		if count % REMATCH_BATCH == 1 and _superseded(job, revision):
 			return
@@ -133,7 +149,22 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 			"custom_nh_match_details": frappe.as_json(match["providers"]) if match["providers"] else None,
 		}
 	)
-	frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
+	# A rematch of every candidate writes only the ones whose result changed.
+	if any(_changed(doc.get(field), value) for field, value in values.items()):
+		frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
+
+
+def _changed(stored, value) -> bool:
+	"""A stored field value differs from the new one: numbers as numbers, JSON as data,
+	empty as empty."""
+	if isinstance(value, float) or isinstance(stored, float):
+		return flt(stored) != flt(value)
+	if isinstance(value, str) and value.startswith(("[", "{")):
+		try:
+			return frappe.parse_json(stored or "null") != frappe.parse_json(value)
+		except ValueError:
+			return True
+	return (stored or None) != (value or None)
 
 
 def resume_text(file_url: str | None) -> str:

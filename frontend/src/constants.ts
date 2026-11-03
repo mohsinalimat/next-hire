@@ -128,8 +128,12 @@ export const EMPLOYEE_REFERRAL_SOURCE = "Employee Referral";
 /** The stock Job Applicant Source of an applicant from a marketing campaign. */
 export const CAMPAIGN_SOURCE = "Campaign";
 
-/** Next Hire Settings stage_email_mode values. */
 export const StageEmailMode = {
   ASK: "Ask before sending",
   AUTO: "Send automatically",
+} as const;
+
+export const AiProvider = {
+  ANTHROPIC: "Anthropic",
+  OPENAI: "OpenAI Compatible",
 } as const;

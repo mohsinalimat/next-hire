@@ -824,3 +824,100 @@ def _search_recent(txt: str, filters: list, fields: list, limit: int, skip: list
 		order_by="creation desc",
 		limit=limit,
 	)
+
+
+# Cards on the Top matches strip, and the most it can show.
+TOP_MATCHES = 4
+MAX_TOP_MATCHES = 12
+
+
+@frappe.whitelist(methods=["GET"])
+def get_top_matches(job: str | None = None, limit: int = TOP_MATCHES) -> dict:
+	"""The Top matches strip of the Candidates page, while scoring with AI is on: the
+	active candidates of `job` with the highest match score above 0, each with the job's skills
+	they have, their AI assessment's reason, and the day they were last scored. Without `job`,
+	the open job with the newest AI assessment. `total` is the job's active candidates with a
+	score. Off (`enabled` false) and empty while scoring with AI is off."""
+	from next_hire.ai import PROVIDER as AI_PROVIDER
+	from next_hire.ai import ai_settings
+
+	check_read(JOB_APPLICANT)
+	if not ai_settings():
+		return {"enabled": False, "job": None, "title": None, "total": 0, "updated": None, "rows": []}
+	job = job or _newest_scored_job()
+	# A job the user may not read shows nothing, not even its title.
+	title = (
+		frappe.db.get_value(JOB_OPENING, job, "job_title")
+		if job and frappe.has_permission(JOB_OPENING, "read", doc=job)
+		else None
+	)
+	if not job or title is None:
+		return {"enabled": True, "job": None, "title": None, "total": 0, "updated": None, "rows": []}
+
+	filters = [
+		["job_title", "=", job],
+		["status", "not in", JOB_APPLICANT_CLOSED],
+		["custom_nh_match_details", "is", "set"],
+		["custom_nh_match_score", ">", 0],
+	]
+	rows = frappe.get_list(
+		JOB_APPLICANT,
+		filters=filters,
+		fields=[
+			"name",
+			"applicant_name",
+			"designation",
+			"custom_nh_current_title",
+			"custom_nh_current_company",
+			"custom_nh_match_score",
+			"custom_nh_match_details",
+		],
+		order_by="custom_nh_match_score desc, creation desc",
+		limit_page_length=page_size(limit, MAX_TOP_MATCHES),
+	)
+	cards, updated = [], None
+	for row in rows:
+		results = frappe.parse_json(row.custom_nh_match_details) or []
+		by_provider = {result.get("provider"): result for result in results if isinstance(result, dict)}
+		skills, ai = by_provider.get("skills") or {}, by_provider.get(AI_PROVIDER) or {}
+		updated = max(updated or "", ai.get("scored_on") or "") or None
+		cards.append(
+			{
+				"name": row.name,
+				"applicant_name": row.applicant_name,
+				"designation": row.designation,
+				"current_title": row.custom_nh_current_title,
+				"current_company": row.custom_nh_current_company,
+				"score": flt(row.custom_nh_match_score),
+				"skills_matched": skills.get("matched") or [],
+				"skills_total": len(skills.get("matched") or []) + len(skills.get("missing") or []),
+				"reason": ai.get("reason") or None,
+			}
+		)
+	return {
+		"enabled": True,
+		"job": job,
+		"title": title,
+		"total": count(JOB_APPLICANT, filters),
+		"updated": updated,
+		"rows": cards,
+	}
+
+
+def _newest_scored_job() -> str | None:
+	"""The open job whose candidate was scored most recently."""
+	applicant, opening = frappe.qb.DocType(JOB_APPLICANT), frappe.qb.DocType(JOB_OPENING)
+	rows = (
+		frappe.qb.from_(applicant)
+		.join(opening)
+		.on(opening.name == applicant.job_title)
+		.select(applicant.job_title)
+		.where(opening.status == JOB_OPENING_OPEN)
+		.where(applicant.status.notin(JOB_APPLICANT_CLOSED))
+		.where(applicant.custom_nh_match_details.isnotnull())
+		.where(applicant.custom_nh_match_score > 0)
+		.orderby(applicant.modified, order=Order.desc)
+		.limit(1)
+		.run()
+	)
+	return rows[0][0] if rows else None

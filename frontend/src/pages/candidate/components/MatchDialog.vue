@@ -5,23 +5,22 @@ import DialogBody from "../../../components/DialogBody.vue";
 import { GOOD_MATCH } from "../../../data/candidates";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
-import { matchLevel, type Candidate } from "../utils/api";
+import {
+	AI_LABEL,
+	AI_PROVIDER,
+	matchLevel,
+	matchRequirements,
+	type Candidate,
+} from "../utils/api";
 
 const props = defineProps<{ candidate: Candidate }>();
 const open = defineModel<boolean>("open", { required: true });
 
 const match = computed(() => props.candidate.match);
 const level = computed(() => matchLevel(match.value.score));
-const found = computed(() =>
-	match.value.providers.reduce((sum, result) => sum + (result.matched?.length ?? 0), 0)
-);
-const asked = computed(() =>
-	match.value.providers.reduce(
-		(sum, result) => sum + (result.matched?.length ?? 0) + (result.missing?.length ?? 0),
-		0
-	)
-);
-// Resume skills no provider matched to the job: still worth a look.
+const requirements = computed(() => matchRequirements(match.value));
+const found = computed(() => requirements.value.matched.length);
+const asked = computed(() => found.value + requirements.value.missing.length);
 const otherSkills = computed(() => {
 	const matched = new Set(
 		match.value.providers
@@ -65,7 +64,7 @@ async function readAgain() {
 							<Badge :theme="level.theme" :label="level.label" />
 						</span>
 						<span v-if="asked" class="text-sm text-ink-gray-6">
-							Has {{ found }} of {{ plural(asked, "skill") }} the job asks for
+							Meets {{ found }} of {{ plural(asked, "requirement") }}
 						</span>
 					</div>
 					<Progress :value="match.score" size="md" />
@@ -84,7 +83,16 @@ async function readAgain() {
 					class="flex flex-col gap-3"
 				>
 					<div class="flex items-center justify-between gap-2">
-						<h3 class="text-base font-medium text-ink-gray-9">{{ result.label }}</h3>
+						<h3
+							class="flex items-center gap-1.5 text-base font-medium text-ink-gray-9"
+						>
+							<span
+								v-if="result.provider === AI_PROVIDER"
+								class="lucide-sparkles size-4 text-ink-violet-7"
+								aria-hidden="true"
+							/>
+							{{ result.provider === AI_PROVIDER ? AI_LABEL : result.label }}
+						</h3>
 						<span
 							class="text-sm tabular-nums"
 							:class="
@@ -97,6 +105,9 @@ async function readAgain() {
 							></span
 						>
 					</div>
+					<p v-if="result.reason" class="text-p-base text-ink-gray-7">
+						{{ result.reason }}
+					</p>
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div class="flex flex-col gap-2">
 							<span class="text-sm text-ink-gray-6"
@@ -136,6 +147,9 @@ async function readAgain() {
 							<span v-else class="text-sm text-ink-gray-4">Nothing missing</span>
 						</div>
 					</div>
+					<p v-if="result.provider === AI_PROVIDER" class="text-xs text-ink-gray-5">
+						An AI suggestion. Check the resume before you decide.
+					</p>
 				</section>
 
 				<section v-if="otherSkills.length" class="flex flex-col gap-2">

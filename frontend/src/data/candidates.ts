@@ -48,7 +48,9 @@ export type Candidate = {
 
 /** The line under a candidate's name: their job and company now ("Product Manager at
  * Acme"), else the designation they applied for. */
-export function candidateSubtitle(row: Candidate): string | null {
+export function candidateSubtitle(
+  row: Pick<Candidate, "current_title" | "current_company" | "designation">
+): string | null {
   const { current_title: title, current_company: company } = row;
   if (title && company) return `${title} at ${company}`;
   return title || company || row.designation;

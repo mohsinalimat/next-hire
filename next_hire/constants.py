@@ -166,6 +166,9 @@ JOB_TYPE_DEFAULT = "Public"
 # Next Hire Settings stage_email_mode values.
 STAGE_EMAIL_ASK = "Ask before sending"
 STAGE_EMAIL_AUTO = "Send automatically"
+
+AI_PROVIDER_ANTHROPIC = "Anthropic"
+AI_PROVIDER_OPENAI = "OpenAI Compatible"
 # Analytics targets, as on the design boards: days from application to hire, and days a
 # job stays open before it is filled.
 TIME_TO_HIRE_TARGET_DAYS = 30

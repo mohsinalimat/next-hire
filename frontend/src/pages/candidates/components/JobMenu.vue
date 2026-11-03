@@ -6,6 +6,8 @@ import { useCandidatesCall, type JobOptions } from "../../../data/candidates";
 
 const emit = defineEmits<{ loaded: [options: JobOptions] }>();
 
+const props = withDefaults(defineProps<{ all?: boolean }>(), { all: true });
+
 const job = defineModel<string>({ required: true });
 
 // Combobox values cannot be empty, so "All open jobs" uses this one.
@@ -28,7 +30,7 @@ watch(
 );
 
 const items = computed(() => [
-	...(search.value ? [] : [{ label: "All open jobs", value: ALL_JOBS }]),
+	...(search.value || !props.all ? [] : [{ label: "All open jobs", value: ALL_JOBS }]),
 	...(options.data?.jobs ?? []).map((row) => ({ label: row.title, value: row.name })),
 ]);
 
@@ -47,7 +49,7 @@ const value = computed({
 		:filterable="false"
 		:loading="options.pending || (options.fetching && Boolean(search))"
 		trigger="button"
-		placeholder="All open jobs"
+		:placeholder="props.all ? 'All open jobs' : 'Pick a job'"
 		empty-text="No open job matches"
 		class="w-40"
 		aria-label="Job"

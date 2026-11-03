@@ -201,7 +201,8 @@ scheduler_events = {
 # --------------------------
 
 # Functions that score how well a candidate matches their job. See next_hire/matching.py.
-next_hire_match_providers = ["next_hire.matching.skill_match"]
+# `ai_match` scores nothing until AI Match is on in Next Hire Settings (next_hire/ai.py).
+next_hire_match_providers = ["next_hire.matching.skill_match", "next_hire.ai.ai_match"]
 
 # Functions called with (text, file_url) that read Add candidate fields from a resume:
 # return {"values": {...}, "check": [...]} or a dict of values. See next_hire/resume.py.

@@ -120,6 +120,23 @@ function note(field: Field): string | undefined {
 }
 
 const duplicate = computed(() => parsed.value?.duplicate ?? null);
+
+const SKILLS_SHOWN = 20;
+/**
+ * "Early match for <job>": the share of the job's required skills the resume names,
+ * as the skills match scores it after the add. The AI assessment (when on) comes later.
+ */
+const earlyMatch = computed(() => {
+	const required = context.data?.required_skills ?? [];
+	if (!parsed.value?.readable || !required.length) return null;
+	const found = new Set(parsed.value.skills.map((skill) => skill.toLowerCase()));
+	const matched = required.filter((skill) => found.has(skill.toLowerCase())).length;
+	return {
+		percent: Math.round((100 * matched) / required.length),
+		matched,
+		total: required.length,
+	};
+});
 const valid = computed(
 	() =>
 		Boolean(values.first_name.trim() && /\S+@\S+\.\S+/.test(values.email.trim())) &&
@@ -282,9 +299,31 @@ async function save(another: boolean) {
 				<div v-if="parsed?.skills.length" class="flex flex-col gap-1.5">
 					<span class="text-sm text-ink-gray-7">Skills found in the resume</span>
 					<span class="flex flex-wrap gap-1">
-						<Badge v-for="skill in parsed.skills" :key="skill" :label="skill" />
+						<Badge
+							v-for="skill in parsed.skills.slice(0, SKILLS_SHOWN)"
+							:key="skill"
+							:label="skill"
+						/>
+						<Badge
+							v-if="parsed.skills.length > SKILLS_SHOWN"
+							:label="`+${parsed.skills.length - SKILLS_SHOWN} more`"
+						/>
 					</span>
 				</div>
+				<p
+					v-if="earlyMatch && context.data"
+					class="flex items-center gap-2 rounded-4 bg-surface-green-1 px-2.5 py-2 text-sm text-ink-gray-8"
+				>
+					<span
+						class="lucide-trending-up size-3.5 shrink-0 text-ink-green-7"
+						aria-hidden="true"
+					/>
+					<span>
+						Early match for {{ context.data.title }}:
+						<span class="font-medium text-ink-green-7">{{ earlyMatch.percent }}%</span>
+						· {{ earlyMatch.matched }} of {{ earlyMatch.total }} required skills found
+					</span>
+				</p>
 
 				<AddTargetFields
 					v-model="target"

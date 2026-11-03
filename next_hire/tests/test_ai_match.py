@@ -1,0 +1,359 @@
+# Run every test in this file, on a test site:
+#   bench --site <test-site> run-tests --module next_hire.tests.test_ai_match
+
+import json
+from unittest.mock import MagicMock, patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from next_hire import ai
+from next_hire.constants import (
+	AI_PROVIDER_ANTHROPIC,
+	AI_PROVIDER_OPENAI,
+	JOB_APPLICANT,
+	JOB_OPENING,
+	NEXT_HIRE_SETTINGS,
+	REQUIRED_SKILLS_FIELD,
+)
+
+JOB_FIELDS = ["job_title", REQUIRED_SKILLS_FIELD, "description", "vacancies"]
+CANDIDATE_FIELDS = ["custom_nh_current_title", "custom_nh_resume_text"]
+OPENAI = frappe._dict(
+	provider=AI_PROVIDER_OPENAI,
+	base_url="https://ai.example.com/v1",
+	model="test-model",
+	api_key="key",
+	weight=1.0,
+	job_fields=JOB_FIELDS,
+	candidate_fields=CANDIDATE_FIELDS,
+)
+CLAUDE = frappe._dict(OPENAI, provider=AI_PROVIDER_ANTHROPIC, base_url="", model="claude-opus-5-5")
+ANSWER = {
+	"score": 76,
+	"matched": ["Python"],
+	"missing": ["Kafka"],
+	"reason": "Good fit.",
+	"summary": "A dev.",
+}
+
+
+def _job(status: str = "Open"):
+	job = frappe.new_doc(JOB_OPENING)
+	job.update(
+		{"job_title": "Backend Developer", "status": status, "description": "<p>Build <b>APIs</b>.</p>"}
+	)
+	job.set(REQUIRED_SKILLS_FIELD, [{"skill": "Python"}, {"skill": "SQL"}])
+	return job
+
+
+def _applicant(resume: str = "Asha Rao, asha@example.com, +91 98765 43210. Python developer.", **values):
+	applicant = frappe.new_doc(JOB_APPLICANT)
+	applicant.update(
+		{
+			"job_title": "JOB-TEST",
+			"applicant_name": "Asha Rao",
+			"email_id": "asha@example.com",
+			"status": "Open",
+			"custom_nh_current_title": "Backend Engineer",
+			"custom_nh_resume_text": resume,
+			**values,
+		}
+	)
+	return applicant
+
+
+def _stored(applicant, result: dict):
+	"""The applicant with `result` stored as its AI assessment from the last match."""
+	applicant.custom_nh_match_details = json.dumps([{"provider": "skills", "score": 50}, result])
+	return applicant
+
+
+def _response(status: int, body: dict | None = None, headers: dict | None = None):
+	response = MagicMock(status_code=status, ok=status < 400, headers=headers or {}, text=json.dumps(body))
+	response.json.return_value = body
+	return response
+
+
+def _claude(text: str, stop_reason: str = "end_turn"):
+	return MagicMock(stop_reason=stop_reason, content=[MagicMock(type="text", text=text)])
+
+
+class TestAIAnswer(IntegrationTestCase):
+	def test_the_answer_is_checked_and_trimmed(self):
+		answer = ai.parse_answer(
+			json.dumps(
+				{
+					"score": 140,
+					"matched": ["Python", "Python", 3, " SQL  "],
+					"missing": "Go",
+					"reason": "x" * 999,
+				}
+			)
+		)
+		self.assertEqual(answer["score"], 100)
+		self.assertEqual(answer["matched"], ["Python", "SQL"])
+		self.assertEqual(answer["missing"], [])
+		self.assertEqual(len(answer["reason"]), ai.MAX_REASON_LENGTH)
+
+	def test_json_inside_a_code_fence_is_read(self):
+		self.assertEqual(ai.parse_answer('```json\n{"score": 50}\n```')["score"], 50)
+
+	def test_an_answer_without_a_score_fails(self):
+		with self.assertRaises(ValueError):
+			ai.parse_answer('{"reason": "no score"}')
+
+
+class TestDataSent(IntegrationTestCase):
+	def test_fields_are_sent_by_label_without_empty_values(self):
+		data = ai.document_data(_job(), JOB_FIELDS)
+		self.assertEqual(data["Job Title"], "Backend Developer")
+		self.assertEqual(data["Required Skills"], ["Python", "SQL"])
+		self.assertEqual(data["Description"], "Build APIs.")
+		self.assertNotIn("Vacancies", data)
+
+	def test_the_name_email_and_phone_are_removed_from_text(self):
+		applicant = _applicant()
+		data = ai.document_data(applicant, CANDIDATE_FIELDS, redact=ai._redactor(applicant))
+		for removed in ("Asha", "Rao", "asha@example.com", "98765"):
+			self.assertNotIn(removed, data["Resume Text"])
+		self.assertIn("Python developer", data["Resume Text"])
+
+	def test_years_are_not_taken_for_phone_numbers(self):
+		applicant = _applicant(resume="Lead, 2019 - 2021 (2 years). Call 98765 43210 or +1 (415) 555-0100.")
+		text = ai.document_data(applicant, CANDIDATE_FIELDS, redact=ai._redactor(applicant))["Resume Text"]
+		self.assertIn("2019 - 2021 (2 years)", text)
+		self.assertEqual(text.count("[phone]"), 2)
+
+	def test_two_fields_with_one_label_both_go(self):
+		job = _job()
+		job.custom_nh_summary = "Short"
+		with patch.object(
+			frappe.get_meta(JOB_OPENING).get_field("custom_nh_summary"), "label", "Description"
+		):
+			data = ai.document_data(job, ["description", "custom_nh_summary"])
+		self.assertEqual(data["Description"], "Build APIs.")
+		self.assertEqual(data["Description (custom_nh_summary)"], "Short")
+
+	def test_who_the_candidate_is_can_never_be_sent(self):
+		sendable = {field["fieldname"] for field in ai.sendable_fields(JOB_APPLICANT)}
+		self.assertTrue({"applicant_name", "email_id", "phone_number"}.isdisjoint(sendable))
+		self.assertIn("custom_nh_resume_text", sendable)
+
+
+class TestOpenAICompatible(IntegrationTestCase):
+	@patch("next_hire.ai.time.sleep")
+	@patch("next_hire.ai.requests.post")
+	def test_a_rate_limit_is_tried_again(self, post, sleep):
+		post.side_effect = [
+			_response(429, {}, {"retry-after": "2"}),
+			_response(200, {"choices": [{"message": {"content": "{}"}}]}),
+		]
+		self.assertEqual(ai.complete(OPENAI, "system", "prompt", ai.ANSWER_SCHEMA), "{}")
+		sleep.assert_called_once_with(2)
+		self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer key")
+		self.assertEqual(post.call_args.args[0], "https://ai.example.com/v1/chat/completions")
+
+	@patch("next_hire.ai.requests.post")
+	def test_a_refusal_raises_with_the_apis_answer(self, post):
+		post.return_value = _response(401, {"error": "bad key"})
+		with self.assertRaisesRegex(ai.AIMatchError, "401"):
+			ai.complete(OPENAI, "system", "prompt", ai.ANSWER_SCHEMA)
+		self.assertEqual(post.call_count, 1)
+
+
+class TestClaude(IntegrationTestCase):
+	@patch("anthropic.Anthropic")
+	def test_claude_answers_to_the_schema_with_fallbacks(self, client_class):
+		client = client_class.return_value
+		client.beta.messages.create.return_value = _claude(json.dumps(ANSWER))
+		self.assertEqual(json.loads(ai.complete(CLAUDE, "system", "prompt", ai.ANSWER_SCHEMA)), ANSWER)
+		request = client.beta.messages.create.call_args.kwargs
+		self.assertEqual(request["model"], "claude-opus-5-5")
+		self.assertEqual(request["fallbacks"], "default")
+		self.assertEqual(request["betas"], [ai.FALLBACK_BETA])
+		self.assertEqual(request["output_config"]["format"]["schema"], ai.ANSWER_SCHEMA)
+		self.assertEqual(request["system"], "system")
+		client.messages.create.assert_not_called()
+
+	@patch("anthropic.Anthropic")
+	def test_other_claude_models_go_without_fallbacks(self, client_class):
+		client = client_class.return_value
+		client.messages.create.return_value = _claude("{}")
+		ai.complete(frappe._dict(CLAUDE, model="claude-haiku-4-5"), "system", "prompt", ai.ANSWER_SCHEMA)
+		self.assertNotIn("fallbacks", client.messages.create.call_args.kwargs)
+
+	@patch("anthropic.Anthropic")
+	def test_a_declined_request_fails_for_that_candidate_only(self, client_class):
+		client_class.return_value.beta.messages.create.return_value = _claude("", stop_reason="refusal")
+		with self.assertRaises(ValueError):
+			ai.complete(CLAUDE, "system", "prompt", ai.ANSWER_SCHEMA)
+
+
+class TestAIMatch(IntegrationTestCase):
+	def setUp(self):
+		ai.resume_pause()
+		frappe.cache.delete(ai._calls_key())
+		frappe.conf.pop("next_hire_ai_daily_limit", None)
+
+	tearDown = setUp
+
+	def _scored(self, applicant, settings=OPENAI, answer=ANSWER):
+		"""`ai_match` with the job and API patched: the result, and the API's mock."""
+		with (
+			patch("next_hire.ai.ai_settings", return_value=settings),
+			patch("next_hire.ai._job", return_value=_job()),
+			patch("next_hire.ai.complete", return_value=json.dumps(answer)) as complete,
+		):
+			return ai.ai_match(applicant), complete
+
+	def test_it_scores_nothing_while_off(self):
+		with patch("next_hire.ai.ai_settings", return_value=None):
+			self.assertIsNone(ai.ai_match(_applicant()))
+
+	def test_it_scores_nothing_with_nothing_to_read(self):
+		result, complete = self._scored(_applicant(resume=""))
+		self.assertIsNone(result)
+		complete.assert_not_called()
+
+	def test_the_job_and_candidate_go_as_one_json_object(self):
+		result, complete = self._scored(_applicant())
+		self.assertEqual(
+			(result["provider"], result["score"], result["missing"]), (ai.PROVIDER, 76, ["Kafka"])
+		)
+		self.assertEqual((result["model"], result["scored_on"]), ("test-model", frappe.utils.today()))
+		self.assertTrue(result["input_hash"])
+		sent = json.loads(complete.call_args.args[2])
+		self.assertEqual(sent["job"]["Required Skills"], ["Python", "SQL"])
+		self.assertEqual(sent["candidate"]["Current Title"], "Backend Engineer")
+		self.assertNotIn("Email Address", sent["candidate"])
+
+	def test_the_stored_answer_is_reused_while_the_inputs_are_the_same(self):
+		first, _ = self._scored(_applicant())
+		again, complete = self._scored(_stored(_applicant(), first), settings=frappe._dict(OPENAI, weight=2))
+		complete.assert_not_called()
+		self.assertEqual(again, {**first, "weight": 2})
+		changed, complete = self._scored(_stored(_applicant(resume="Go developer."), first))
+		self.assertEqual(complete.call_count, 1)
+		self.assertNotEqual(changed["input_hash"], first["input_hash"])
+
+	def test_a_closed_candidate_or_job_keeps_the_stored_answer_without_a_call(self):
+		first, _ = self._scored(_applicant())
+		result, complete = self._scored(_stored(_applicant(resume="Changed.", status="Rejected"), first))
+		complete.assert_not_called()
+		self.assertEqual(result["score"], first["score"])
+		result, complete = self._scored(_applicant(status="Accepted"))
+		complete.assert_not_called()
+		self.assertIsNone(result)
+		with patch("next_hire.ai._job", return_value=_job("Closed")):
+			with (
+				patch("next_hire.ai.ai_settings", return_value=OPENAI),
+				patch("next_hire.ai.complete") as complete,
+			):
+				self.assertIsNone(ai.ai_match(_applicant()))
+		complete.assert_not_called()
+
+	def test_a_failure_pauses_the_api_and_keeps_stored_answers(self):
+		first, _ = self._scored(_applicant())
+		with (
+			patch("next_hire.ai.ai_settings", return_value=OPENAI),
+			patch("next_hire.ai._job", return_value=_job()),
+			patch("next_hire.ai.complete", side_effect=ai.AIMatchError("down")) as complete,
+		):
+			with self.assertRaises(ai.AIMatchError):
+				ai.ai_match(_applicant(resume="Changed."))
+			self.assertIsNone(ai.ai_match(_applicant(resume="Other.")))
+			self.assertEqual(
+				ai.ai_match(_stored(_applicant(resume="Other."), first))["score"], first["score"]
+			)
+		self.assertEqual(complete.call_count, 1)
+
+	def test_the_daily_limit_stops_calls_and_keeps_stored_answers(self):
+		frappe.conf["next_hire_ai_daily_limit"] = 1
+		first, complete = self._scored(_applicant())
+		self.assertEqual((complete.call_count, ai.calls_today(), ai.daily_limit()), (1, 1, 1))
+		result, complete = self._scored(_applicant(resume="Changed."))
+		complete.assert_not_called()
+		self.assertIsNone(result)
+		self.assertEqual(
+			self._scored(_stored(_applicant(resume="Other."), first))[0]["score"], first["score"]
+		)
+		self.assertEqual(ai.calls_today(), 1)
+
+
+class TestRematchWrites(IntegrationTestCase):
+	def test_a_rematch_writes_only_a_changed_result(self):
+		from next_hire import resume
+
+		applicant = frappe.db.get_value(JOB_APPLICANT, {}, "name")
+		if not applicant:
+			self.skipTest("No Job Applicant on this site")
+		doc = frappe.get_doc(JOB_APPLICANT, applicant)
+		same = {
+			"score": doc.custom_nh_match_score,
+			"providers": frappe.parse_json(doc.custom_nh_match_details or "[]"),
+		}
+		with (
+			patch("next_hire.matching.calculate_match", return_value=same),
+			patch("next_hire.resume.frappe.db.set_value") as set_value,
+		):
+			resume.process_applicant(applicant, parse=False)
+		set_value.assert_not_called()
+		changed = {"score": 99.5, "providers": [{"provider": "skills", "score": 99.5, "weight": 1}]}
+		with (
+			patch("next_hire.matching.calculate_match", return_value=changed),
+			patch("next_hire.resume.frappe.db.set_value") as set_value,
+		):
+			resume.process_applicant(applicant, parse=False)
+		set_value.assert_called_once()
+
+
+class TestScoringAPI(IntegrationTestCase):
+	def test_only_a_system_manager_tests_the_connection(self):
+		from next_hire.api import scoring
+
+		with patch("next_hire.api.scoring.frappe.get_roles", return_value=["HR Manager"]):
+			self.assertFalse(scoring.get_scoring()["can_test"])
+		# Administrator passes every role check: the test runs as another user.
+		with (
+			patch.dict(frappe.local.session, {"user": "hr@example.test"}),
+			patch("frappe.get_roles", return_value=["HR Manager"]),
+			patch("next_hire.ai.test_connection") as connect,
+			self.assertRaises(frappe.PermissionError),
+		):
+			scoring.test_scoring(AI_PROVIDER_OPENAI, "m", "https://x.example.com")
+		connect.assert_not_called()
+
+
+class TestScoringSettings(IntegrationTestCase):
+	def _settings(self, **values):
+		doc = frappe.get_doc(NEXT_HIRE_SETTINGS)
+		doc.update(
+			{"ai_match": 1, "ai_provider": AI_PROVIDER_ANTHROPIC, "ai_model": "claude-opus-5-5", **values}
+		)
+		doc.ai_api_key = values.get("ai_api_key", "key")
+		return doc
+
+	def test_claude_needs_a_model_and_a_key(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._settings(ai_model="").validate_ai_match()
+		with self.assertRaises(frappe.ValidationError):
+			self._settings(ai_api_key="").validate_ai_match()
+
+	def test_an_openai_compatible_api_needs_an_http_address(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._settings(ai_provider=AI_PROVIDER_OPENAI, ai_base_url="").validate_ai_match()
+		with self.assertRaises(frappe.ValidationError):
+			self._settings(ai_provider=AI_PROVIDER_OPENAI, ai_base_url="ftp://x").validate_ai_match()
+		doc = self._settings(ai_provider=AI_PROVIDER_OPENAI, ai_base_url="https://x.example.com/v1/")
+		doc.validate_ai_match()
+		self.assertEqual(doc.ai_base_url, "https://x.example.com/v1")
+
+	def test_contact_fields_cannot_be_sent_and_unknown_fields_are_dropped(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._settings(ai_candidate_fields="custom_nh_resume_text\nemail_id").validate_ai_match()
+		doc = self._settings(
+			ai_candidate_fields="custom_nh_resume_text\nno_such_field\ncustom_nh_resume_text"
+		)
+		doc.validate_ai_match()
+		self.assertEqual(doc.ai_candidate_fields, "custom_nh_resume_text")

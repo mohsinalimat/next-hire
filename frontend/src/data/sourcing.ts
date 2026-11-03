@@ -2,35 +2,29 @@ import { call, FileUploadHandler } from "frappe-ui";
 import { CAMPAIGN_SOURCE, EMPLOYEE_REFERRAL_SOURCE } from "../constants";
 import { useCachedCall } from "./call";
 
-/** `next_hire/api/sourcing.py`: adding candidates and asking for referrals. */
 export const SOURCING_API = "next_hire.api.sourcing.";
 
 /** Rows one `add_candidates` call takes (`MAX_BATCH`). */
 export const ADD_BATCH = 25;
 
-/** A stage of the job, with the email templates it sends when a candidate enters it. */
 export type StageInfo = {
   stage: string;
   candidate_email: string | null;
   team_email: string | null;
 };
 
-/** What the Add candidate dialogs need about a job (`get_add_context`). */
 export type AddContext = {
   job: string;
   title: string;
   /** Only an open job takes candidates. */
   open: boolean;
-  /** The designation new candidates get unless the dialog picks another. */
   designation: string | null;
-  /** The job's stages in order; a new candidate starts in the first by default. */
   stages: StageInfo[];
-  /** The job's post on the careers site, the application link. */
   careers_url: string | null;
   referral_parameter: string | null;
-  /** The user's own Employee, for their referral link. */
   employee: string | null;
   can_add: boolean;
+  required_skills: string[];
 };
 
 export function useAddContext(job: () => string | null) {
@@ -111,6 +105,7 @@ export type ParsedResume = {
   /** Fields that are a guess: the form asks to check them. */
   check: string[];
   readable: boolean;
+  /** Every skill the resume names, in Skill order. */
   skills: string[];
   duplicate: Duplicate | null;
 };

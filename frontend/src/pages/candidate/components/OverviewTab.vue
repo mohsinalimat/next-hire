@@ -19,13 +19,14 @@ import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
 import { interviewRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
-import { nextInterview, type Candidate, type Interviews } from "../utils/api";
+import { aiResult, nextInterview, type Candidate, type Interviews } from "../utils/api";
 
 const props = defineProps<{
 	candidate: Candidate;
 	interviews: Interviews | null;
 }>();
 
+const summary = computed(() => aiResult(props.candidate.match)?.summary || "");
 const next = computed(() => nextInterview(props.interviews?.interviews));
 const when = computed(() => {
 	if (!next.value?.date) return "";
@@ -51,11 +52,6 @@ const resumePreview = computed(() => {
 	return url && /\.pdf$/i.test(url) ? url : null;
 });
 
-// A resume link without a file (a spreadsheet import) shows inline only when it is a
-// Google Drive file or Google Doc, through Google's own preview page in a sandboxed frame,
-// which shows it to whoever Google lets open it. Nothing is downloaded or stored. Any
-// other link opens in a new tab: a link ending in ".pdf" can still serve a web page, and
-// Chrome shows no PDF inside a sandboxed frame, so it cannot be shown here safely.
 const GOOGLE_FILE =
 	/^https:\/\/(drive|docs)\.google\.com\/(?:file|document|presentation|spreadsheets)\/d\/([\w-]+)/;
 const GOOGLE_OPEN = /^https:\/\/drive\.google\.com\/(?:open|uc)\?(?:.*&)?id=([\w-]+)/;
@@ -257,13 +253,25 @@ function resumeMenu(openFileSelector: () => void) {
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18.75rem),1fr))] gap-4">
 			<SectionCard title="About">
-				<p
-					v-if="candidate.cover_letter"
-					class="whitespace-pre-line text-p-base text-ink-gray-7"
-				>
-					{{ candidate.cover_letter }}
-				</p>
-				<p v-else class="text-ink-gray-5">No cover letter.</p>
+				<div class="flex flex-col gap-3">
+					<div v-if="summary" class="flex flex-col gap-1">
+						<p class="text-p-base text-ink-gray-7">{{ summary }}</p>
+						<span class="flex items-center gap-1 text-xs text-ink-gray-5">
+							<span
+								class="lucide-sparkles size-3 text-ink-violet-7"
+								aria-hidden="true"
+							/>
+							AI summary of the candidate
+						</span>
+					</div>
+					<p
+						v-if="candidate.cover_letter"
+						class="whitespace-pre-line text-p-base text-ink-gray-7"
+					>
+						{{ candidate.cover_letter }}
+					</p>
+					<p v-else-if="!summary" class="text-ink-gray-5">No cover letter.</p>
+				</div>
 			</SectionCard>
 
 			<SectionCard v-if="offers.length" title="Offers">

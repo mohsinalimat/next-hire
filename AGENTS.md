@@ -97,7 +97,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Don't edit **Frappe / ERPNext / HRMS core** files — override via hooks / doctype customization.
 - Don't commit `site_config.json`, `.env`, API keys, or any secrets.
 - Don't change **migrations or fixtures** without review.
-- Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`.
+- Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`. A plain Python package from PyPI is fine when it is imported only where it is used, so the app installs and runs without it being set up (for example the `anthropic` SDK, imported only when Match scoring calls Claude).
 - Don't depend on private or company-specific apps. Optional integrations use open-source apps only (for example `frappe_appointment`), behind a `frappe.get_installed_apps()` check.
 - Don't short-circuit permissions with raw SQL or `ignore_permissions=True` without justification.
 - Don't hardcode interview stages, roles, or workflow states anywhere in UI or API.

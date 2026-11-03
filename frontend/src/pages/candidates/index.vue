@@ -5,6 +5,7 @@ import { useSort } from "../../data/sort";
 import { computed, ref, type Ref } from "vue";
 import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
+import TopMatches from "./components/TopMatches.vue";
 import { refreshAll } from "../../data/call";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import BulkEditDialog from "./components/BulkEditDialog.vue";
@@ -141,9 +142,15 @@ const jobTitle = computed(
 	() => jobOptions.value?.jobs.find((row) => row.name === job.value)?.title ?? job.value
 );
 const title = computed(() => (job.value ? jobTitle.value : "All Candidates"));
+
+function seeAllRanked(ranked: string) {
+	job.value = ranked;
+	sort.value = "match";
+	order.value = "desc";
+	view.value = "list";
+}
 const scope = computed(() => {
 	if (job.value) return "One job";
-	// A search looks through every job, open or closed (`_filters` in candidates.py).
 	if (search.value) return "All jobs";
 	const total = jobOptions.value?.total;
 	return total == null ? "All open jobs" : `All open jobs · ${plural(total, "role")}`;
@@ -250,6 +257,8 @@ function refresh() {
 			<TabButtons v-model="view" :options="views" aria-label="View" />
 		</div>
 	</div>
+
+	<TopMatches v-model:job="job" @see-all="seeAllRanked" />
 
 	<CandidatesTable
 		v-if="isList"

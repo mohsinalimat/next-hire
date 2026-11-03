@@ -4,9 +4,21 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import get_time, validate_url
+from frappe.utils import flt, get_time, validate_url
 
-from next_hire.constants import JOB_APPLICANT
+from next_hire.constants import AI_PROVIDER_ANTHROPIC, AI_PROVIDER_OPENAI, JOB_APPLICANT
+
+# Match scoring fields whose change scores every candidate again (`on_update`).
+AI_MATCH_FIELDS = (
+	"ai_match",
+	"ai_provider",
+	"ai_base_url",
+	"ai_model",
+	"ai_api_key",
+	"ai_match_weight",
+	"ai_job_fields",
+	"ai_candidate_fields",
+)
 
 
 class NextHireSettings(Document):
@@ -14,6 +26,58 @@ class NextHireSettings(Document):
 		self.validate_assignment_status()
 		self.validate_careers_site()
 		self.validate_scheduling_hours()
+		self.validate_ai_match()
+
+	def on_update(self):
+		self.rematch_on_ai_change()
+
+	def validate_ai_match(self):
+		"""An OpenAI-compatible API has an http or https address, kept without a trailing
+		slash. A model (and, for Anthropic, an API key) is set while scoring with AI is on.
+		The weight is above 0 (`calculate_match` reads 0 as 1). Each field sent is one that
+		may be sent (`ai.sendable_fields`)."""
+		from next_hire.ai import SETTINGS_FIELDS, field_list, sendable_fields
+
+		self.ai_provider = self.ai_provider or AI_PROVIDER_ANTHROPIC
+		url = (self.ai_base_url or "").strip().rstrip("/")
+		if url and not validate_url(url, valid_schemes=["http", "https"]):
+			frappe.throw(_("API Base URL must start with http:// or https://"))
+		self.ai_base_url = url or None
+		self.ai_model = (self.ai_model or "").strip() or None
+		if self.ai_match:
+			if not self.ai_model:
+				frappe.throw(_("Set the Model before turning on scoring with AI"))
+			if self.ai_provider == AI_PROVIDER_OPENAI and not self.ai_base_url:
+				frappe.throw(_("Set the API Base URL before turning on scoring with AI"))
+			if self.ai_provider == AI_PROVIDER_ANTHROPIC and not self.ai_api_key:
+				frappe.throw(_("Set the API Key of your Anthropic account before turning on scoring with AI"))
+		if flt(self.ai_match_weight) <= 0:
+			self.ai_match_weight = 1
+		for doctype, settings_field in SETTINGS_FIELDS.items():
+			# A field the site no longer has is dropped; one that may not be sent is refused.
+			meta = frappe.get_meta(doctype)
+			allowed = {field["fieldname"] for field in sendable_fields(doctype)}
+			fields = [field for field in field_list(self.get(settings_field)) if meta.has_field(field)]
+			if not_allowed := [field for field in fields if field not in allowed]:
+				frappe.throw(
+					_("These {0} fields cannot be sent: {1}").format(_(doctype), ", ".join(not_allowed))
+				)
+			self.set(settings_field, "\n".join(fields) or None)
+
+	def rematch_on_ai_change(self):
+		"""Score every candidate again when scoring with AI is turned on or off, or its API,
+		model, weight or fields sent change. Cached answers make a weight change cheap; a new
+		model or new fields call the API once per candidate of an open job. Closed jobs are
+		left out: scoring with AI does not score them, so their candidates keep their match."""
+		from next_hire.ai import resume_pause
+		from next_hire.resume import enqueue_rematch_open_jobs
+
+		before = self.get_doc_before_save()
+		if not before or not any(self.get(field) != before.get(field) for field in AI_MATCH_FIELDS):
+			return
+		resume_pause()
+		if self.ai_match or before.ai_match:
+			enqueue_rematch_open_jobs()
 
 	def validate_assignment_status(self):
 		"""The assignment status is one of the site's Job Applicant statuses."""

@@ -35,6 +35,7 @@ from next_hire.constants import (
 	JOB_OPENING_OPEN,
 	REJECTION_REASON,
 )
+from next_hire.matching import job_skills
 from next_hire.pipeline import job_stages
 from next_hire.resume import find_skills, resume_fields, resume_text
 from next_hire.settings import careers_job_url, get_settings
@@ -54,6 +55,8 @@ MAX_REFERRAL_RECIPIENTS = 500
 REFERRAL_REPEAT = timedelta(days=1)
 # Job Applicant `notes` is a Data field.
 NOTES_LENGTH = 140
+# Skills `parse_resume` sends: all a resume names, for the early match; the dialog shows 20.
+MAX_RESUME_SKILLS = 200
 
 # The fields a row can carry, and the Job Applicant field each fills. The names are
 # also the spreadsheet import's columns.
@@ -84,8 +87,8 @@ IMPORT_ALIASES = {
 @frappe.whitelist(methods=["GET"])
 def get_add_context(job: str) -> dict:
 	"""What the Add candidate dialogs need about a job: its title, whether it takes
-	candidates (Open), its stages in order, and its careers post for the application
-	and referral links."""
+	candidates (Open), its stages in order, its careers post for the application and
+	referral links, and its required skills."""
 	frappe.has_permission(JOB_OPENING, "read", doc=job, throw=True)
 	row = frappe.db.get_value(
 		JOB_OPENING, job, ["name", "job_title", "status", "route", "designation"], as_dict=True
@@ -112,6 +115,8 @@ def get_add_context(job: str) -> dict:
 			EMPLOYEE, {"user_id": frappe.session.user, "status": EMPLOYEE_ACTIVE}, "name"
 		),
 		"can_add": bool(frappe.has_permission(JOB_APPLICANT, "create")),
+		# For the early match of a resume read in Add a candidate.
+		"required_skills": job_skills(job),
 	}
 
 
@@ -128,7 +133,7 @@ def parse_resume(file_url: str, job: str | None = None) -> dict:
 	return {
 		**found,
 		"readable": bool(text),
-		"skills": find_skills(text)[:20],
+		"skills": find_skills(text)[:MAX_RESUME_SKILLS],
 		"duplicate": duplicates(job, [email]).get(email) if email and job else None,
 	}
 

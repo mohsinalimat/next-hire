@@ -25,6 +25,7 @@ import { jobRoute } from "../../../data/jobs";
 import { candidateRoute } from "../../../data/candidates";
 import { showError } from "../../../data/notify";
 import {
+	aiResult,
 	expectedSalary,
 	matchLevel,
 	nextInterview,
@@ -297,6 +298,8 @@ const sidebarSkills = computed(() =>
 );
 const level = computed(() => matchLevel(candidate.value.match.score));
 
+const aiReason = computed(() => aiResult(candidate.value.match)?.reason || "");
+
 const note = ref("");
 const savingNote = ref(false);
 async function addNote() {
@@ -480,6 +483,13 @@ async function addNote() {
 						class="lucide-chevron-right ml-auto size-4 text-ink-gray-5"
 						aria-hidden="true"
 					/>
+				</span>
+				<span v-if="aiReason" class="flex items-start gap-1.5 text-sm text-ink-gray-7">
+					<span
+						class="lucide-sparkles mt-0.5 size-3.5 shrink-0 text-ink-violet-7"
+						aria-hidden="true"
+					/>
+					<span>{{ aiReason }}</span>
 				</span>
 				<span v-if="sidebarSkills.length" class="flex flex-wrap gap-1.5">
 					<Badge

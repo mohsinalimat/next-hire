@@ -145,7 +145,39 @@ export type MatchResult = {
   weight: number;
   matched?: string[];
   missing?: string[];
+  reason?: string;
+  summary?: string;
 };
+
+export const AI_PROVIDER = "ai";
+export const AI_LABEL = "AI assessment";
+
+export function aiResult(match: Candidate["match"]): MatchResult | null {
+  return (
+    match.providers.find((result) => result.provider === AI_PROVIDER) ?? null
+  );
+}
+
+export function matchRequirements(match: Candidate["match"]): {
+  matched: string[];
+  missing: string[];
+} {
+  const seen = new Set<string>();
+  const unique = (items: string[]) =>
+    items.filter((item) => {
+      const key = item.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const matched = unique(
+    match.providers.flatMap((result) => result.matched ?? [])
+  );
+  const missing = unique(
+    match.providers.flatMap((result) => result.missing ?? [])
+  );
+  return { matched, missing };
+}
 
 export type PanelMember = Person & { submitted: boolean; accepted: boolean };
 
