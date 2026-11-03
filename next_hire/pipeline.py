@@ -24,7 +24,7 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Lower, Trim
-from frappe.utils import add_days, cint, now_datetime, today, validate_email_address
+from frappe.utils import add_days, cint, escape_html, now_datetime, today, validate_email_address
 
 from next_hire.constants import (
 	COMMUNICATION,
@@ -52,7 +52,9 @@ from next_hire.settings import get_settings
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
 # Functions called with (applicant, stage_row, context) that return extra template values.
 EMAIL_CONTEXT_HOOK = "next_hire_email_context"
+# Links a browser runs as code: never kept as an assignment link (`is_assignment_link`).
 UNSAFE_SCHEMES = ("javascript:", "data:", "vbscript:")
+# The columns of a stage row (Job Opening Stage), on a job and on a pipeline template.
 STAGE_COLUMNS = (
 	"stage",
 	"time_limit",
@@ -362,7 +364,8 @@ def validate_assignment_links(doc) -> None:
 	for link in links:
 		if not is_assignment_link(link):
 			frappe.throw(
-				_("{0} cannot be opened safely as a link").format(frappe.bold(link)),
+				# Escaped: the message shows as HTML in Desk, and the link is what the user typed.
+				_("{0} cannot be opened safely as a link").format(frappe.bold(escape_html(link))),
 				title=_("Invalid assignment link"),
 			)
 	doc.custom_nh_assignment_link = "\n".join(links) or None

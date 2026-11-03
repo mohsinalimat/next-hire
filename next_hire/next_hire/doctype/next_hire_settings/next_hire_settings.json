@@ -128,7 +128,7 @@
    "fieldtype": "Check",
    "label": "Feedback Alerts",
    "default": "1",
-   "description": "When an interviewer submits feedback, the candidate's owner gets an email with who submitted and their recommendation; once the whole panel has submitted, it asks them to mark the interview Cleared or Rejected. Interviewers who have not submitted yet get the feedback reminder template of HR Settings, at most once a day."
+   "description": "When the last interviewer of the panel submits feedback, the candidate's owner (else the job's hiring managers) gets one email with each recommendation, asking them to mark the interview Cleared or Rejected."
   },
   {
    "fieldname": "jobs_section",
@@ -200,7 +200,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-02 12:00:00.000000",
+ "modified": "2026-11-03 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

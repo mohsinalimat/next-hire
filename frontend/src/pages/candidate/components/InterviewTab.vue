@@ -107,9 +107,10 @@ async function remind(interview: Interview, member: PanelMember) {
 	}
 }
 
+// No Under Review: Next Hire reminds the panel of Pending interviews that ended, and an
+// Under Review one would fall to HRMS's daily reminder instead (`next_hire/feedback.py`).
 const STATUS_CHOICES = [
 	InterviewStatus.PENDING,
-	InterviewStatus.UNDER_REVIEW,
 	InterviewStatus.CLEARED,
 	InterviewStatus.REJECTED,
 ];

@@ -421,7 +421,7 @@ async function save() {
 		<SettingsSection title="Reminders">
 			<SettingsRow
 				title="Feedback alerts"
-				description="When an interviewer submits feedback, the candidate's owner (else the job's hiring managers) gets an email. Once the whole panel is in, it asks them to mark the interview Cleared or Rejected. Interviewers still to submit get the feedback reminder template below, at most once a day."
+				description="When the last interviewer of the panel submits feedback, the candidate's owner (else the job's hiring managers) gets one email with each recommendation, asking them to mark the interview Cleared or Rejected."
 			>
 				<Switch
 					:model-value="Boolean(form.feedback_alerts)"
@@ -466,15 +466,15 @@ async function save() {
 					</SettingsField>
 				</div>
 				<SettingsRow
-					title="Daily feedback reminder"
-					description="HRMS emails the template every day to interviewers who have not given feedback."
+					title="Feedback reminder"
+					description="Interviewers who have not given feedback get the template an hour after a pending interview ends, then once a day for 5 days, until they submit or the interview is decided. For an interview marked Under Review, HRMS sends it once a day."
 				>
 					<Switch v-model="form.feedback_enabled" :disabled="!canWriteReminders" />
 				</SettingsRow>
 				<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
 					<SettingsField
 						label="Feedback reminder template"
-						description="Rendered with the Interview. Required for the daily reminder. Feedback alerts and Remind (on Home and the candidate) email it too."
+						description="Rendered with the Interview. Required for the feedback reminder. Remind (on Home, the candidate and the Calendar) emails it too."
 					>
 						<LinkCombobox
 							v-model="form.feedback_template"

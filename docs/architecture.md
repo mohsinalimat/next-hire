@@ -52,7 +52,7 @@ Put an endpoint's queries and calculations in its own API file, below the endpoi
 | `next_hire/matching.py` | The match score from the `next_hire_match_providers` hook, and the stock `skill_match` provider |
 | `next_hire/settings.py` | `get_settings`, `fresh_since` (the start of the New window) and `careers_job_url` (a job's post on the careers site of Next Hire Settings) |
 | `next_hire/email.py` | `send_template`: sends an Email Template as a Communication on a document |
-| `next_hire/feedback.py` | Feedback alerts (Interview Feedback `on_submit`, in the background; an amended feedback sends nothing): an email to the candidate's owner (first assignee, else the job's hiring managers; not to the submitter) with who submitted and their recommendation, or, once the whole panel is in, a request to mark the interview Cleared or Rejected (to every owner); it links to the candidate in Next Hire. No in-app notification: Next Hire has none yet. Panel members still to submit get HR Settings' feedback reminder template, at most once a day each (`utils.reminded_recently`). Off with Next Hire Settings' `feedback_alerts` |
+| `next_hire/feedback.py` | Interview feedback emails. Feedback alert (Interview Feedback `on_submit`, in the background; an amended feedback sends nothing; off with Next Hire Settings' `feedback_alerts`): once the whole panel is in, one email to the candidate's owner (first assignee, else the job's hiring managers) with each interviewer's recommendation, asking them to mark the interview Cleared or Rejected; it links to the candidate in Next Hire. One email per interview: earlier submits send nothing, and when the last two submit at once only the newest first submit sends it (`_is_newest_feedback`). No in-app notification: Next Hire has none yet. Feedback reminder (`send_feedback_reminders`, hourly; on with HR Settings' Send Interview Feedback Reminder): HR Settings' feedback reminder template to each interviewer without feedback on a Pending interview that ended at least an hour ago (`REMIND_AFTER`) and was held in the last 5 days (`REMIND_DAYS`), at most once a day each, a Remind click included (`utils.reminded_recently`). HRMS's own daily reminder covers only Under Review interviews, which nothing sets by itself |
 | `next_hire/public/js/` | Desk form scripts: the Stage field lists only the job's stages |
 | `next_hire/tests/` | Integration tests |
 | `frontend/src/constants.ts` | Frontend copy of the constants: `DocType`, `APP_ROUTE`, `LOGIN_ROUTE`, `GUEST` |
@@ -194,7 +194,7 @@ Stage and reminder emails render with the applicant's fields, `job_applicant`, `
 
 A job's stages can come from an Interview Pipeline Template. A job with no stages gets the stages of its `custom_nh_pipeline_template` on save, and a new job without one gets the default template of Next Hire Settings (`apply_pipeline_template`). A job that has stages keeps them; the job form replaces them itself, after asking, when HR picks a template.
 
-A daily job sends the job's reminder email template to a stage's team for each active candidate who is in the stage longer than its time limit.
+A daily job sends the job's reminder email template to a stage's team for each active candidate who is in the stage longer than its time limit. An hourly job reminds interviewers who owe feedback on an interview that ended (`feedback.send_feedback_reminders`).
 
 ## Resume and match
 

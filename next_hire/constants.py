@@ -126,8 +126,9 @@ JOB_OFFER_CANCELLED = "Cancelled"
 INTERVIEW_CLEARED = "Cleared"
 INTERVIEW_REJECTED = "Rejected"
 INTERVIEW_CANCELLED = "Cancelled"
+INTERVIEW_PENDING = "Pending"
 # An interview in these states still waits for a decision.
-INTERVIEW_UNDECIDED = ("Pending", "Under Review")
+INTERVIEW_UNDECIDED = (INTERVIEW_PENDING, "Under Review")
 
 # Where an interview happens, kept on its Event (`custom_nh_meeting_type`): the
 # providers frappe_appointment has (Google Meet, Zoom, Custom as Other link: Teams or

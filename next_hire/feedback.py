@@ -1,20 +1,24 @@
-"""Feedback alerts: what happens when an interviewer submits Interview Feedback.
+"""Interview feedback emails: the alert to the candidate's owner and the reminder to the panel.
 
-The candidate's owner (their first assignee, else the job's hiring managers) gets an
-email: who submitted, their recommendation and how many of the panel are in.
-Once the whole panel is in, it asks them to decide the interview (Cleared or Rejected).
-The interviewers who have not submitted yet get HR Settings' feedback reminder template,
-at most once a day each. Next Hire Settings' Feedback Alerts turns all of it off.
+Feedback alert (Next Hire Settings' Feedback Alerts): when the last interviewer of the
+panel submits feedback, the candidate's owner (their first assignee, else the job's
+hiring managers) gets one email with each interviewer's recommendation, asking them to
+decide the interview (Cleared or Rejected). It links to the candidate in Next Hire. It is a plain email, not an in-app notification:
+Next Hire has no notifications yet.
 
-The email links to the candidate in Next Hire. It is a plain email, not an in-app
-notification: Next Hire has no notifications yet.
+Feedback reminder (HR Settings' Send Interview Feedback Reminder): every hour, the
+interviewers of a Pending interview that ended at least REMIND_AFTER ago, and who have
+not submitted, get HR Settings' feedback reminder template, at most once a day each.
+HRMS's own daily reminder covers only Under Review interviews, and nothing sets that
+status by itself, so Next Hire reminds the Pending ones and leaves Under Review to HRMS.
 """
 
+from datetime import timedelta
 from urllib.parse import quote
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, get_url
+from frappe.utils import cint, escape_html, get_url, getdate, now_datetime
 
 from next_hire.constants import (
 	APP_ROUTE,
@@ -25,6 +29,7 @@ from next_hire.constants import (
 	INTERVIEW_CLEARED,
 	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
+	INTERVIEW_PENDING,
 	INTERVIEW_REJECTED,
 	JOB_APPLICANT,
 	JOB_HIRING_MANAGER,
@@ -34,10 +39,23 @@ from next_hire.constants import (
 from next_hire.email import send_template
 from next_hire.integrations.frappe_appointment import without_default_port
 from next_hire.settings import get_settings
-from next_hire.utils import first_assignee, interview_rounds, reminded_recently, round_of, submitted_feedback
+from next_hire.utils import (
+	first_assignee,
+	interview_ended,
+	interview_panels,
+	interview_rounds,
+	reminded_recently,
+	round_of,
+	submitted_feedback,
+)
 
 # An interview with a decision needs no more feedback.
 DECIDED = (INTERVIEW_CLEARED, INTERVIEW_REJECTED, INTERVIEW_CANCELLED)
+# The first reminder waits this long after the interview ends, so it never lands while
+# the panel is still writing; the hourly job picks the interview up on a later run.
+REMIND_AFTER = timedelta(hours=1)
+# Interviews held more than this many days ago get no more reminders.
+REMIND_DAYS = 5
 
 
 def on_feedback_submit(doc, method=None) -> None:
@@ -55,9 +73,12 @@ def on_feedback_submit(doc, method=None) -> None:
 
 
 def send_feedback_alerts(feedback: str) -> None:
-	"""Notify the candidate's owner and remind the panel members still to submit.
-	Runs as the system: it reads the panel and the owner without the submitter's
-	permissions, and sends only to the people on them."""
+	"""Once the whole panel is in, ask the candidate's owner to decide the interview: one
+	email per interview. Runs as the submitter, but reads the panel and the owner without
+	permission checks (`get_all`, `get_value`): it sends only to the people on them.
+
+	When the last two panelists submit at once, both jobs see the whole panel in; only
+	the job of the newest feedback sends, so the owner gets one email."""
 	doc = frappe.db.get_value(
 		INTERVIEW_FEEDBACK,
 		feedback,
@@ -77,12 +98,28 @@ def send_feedback_alerts(feedback: str) -> None:
 
 	panel = _panel(interview.name)
 	done = {who for name, who in submitted_feedback([interview.name]) if name == interview.name}
-	pending = [user for user in panel if user not in done]
-	_notify_owners(doc, interview, panel, pending)
-	_remind(interview.name, pending)
+	if not panel or any(user not in done for user in panel):
+		return
+	if not _is_newest_feedback(doc.name, interview.name):
+		return
+	_notify_owners(interview)
 
 
-def _notify_owners(doc, interview, panel: list[str], pending: list[str]) -> None:
+def _is_newest_feedback(feedback: str, interview: str) -> bool:
+	"""Whether this is the latest first submit on the interview. Edits (amended feedback)
+	are left out: they send no alert, and an edit made at the same moment must not stop
+	the alert of a first submit."""
+	newest = frappe.get_all(
+		INTERVIEW_FEEDBACK,
+		filters={"interview": interview, "docstatus": 1, "amended_from": ["is", "not set"]},
+		order_by="creation desc, name desc",
+		limit=1,
+		pluck="name",
+	)
+	return bool(newest) and newest[0] == feedback
+
+
+def _notify_owners(interview) -> None:
 	applicant = frappe.db.get_value(
 		JOB_APPLICANT, interview.job_applicant, ["name", "applicant_name", "_assign"], as_dict=True
 	)
@@ -93,33 +130,48 @@ def _notify_owners(doc, interview, panel: list[str], pending: list[str]) -> None
 		return
 	name = applicant.applicant_name or applicant.name
 	round_name = round_of(interview, interview_rounds([interview])) or _("Interview")
-	who = frappe.db.get_value(USER, doc.interviewer, "full_name") or doc.interviewer
-	verdict = doc.custom_nh_recommendation or doc.result
-	if pending:
-		subject = _("{0} submitted feedback on {1} ({2}): {3}. {4} of {5} in.").format(
-			who, name, round_name, verdict, len(panel) - len(pending), len(panel)
-		)
-		# Not sent to the submitter: they know.
-		submitter = frappe.db.get_value(USER, doc.interviewer, "email")
-		owners = [email for email in owners if email != submitter]
-	else:
-		subject = _("All feedback is in for {0} ({1}). Mark the interview Cleared or Rejected.").format(
-			name, round_name
-		)
-		# Sent to every owner, the last submitter too: the decision is still to make.
-	if not owners:
-		return
+	subject = _("All feedback is in for {0} ({1}). Mark the interview Cleared or Rejected.").format(
+		name, round_name
+	)
+	verdicts = "".join(
+		f"<li>{escape_html(who)}: {escape_html(verdict)}</li>" for who, verdict in _verdicts(interview.name)
+	)
 	link = without_default_port(
 		get_url(f"{APP_ROUTE}/candidates/{quote(applicant.name, safe='')}?tab=interview")
 	)
 	frappe.sendmail(
 		recipients=owners,
 		subject=subject,
-		message=f'<p>{escape_html(subject)}</p><p><a href="{escape_html(link)}">{_("Open {0} in Next Hire").format(escape_html(name))}</a></p>',
+		message=(
+			f"<p>{escape_html(subject)}</p><ul>{verdicts}</ul>"
+			f'<p><a href="{escape_html(link)}">{_("Open {0} in Next Hire").format(escape_html(name))}</a></p>'
+		),
 		reference_doctype=INTERVIEW,
 		reference_name=interview.name,
 		now=frappe.flags.in_test,
 	)
+
+
+def _verdicts(interview: str) -> list[tuple[str, str]]:
+	"""Each interviewer's name and recommendation, in the order they submitted."""
+	rows = frappe.get_all(
+		INTERVIEW_FEEDBACK,
+		filters={"interview": interview, "docstatus": 1},
+		fields=["interviewer", "custom_nh_recommendation", "result"],
+		order_by="creation asc",
+	)
+	names = dict(
+		frappe.get_all(
+			USER,
+			filters={"name": ["in", [row.interviewer for row in rows]]},
+			fields=["name", "full_name"],
+			as_list=True,
+		)
+	)
+	return [
+		(names.get(row.interviewer) or row.interviewer, row.custom_nh_recommendation or row.result or "")
+		for row in rows
+	]
 
 
 def _owners(assign: str | None, job: str | None) -> list[str]:
@@ -140,20 +192,67 @@ def _owners(assign: str | None, job: str | None) -> list[str]:
 	return frappe.get_all(USER, filters={"name": ["in", users], "enabled": 1}, pluck="email")
 
 
-def _remind(interview: str, pending: list[str]) -> None:
-	"""Email HR Settings' feedback reminder to each panel member still to submit, unless
-	they got it about this interview in the last 24 hours (also from Remind)."""
-	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
-	if not template or not pending:
+def send_feedback_reminders() -> None:
+	"""Every hour: remind the interviewers who owe feedback on a Pending interview that
+	ended at least REMIND_AFTER ago, held in the last REMIND_DAYS days. Each gets HR
+	Settings' feedback reminder template at most once a day per interview, a Remind
+	click included (`reminded_recently`). Off unless HR Settings sends feedback reminders."""
+	settings = frappe.db.get_value(
+		HR_SETTINGS,
+		None,
+		["send_interview_feedback_reminder", "feedback_reminder_notification_template"],
+		as_dict=True,
+	)
+	if not (settings and cint(settings.send_interview_feedback_reminder)):
 		return
-	emails = frappe.get_all(USER, filters={"name": ["in", pending], "enabled": 1}, pluck="email")
-	emails = [
-		email for email in emails if email and not reminded_recently(INTERVIEW, interview, email, template)
-	]
-	if not emails:
+	template = settings.feedback_reminder_notification_template
+	if not template:
 		return
-	doc = frappe.get_doc(INTERVIEW, interview)
-	send_template(template, emails, doc.as_dict(), INTERVIEW, interview, check_permission=False)
+	for interview, emails in due_reminders(now_datetime(), template).items():
+		try:
+			doc = frappe.get_doc(INTERVIEW, interview)
+			send_template(template, emails, doc.as_dict(), INTERVIEW, interview, check_permission=False)
+		except Exception:
+			# One interview that cannot be rendered or sent does not stop the others.
+			frappe.log_error(title=_("Feedback reminder failed for {0}").format(interview))
+
+
+def due_reminders(now, template: str) -> dict[str, list[str]]:
+	"""The emails to remind about each interview: the panel members of a Pending,
+	unsubmitted interview that ended at least REMIND_AFTER before `now`, without
+	feedback and not reminded about it in the last day."""
+	today = getdate(now)
+	rows = frappe.get_all(
+		INTERVIEW,
+		fields=["name", "scheduled_on", "to_time"],
+		filters=[
+			["docstatus", "=", 0],
+			["status", "=", INTERVIEW_PENDING],
+			["scheduled_on", "between", [today - timedelta(days=REMIND_DAYS), today]],
+		],
+	)
+	ended = [row.name for row in rows if interview_ended(row, now - REMIND_AFTER)]
+	if not ended:
+		return {}
+	panels = interview_panels(ended)
+	submitted = submitted_feedback(ended)
+	users = {user for panel in panels.values() for user in panel}
+	emails = dict(
+		frappe.get_all(
+			USER, filters={"name": ["in", list(users)], "enabled": 1}, fields=["name", "email"], as_list=True
+		)
+	)
+	due = {}
+	for interview in ended:
+		owing = [
+			emails.get(user)
+			for user in panels.get(interview, [])
+			if (interview, user) not in submitted and emails.get(user)
+		]
+		owing = [email for email in owing if not reminded_recently(INTERVIEW, interview, email, template)]
+		if owing:
+			due[interview] = owing
+	return due
 
 
 def _panel(interview: str) -> list[str]:

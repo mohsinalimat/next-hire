@@ -31,13 +31,18 @@ const due = computed(() => {
 	return { label: `Due ${shortDate(deadline)}`, late: false };
 });
 
+/** A site file's name from its URL. A name with a bare "%" cannot be decoded: show it as it is. */
+function fileName(url: string): string {
+	const name = url.split("/").pop() || url;
+	try {
+		return decodeURIComponent(name);
+	} catch {
+		return name;
+	}
+}
+
 function lineOf(line: string): { href: string | null; label: string; file: boolean } {
-	if (line.startsWith("/"))
-		return {
-			href: line,
-			label: decodeURIComponent(line.split("/").pop() || line),
-			file: true,
-		};
+	if (line.startsWith("/")) return { href: line, label: fileName(line), file: true };
 	if (/^[a-z][a-z0-9+.-]*:/i.test(line))
 		return { href: line, label: line.replace(/^https?:\/\//i, ""), file: false };
 	return { href: null, label: line, file: false };
