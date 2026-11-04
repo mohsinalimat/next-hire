@@ -189,8 +189,14 @@ def clean_text(text: str | None, flags: list[dict] | None) -> str:
 	text = INVISIBLE_CHARS.sub("", text)
 	for flag in flags or []:
 		snippet = flag.get("text") or ""
-		if flag.get("kind") in ("hidden", "instruction") and snippet:
-			text = text.replace(snippet, " ")
+		if flag.get("kind") not in ("hidden", "instruction") or not snippet:
+			continue
+		# The words with any whitespace between them: the extracted text can break lines
+		# where the file did not. A snippet cut at SNIPPET_LENGTH takes the rest of its
+		# line with it, so a long hidden passage does not leave its tail behind.
+		words = r"\s+".join(re.escape(word) for word in snippet.split())
+		tail = r"[^\n]*" if len(snippet) >= SNIPPET_LENGTH else ""
+		text = re.sub(words + tail, " ", text)
 	return re.sub(r"[ \t]{2,}", " ", text)
 
 

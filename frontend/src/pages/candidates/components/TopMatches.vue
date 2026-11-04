@@ -164,7 +164,9 @@ const sub = computed(() => {
 								row.applicant_name
 							}}</span>
 							<!-- The AI assessment's reason, on the "?". -->
-							<InfoTip v-if="row.reason" :text="row.reason" @click.stop />
+							<span v-if="row.reason" class="flex" @click.stop>
+								<InfoTip :text="row.reason" />
+							</span>
 						</span>
 						<span class="truncate text-xs text-ink-gray-5">{{
 							candidateSubtitle(row) ?? "—"

@@ -303,7 +303,7 @@ const aiReason = computed(() => aiResult(candidate.value.match)?.reason || "");
 // Red badges: what the resume hides or says to an AI, and an assessment to check first.
 const warnings = computed(() => {
 	const kinds = [...new Set(candidate.value.resume_flags.map((flag) => flag.kind))];
-	const labels = kinds.map((kind) => FLAG_LABELS[kind]);
+	const labels = kinds.map((kind) => FLAG_LABELS[kind] ?? kind);
 	if (aiResult(candidate.value.match)?.check?.length) labels.push("Check this one");
 	return labels;
 });

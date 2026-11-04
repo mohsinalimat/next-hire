@@ -68,7 +68,7 @@ async function readAgain() {
 								class="flex flex-col gap-0.5"
 							>
 								<span class="text-sm font-medium text-ink-gray-8"
-									>{{ FLAG_LABELS[flag.kind] }} · {{ flag.why }} ·
+									>{{ FLAG_LABELS[flag.kind] ?? flag.kind }} · {{ flag.why }} ·
 									{{
 										flag.where === "cover_letter" ? "cover letter" : "resume"
 									}}</span
