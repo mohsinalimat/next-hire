@@ -360,10 +360,19 @@ CUSTOM_FIELDS = {
 			"no_copy": 1,
 		},
 		{
+			"fieldname": "custom_nh_resume_flags",
+			"fieldtype": "JSON",
+			"label": "Resume Flags",
+			"insert_after": "custom_nh_resume_text",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Hidden text, invisible characters or instructions aimed at an AI found in the resume or the cover letter. See next_hire/resume_check.py.",
+		},
+		{
 			"fieldname": "custom_nh_assignment_tab",
 			"fieldtype": "Tab Break",
 			"label": "Assignment",
-			"insert_after": "custom_nh_resume_text",
+			"insert_after": "custom_nh_resume_flags",
 		},
 		{
 			"fieldname": "custom_nh_assignment_deadline",

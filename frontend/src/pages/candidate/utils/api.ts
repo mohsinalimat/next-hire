@@ -110,6 +110,23 @@ export type Candidate = {
   /** Skills found in the resume. */
   skills: string[];
   match: { score: number | null; providers: MatchResult[] };
+  /** What `resume_check` found in the resume or cover letter. */
+  resume_flags: ResumeFlag[];
+};
+
+/** Hidden text, invisible characters or words aimed at an AI. See next_hire/resume_check.py. */
+export type ResumeFlag = {
+  kind: "hidden" | "invisible_chars" | "instruction";
+  why: string;
+  where: "resume" | "cover_letter";
+  text: string;
+};
+
+/** The badge of a resume flag kind. */
+export const FLAG_LABELS: Record<ResumeFlag["kind"], string> = {
+  hidden: "Hidden text",
+  invisible_chars: "Invisible characters",
+  instruction: "Speaks to an AI",
 };
 
 /**
@@ -145,7 +162,13 @@ export type MatchResult = {
   weight: number;
   matched?: string[];
   missing?: string[];
+  /** The quote behind a matched requirement (scoring with AI). */
+  evidence?: Record<string, string>;
+  /** Why HR should look before trusting the score (scoring with AI): hidden text, or far above the skills. */
+  check?: string[];
+  /** One sentence on why (scoring with AI). */
   reason?: string;
+  /** A short summary of the candidate (scoring with AI). */
   summary?: string;
 };
 

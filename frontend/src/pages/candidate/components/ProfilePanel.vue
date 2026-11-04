@@ -27,6 +27,7 @@ import { showError } from "../../../data/notify";
 import {
 	aiResult,
 	expectedSalary,
+	FLAG_LABELS,
 	matchLevel,
 	nextInterview,
 	type Candidate,
@@ -299,6 +300,13 @@ const sidebarSkills = computed(() =>
 const level = computed(() => matchLevel(candidate.value.match.score));
 
 const aiReason = computed(() => aiResult(candidate.value.match)?.reason || "");
+// Red badges: what the resume hides or says to an AI, and an assessment to check first.
+const warnings = computed(() => {
+	const kinds = [...new Set(candidate.value.resume_flags.map((flag) => flag.kind))];
+	const labels = kinds.map((kind) => FLAG_LABELS[kind]);
+	if (aiResult(candidate.value.match)?.check?.length) labels.push("Check this one");
+	return labels;
+});
 
 const note = ref("");
 const savingNote = ref(false);
@@ -483,6 +491,13 @@ async function addNote() {
 						class="lucide-chevron-right ml-auto size-4 text-ink-gray-5"
 						aria-hidden="true"
 					/>
+				</span>
+				<span v-if="warnings.length" class="flex flex-wrap gap-1.5">
+					<Badge v-for="label in warnings" :key="label" theme="red" :label="label">
+						<template #prefix>
+							<span class="lucide-triangle-alert size-3" aria-hidden="true" />
+						</template>
+					</Badge>
 				</span>
 				<span v-if="aiReason" class="flex items-start gap-1.5 text-sm text-ink-gray-7">
 					<span

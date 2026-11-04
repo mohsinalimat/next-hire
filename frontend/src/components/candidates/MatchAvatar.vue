@@ -3,18 +3,13 @@ import { computed } from "vue";
 import UserAvatar from "../UserAvatar.vue";
 import { matchTier } from "../../data/candidates";
 
-// A candidate's avatar inside their match score, as on the Candidates boards: an open
-// ring (the gap at the bottom) that fills with the score, and the score in a pill under
-// it. Green from 80%, amber from 65%, else gray. Without a score, the avatar alone, in
-// the same box so rows stay aligned.
 const props = defineProps<{ label: string; score: number | null }>();
 
-// The ring: radius 15 in a 36 box. The track is 80% of the circle, turned so its gap
-// is at the bottom; the score fills that track.
 const CIRCLE = 2 * Math.PI * 15;
 const TRACK = CIRCLE * 0.8;
 const COLORS = {
 	green: { arc: "var(--surface-green-6)", pill: "bg-surface-green-2 text-ink-green-7" },
+	blue: { arc: "var(--surface-blue-6)", pill: "bg-surface-blue-2 text-ink-blue-7" },
 	amber: { arc: "var(--surface-amber-6)", pill: "bg-surface-amber-2 text-ink-amber-8" },
 	gray: { arc: "var(--surface-gray-6)", pill: "bg-surface-gray-2 text-ink-gray-6" },
 };

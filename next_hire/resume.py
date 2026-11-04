@@ -1,4 +1,5 @@
-"""Resume information: the text of the resume, the skills found in it, and the match score.
+"""Resume information: the text of the resume, the skills found in it, what the resume
+hides or says to an AI (`next_hire.resume_check`), and the match score.
 
 The resume is read from the applicant's `resume_attachment` (PDF, DOCX or plain text).
 Skills are the Skill records whose name appears in the text as a whole word. The match
@@ -26,8 +27,9 @@ MAX_PDF_PAGES = 20
 
 def on_applicant_update(doc, method=None) -> None:
 	"""Parse again when the resume changes, and match again when the designation changes."""
-	# After insert, `has_value_changed` is always true.
-	if doc.has_value_changed("resume_attachment"):
+	# After insert, `has_value_changed` is always true. A new cover letter is checked for
+	# instructions aimed at an AI, which reads the resume again (cheap).
+	if doc.has_value_changed("resume_attachment") or doc.has_value_changed("cover_letter"):
 		enqueue(doc.name, parse=True)
 	elif doc.has_value_changed("designation") or doc.has_value_changed("job_title"):
 		enqueue(doc.name, parse=False)
@@ -134,13 +136,20 @@ def enqueue(applicant: str, parse: bool = True) -> None:
 
 def process_applicant(applicant: str, parse: bool = True) -> None:
 	from next_hire.matching import calculate_match
+	from next_hire.resume_check import check_text, clean_text
 
 	doc = frappe.get_doc(JOB_APPLICANT, applicant)
 	values = {}
 	if parse:
-		text = resume_text(doc.resume_attachment)
-		skills = find_skills(text)
-		values = {"custom_nh_resume_text": text or None, "custom_nh_skills": "\n".join(skills) or None}
+		text, flags = read_resume(doc.resume_attachment)
+		flags += check_text(doc.cover_letter, "cover_letter")
+		# Hidden text and words aimed at an AI count for nothing, the skills match included.
+		skills = find_skills(clean_text(text, flags))
+		values = {
+			"custom_nh_resume_text": text or None,
+			"custom_nh_skills": "\n".join(skills) or None,
+			"custom_nh_resume_flags": frappe.as_json(flags) if flags else None,
+		}
 		doc.update(values)
 	match = calculate_match(doc)
 	values.update(
@@ -169,23 +178,32 @@ def _changed(stored, value) -> bool:
 
 def resume_text(file_url: str | None) -> str:
 	"""Plain text of an attached resume. Empty when there is none or it cannot be read."""
+	return read_resume(file_url)[0]
+
+
+def read_resume(file_url: str | None) -> tuple[str, list[dict]]:
+	"""Plain text of an attached resume and the flags on it (`resume_check.check_resume`).
+	Empty when there is none or it cannot be read."""
+	from next_hire.resume_check import check_resume
+
 	if not file_url:
-		return ""
+		return "", []
 	name = frappe.db.get_value(FILE, {"file_url": file_url}, "name")
 	if not name:
-		return ""
+		return "", []
 	try:
-		content = frappe.get_doc(FILE, name).get_content()
+		content = file_bytes(file_url, frappe.get_doc(FILE, name).get_content())
 		text = extract_text(file_url, content)
 	except Exception:
 		frappe.log_error(f"Next Hire: could not read the resume {file_url}")
-		return ""
+		return "", []
 	text = re.sub(r"[ \t]+", " ", text)
-	text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
-	return text[:MAX_TEXT_LENGTH]
+	text = re.sub(r"\n\s*\n+", "\n\n", text).strip()[:MAX_TEXT_LENGTH]
+	return text, check_resume(file_url, content, text)
 
 
 def extract_text(file_url: str, content: bytes | str) -> str:
+	content = file_bytes(file_url, content)
 	if isinstance(content, str):
 		return content
 	extension = file_url.rsplit(".", 1)[-1].lower() if "." in file_url else ""
@@ -202,6 +220,16 @@ def extract_text(file_url: str, content: bytes | str) -> str:
 	if extension in ("txt", "md", ""):
 		return content.decode("utf-8", "ignore")
 	return ""
+
+
+def file_bytes(file_url: str, content: bytes | str) -> bytes | str:
+	"""`File.get_content` decodes a file that reads as UTF-8 into a string. A PDF or DOCX
+	made of plain ASCII (a small one, or one written by a tool) comes back that way too:
+	give it back its bytes, so it is read as a document and not as its source."""
+	extension = file_url.rsplit(".", 1)[-1].lower() if "." in file_url else ""
+	if isinstance(content, str) and (extension in ("pdf", "docx") or content.startswith("%PDF")):
+		return content.encode("latin-1", "replace")
+	return content
 
 
 def find_skills(text: str) -> list[str]:

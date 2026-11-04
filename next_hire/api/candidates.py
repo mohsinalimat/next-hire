@@ -892,6 +892,8 @@ def get_top_matches(job: str | None = None, limit: int = TOP_MATCHES) -> dict:
 				"skills_matched": skills.get("matched") or [],
 				"skills_total": len(skills.get("matched") or []) + len(skills.get("missing") or []),
 				"reason": ai.get("reason") or None,
+				# The AI assessment is marked "Check this one" (hidden text, or far above the skills).
+				"check": bool(ai.get("check")),
 			}
 		)
 	return {

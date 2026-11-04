@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, Button, call, Dialog, Progress, toast } from "frappe-ui";
+import { Alert, Badge, Button, call, Dialog, Progress, toast, Tooltip } from "frappe-ui";
 import DialogBody from "../../../components/DialogBody.vue";
+import InfoTip from "../../../components/InfoTip.vue";
 import { GOOD_MATCH } from "../../../data/candidates";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import {
 	AI_LABEL,
 	AI_PROVIDER,
+	FLAG_LABELS,
 	matchLevel,
 	matchRequirements,
 	type Candidate,
@@ -52,6 +54,32 @@ async function readAgain() {
 		</Dialog.Description>
 		<DialogBody>
 			<div class="flex flex-col gap-5">
+				<Alert
+					v-if="candidate.resume_flags.length"
+					class="dark:!bg-surface-gray-2"
+					theme="red"
+					title="Look at the resume before trusting the scores"
+				>
+					<template #description>
+						<ul class="mt-1 flex flex-col gap-1.5">
+							<li
+								v-for="(flag, index) in candidate.resume_flags"
+								:key="index"
+								class="flex flex-col gap-0.5"
+							>
+								<span class="text-sm font-medium text-ink-gray-8"
+									>{{ FLAG_LABELS[flag.kind] }} · {{ flag.why }} ·
+									{{
+										flag.where === "cover_letter" ? "cover letter" : "resume"
+									}}</span
+								>
+								<span class="break-words text-sm text-ink-gray-6"
+									>“{{ flag.text }}”</span
+								>
+							</li>
+						</ul>
+					</template>
+				</Alert>
 				<section
 					v-if="match.score != null"
 					class="flex flex-col gap-3 rounded-4 border border-outline-gray-1 p-4"
@@ -92,6 +120,13 @@ async function readAgain() {
 								aria-hidden="true"
 							/>
 							{{ result.provider === AI_PROVIDER ? AI_LABEL : result.label }}
+							<InfoTip
+								v-if="result.provider === AI_PROVIDER"
+								text="A language model's view of the fit. Hover a requirement in the resume for the candidate's own words that show it. It only advises."
+							/>
+							<Tooltip v-if="result.check?.length" :text="result.check.join('. ')">
+								<Badge theme="red" label="Check this one" class="cursor-help" />
+							</Tooltip>
 						</h3>
 						<span
 							class="text-sm tabular-nums"
@@ -108,22 +143,34 @@ async function readAgain() {
 					<p v-if="result.reason" class="text-p-base text-ink-gray-7">
 						{{ result.reason }}
 					</p>
+					<p v-if="result.check?.length" class="text-sm text-ink-red-6">
+						{{ result.check.join(". ") }}. The assessment counts half until HR has
+						looked.
+					</p>
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div class="flex flex-col gap-2">
 							<span class="text-sm text-ink-gray-6"
 								>In the resume ({{ result.matched?.length ?? 0 }})</span
 							>
 							<span v-if="result.matched?.length" class="flex flex-wrap gap-1.5">
-								<Badge
+								<!-- With scoring with AI, the candidate's own words that show it, on hover. -->
+								<Tooltip
 									v-for="item in result.matched"
 									:key="item"
-									theme="green"
-									:label="item"
+									:text="
+										result.evidence?.[item] ? `“${result.evidence[item]}”` : ''
+									"
 								>
-									<template #prefix>
-										<span class="lucide-check size-3" aria-hidden="true" />
-									</template>
-								</Badge>
+									<Badge
+										theme="green"
+										:label="item"
+										:class="{ 'cursor-help': result.evidence?.[item] }"
+									>
+										<template #prefix>
+											<span class="lucide-check size-3" aria-hidden="true" />
+										</template>
+									</Badge>
+								</Tooltip>
 							</span>
 							<span v-else class="text-sm text-ink-gray-4">None</span>
 						</div>
@@ -132,17 +179,17 @@ async function readAgain() {
 								>Missing ({{ result.missing?.length ?? 0 }})</span
 							>
 							<span v-if="result.missing?.length" class="flex flex-wrap gap-1.5">
-								<Badge
+								<Tooltip
 									v-for="item in result.missing"
 									:key="item"
-									theme="gray"
-									:label="item"
-									:title="`Not found in the resume: ${item}`"
+									:text="`Not found in the resume: ${item}`"
 								>
-									<template #prefix>
-										<span class="lucide-minus size-3" aria-hidden="true" />
-									</template>
-								</Badge>
+									<Badge theme="gray" :label="item" class="cursor-help">
+										<template #prefix>
+											<span class="lucide-minus size-3" aria-hidden="true" />
+										</template>
+									</Badge>
+								</Tooltip>
 							</span>
 							<span v-else class="text-sm text-ink-gray-4">Nothing missing</span>
 						</div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Button } from "frappe-ui";
+import { Button, Tooltip } from "frappe-ui";
+import InfoTip from "../../../components/InfoTip.vue";
 import { useRouter } from "vue-router";
 import JobMenu from "./JobMenu.vue";
 import UserAvatar from "../../../components/UserAvatar.vue";
@@ -26,6 +27,7 @@ type TopMatch = Pick<
 	skills_matched: string[];
 	skills_total: number;
 	reason: string | null;
+	check: boolean;
 };
 type TopMatches = {
 	enabled: boolean;
@@ -56,17 +58,18 @@ const pickerJob = computed({
 });
 
 const CIRCLE = 2 * Math.PI * 15;
-const ARCS = {
-	green: "var(--surface-green-6)",
-	amber: "var(--surface-amber-6)",
-	gray: "var(--surface-gray-6)",
+const COLORS = {
+	green: { arc: "var(--surface-green-6)", text: "text-ink-green-7" },
+	blue: { arc: "var(--surface-blue-6)", text: "text-ink-blue-7" },
+	amber: { arc: "var(--surface-amber-6)", text: "text-ink-amber-8" },
+	gray: { arc: "var(--surface-gray-6)", text: "text-ink-gray-6" },
 };
 function ring(score: number) {
 	const value = Math.min(Math.max(score, 0), 100);
 	return {
 		percent: Math.round(value),
 		dash: `${((value / 100) * CIRCLE).toFixed(1)} ${CIRCLE.toFixed(1)}`,
-		arc: ARCS[matchTier(value)],
+		...COLORS[matchTier(value)],
 	};
 }
 
@@ -151,15 +154,18 @@ const sub = computed(() => {
 				:key="row.name"
 				type="button"
 				class="flex min-w-0 flex-col gap-1.5 rounded-6 bg-surface-gray-1 px-3 py-2.5 text-left transition-colors hover:bg-surface-gray-2 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
-				:title="row.reason ?? undefined"
 				@click="router.push(candidateRoute(row.name))"
 			>
 				<span class="flex min-w-0 items-center gap-2">
 					<UserAvatar :label="row.applicant_name" />
 					<span class="flex min-w-0 flex-1 flex-col">
-						<span class="truncate text-sm font-medium text-ink-gray-9">{{
-							row.applicant_name
-						}}</span>
+						<span class="flex min-w-0 items-center gap-1">
+							<span class="truncate text-sm font-medium text-ink-gray-9">{{
+								row.applicant_name
+							}}</span>
+							<!-- The AI assessment's reason, on the "?". -->
+							<InfoTip v-if="row.reason" :text="row.reason" @click.stop />
+						</span>
 						<span class="truncate text-xs text-ink-gray-5">{{
 							candidateSubtitle(row) ?? "—"
 						}}</span>
@@ -190,12 +196,22 @@ const sub = computed(() => {
 							/>
 						</svg>
 						<span
-							class="absolute inset-0 flex items-center justify-center text-2xs font-medium tabular-nums text-ink-gray-9"
+							class="absolute inset-0 flex items-center justify-center text-2xs font-medium tabular-nums"
+							:class="ring(row.score).text"
 							aria-hidden="true"
 							>{{ ring(row.score).percent }}</span
 						>
 					</span>
 				</span>
+				<Tooltip
+					v-if="row.check"
+					text="Hidden text in the resume, or far above the skills match"
+				>
+					<span class="flex cursor-help items-center gap-1 text-xs text-ink-red-6">
+						<span class="lucide-triangle-alert size-3 shrink-0" aria-hidden="true" />
+						Check this one
+					</span>
+				</Tooltip>
 				<span
 					v-if="fit(row)"
 					class="flex min-w-0 items-center gap-1 text-xs"

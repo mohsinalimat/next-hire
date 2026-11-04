@@ -103,6 +103,7 @@ APPLICANT_FIELDS = [
 	"custom_nh_skills",
 	"custom_nh_match_score",
 	"custom_nh_match_details",
+	"custom_nh_resume_flags",
 	"custom_nh_current_title",
 	"custom_nh_current_company",
 	"custom_nh_previous_application",
@@ -174,6 +175,8 @@ def get_candidate(name: str) -> dict:
 		"statuses": applicant_status_options(),
 		"skills": applicant_skills(applicant),
 		"match": _match(applicant),
+		# What `resume_check` found in the resume or cover letter, for the Skills and match section.
+		"resume_flags": _json(applicant.custom_nh_resume_flags) or [],
 		"cover_letter": unescape(strip_html(applicant.cover_letter or "")).strip() or None,
 		"job": _job(applicant.job_title),
 		"referrer": _referrer(applicant.source_name),

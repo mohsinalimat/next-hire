@@ -56,14 +56,13 @@ export function candidateSubtitle(
   return title || company || row.designation;
 }
 
-/** The color of a match score on the Candidates list and board, as on the design boards:
- * green from 80%, amber from 65%, else gray. */
-export function matchTier(score: number): "green" | "amber" | "gray" {
-  if (score >= 80) return "green";
-  return score >= 65 ? "amber" : "gray";
+export type MatchTier = "green" | "blue" | "amber" | "gray";
+export function matchTier(score: number): MatchTier {
+  if (score >= 90) return "green";
+  if (score >= 50) return "blue";
+  return score >= 25 ? "amber" : "gray";
 }
 
-/** A match at or above this percent shows green. */
 export const GOOD_MATCH = 70;
 
 export type Candidates = { has_more: boolean; rows: Candidate[] };
@@ -73,13 +72,11 @@ export type Stages = {
   active: number;
 };
 
-/** The job menu: at most 10 open jobs (or the search matches) and the open job count. */
 export type JobOptions = {
   total: number | null;
   jobs: { name: string; title: string }[];
 };
 
-/** Sort fields of the candidate list and board, with the Desk field labels. */
 export type SortValue =
   | "last_activity"
   | "applied"
@@ -101,12 +98,6 @@ export const SORTS: readonly SortOption<SortValue>[] = [
   { value: "job", label: "Job Opening", order: "asc" },
 ];
 
-/** The Candidate page of a Job Applicant. */
-/**
- * The list a candidate was opened from: its filters and sort (`get_candidates`'s
- * parameters), and the row's place in it. The Candidate page steps through the same
- * list with Previous and Next (`get_candidate_names`, a page at a time).
- */
 export type CandidateList = { params: Record<string, unknown>; index: number };
 
 /** The `get_candidates` parameters a list keeps in the candidate's URL (`?list=`). */
