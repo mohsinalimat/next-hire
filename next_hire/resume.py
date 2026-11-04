@@ -26,19 +26,26 @@ MAX_PDF_PAGES = 20
 
 
 def on_applicant_update(doc, method=None) -> None:
-	"""Parse again when the resume changes, and match again when the designation changes."""
+	"""Parse again when the resume changes, and match again when the designation, the job
+	or, while scoring with AI is on, a candidate field sent to the model changes."""
+	from next_hire.ai import ai_settings
+
 	# After insert, `has_value_changed` is always true. A new cover letter is checked for
 	# instructions aimed at an AI, which reads the resume again (cheap).
 	if doc.has_value_changed("resume_attachment") or doc.has_value_changed("cover_letter"):
 		enqueue(doc.name, parse=True)
 	elif doc.has_value_changed("designation") or doc.has_value_changed("job_title"):
 		enqueue(doc.name, parse=False)
+	elif (settings := ai_settings()) and any(
+		doc.has_value_changed(field) for field in settings.candidate_fields
+	):
+		enqueue(doc.name, parse=False)
 
 
 def on_job_update(doc, method=None) -> None:
-	"""Match the job's candidates again when its required skills change, or, while AI
-	Match is on, its title, description or status (AI Match leaves closed jobs out)."""
-	from next_hire.ai import ai_settings
+	"""Match the job's candidates again when its required skills change, or, while scoring
+	with AI is on, its status or any job field sent to the model (closed jobs are left out)."""
+	from next_hire.ai import ai_settings, document_data
 	from next_hire.constants import REQUIRED_SKILLS_FIELD
 
 	before = doc.get_doc_before_save()
@@ -46,8 +53,10 @@ def on_job_update(doc, method=None) -> None:
 		return
 	skills = [row.skill for row in doc.get(REQUIRED_SKILLS_FIELD) or []]
 	changed = skills != [row.skill for row in before.get(REQUIRED_SKILLS_FIELD) or []]
-	if not changed and ai_settings():
-		changed = any(doc.get(field) != before.get(field) for field in ("job_title", "description", "status"))
+	if not changed and (settings := ai_settings()):
+		changed = doc.status != before.status or document_data(doc, settings.job_fields) != document_data(
+			before, settings.job_fields
+		)
 	if changed:
 		enqueue_rematch(doc.name)
 
@@ -55,6 +64,9 @@ def on_job_update(doc, method=None) -> None:
 # Candidates a rematch saves at a time, and how long a job's latest rematch is remembered.
 REMATCH_BATCH = 100
 REMATCH_REVISION_SECONDS = 24 * 60 * 60
+# Model calls one rematch job makes before handing the rest to a new job: a model answer
+# takes seconds, and a background job has a time limit.
+REMATCH_CALLS_PER_JOB = 40
 
 
 def enqueue_rematch(job: str) -> None:
@@ -95,21 +107,40 @@ def enqueue_rematch_open_jobs() -> None:
 		enqueue_rematch(job)
 
 
-def rematch_job(job: str, revision: str | None = None) -> None:
+def rematch_job(job: str, revision: str | None = None, before: str | None = None) -> None:
 	"""Match every candidate of a job again, without reading their resumes again. A
-	background job; it commits every REMATCH_BATCH candidates, so a large job keeps its
-	progress if it fails (a score is only recalculated, so a partial run is safe), and it
-	stops when a newer revision was asked for (`enqueue_rematch`)."""
+	background job; it commits every REMATCH_BATCH candidates and after every model
+	answer, so a large job keeps its progress if it fails (a score is only recalculated,
+	so a partial run is safe), and it stops when a newer revision was asked for
+	(`enqueue_rematch`). After REMATCH_CALLS_PER_JOB model calls it hands the candidates
+	created before the last one (`before`) to a new job, so no job outlives its time limit."""
 	# Newest first: with a daily limit on scoring with AI, recent applicants come first.
+	filters = {"job_title": job}
+	if before:
+		filters["creation"] = ("<", before)
 	applicants = frappe.get_all(
-		JOB_APPLICANT, filters={"job_title": job}, pluck="name", order_by="creation desc"
+		JOB_APPLICANT, filters=filters, fields=["name", "creation"], order_by="creation desc"
 	)
-	for count, applicant in enumerate(applicants, start=1):
+	calls = 0
+	for count, row in enumerate(applicants, start=1):
 		if count % REMATCH_BATCH == 1 and _superseded(job, revision):
 			return
-		process_applicant(applicant, parse=False)
-		if count % REMATCH_BATCH == 0:
+		process_applicant(row.name, parse=False)
+		if frappe.flags.pop("next_hire_ai_called", None):
+			calls += 1
 			frappe.db.commit()
+		elif count % REMATCH_BATCH == 0:
+			frappe.db.commit()
+		if calls >= REMATCH_CALLS_PER_JOB and count < len(applicants):
+			frappe.enqueue(
+				rematch_job,
+				queue="long",
+				job=job,
+				revision=revision,
+				before=row.creation,
+				job_id=f"next_hire:rematch:{job}:{revision}:{count}",
+			)
+			return
 
 
 def _rematch_key(job: str) -> str:
@@ -139,6 +170,9 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 	from next_hire.resume_check import check_text, clean_text
 
 	doc = frappe.get_doc(JOB_APPLICANT, applicant)
+	# A resume read before the checks existed (flags never stored) is read again once,
+	# so hidden text does not stay in its skills or reach the model.
+	parse = parse or bool(doc.custom_nh_resume_text and doc.custom_nh_resume_flags is None)
 	values = {}
 	if parse:
 		text, flags = read_resume(doc.resume_attachment)
@@ -148,7 +182,8 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 		values = {
 			"custom_nh_resume_text": text or None,
 			"custom_nh_skills": "\n".join(skills) or None,
-			"custom_nh_resume_flags": frappe.as_json(flags) if flags else None,
+			# "[]" when nothing was found: the resume was checked.
+			"custom_nh_resume_flags": frappe.as_json(flags),
 		}
 		doc.update(values)
 	match = calculate_match(doc)
@@ -158,8 +193,9 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 			"custom_nh_match_details": frappe.as_json(match["providers"]) if match["providers"] else None,
 		}
 	)
-	# A rematch of every candidate writes only the ones whose result changed.
-	if any(_changed(doc.get(field), value) for field, value in values.items()):
+	# A rematch of every candidate writes only the ones whose result changed. A parse is
+	# always written: `doc.update` above already holds its values, so they compare equal.
+	if parse or any(_changed(doc.get(field), value) for field, value in values.items()):
 		frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
 
 

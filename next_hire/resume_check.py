@@ -22,14 +22,14 @@ from html import unescape
 
 import frappe
 
-# A flag's text keeps this much.
-SNIPPET_LENGTH = 300
+# A flag's text keeps this much: enough to take a hidden paragraph out whole (`clean_text`).
+SNIPPET_LENGTH = 1000
 # Text smaller than this, in points, cannot be read.
 TINY_POINTS = 2.0
 # A fill lighter than this, on every channel, is white on paper.
 WHITE = 0.95
 # Flags kept per resume.
-MAX_FLAGS = 20
+MAX_FLAGS = 100
 
 # Zero-width and tag characters: invisible, and a way to hide words from a reader.
 INVISIBLE_CHARS = re.compile("[​-‏⁠-⁤﻿\U000e0000-\U000e007f]")
@@ -70,6 +70,9 @@ def check_text(text: str | None, where: str) -> list[dict]:
 	if not text:
 		return []
 	flags = []
+	# Instructions are looked for in the text as the model gets it, without invisible
+	# characters: a zero-width character inside "ignore" must not hide the word.
+	plain = INVISIBLE_CHARS.sub("", text)
 	invisible = INVISIBLE_CHARS.findall(text)
 	if invisible:
 		flags.append(
@@ -82,7 +85,7 @@ def check_text(text: str | None, where: str) -> list[dict]:
 		)
 	# In text order, whichever pattern found them.
 	matches = sorted(
-		(match for pattern in INSTRUCTION_PATTERNS for match in pattern.finditer(text)),
+		(match for pattern in INSTRUCTION_PATTERNS for match in pattern.finditer(plain)),
 		key=lambda match: match.start(),
 	)
 	for match in matches:
@@ -91,7 +94,7 @@ def check_text(text: str | None, where: str) -> list[dict]:
 				"kind": "instruction",
 				"why": "words aimed at an AI",
 				"where": where,
-				"text": _sentence(text, match),
+				"text": _sentence(plain, match),
 			}
 		)
 	return _unique(flags)
@@ -109,17 +112,26 @@ def check_pdf(content: bytes) -> list[dict]:
 	for page in reader.pages[:MAX_PDF_PAGES]:
 		box = page.mediabox
 		state = {"fill": (0.0,), "mode": 0}
+		# The graphics state saved by q and brought back by Q: a white fill inside a q … Q
+		# block (a box drawn behind the text) must not make the text after it "white".
+		saved = []
 
-		def before(operator, operands, cm, tm, state=state):
+		def before(operator, operands, cm, tm, state=state, saved=saved):
 			# Fill color: g (gray), rg (RGB), k (CMYK), sc/scn (the current color space).
 			if operator in (b"g", b"rg", b"k", b"sc", b"scn"):
 				numbers = [float(value) for value in operands if isinstance(value, int | float)]
 				if operator == b"k" and len(numbers) == 4:
-					state["fill"] = tuple(1 - value for value in numbers[:3])
+					# CMYK to RGB: the black channel darkens every other one.
+					cyan, magenta, yellow, black = numbers
+					state["fill"] = tuple((1 - value) * (1 - black) for value in (cyan, magenta, yellow))
 				elif numbers:
 					state["fill"] = tuple(numbers[:3])
 			elif operator == b"Tr" and operands:
 				state["mode"] = int(operands[0])
+			elif operator == b"q":
+				saved.append(dict(state))
+			elif operator == b"Q" and saved:
+				state.update(saved.pop())
 
 		def visitor(text, cm, tm, font_dict, font_size, state=state, box=box):
 			words = (text or "").strip()
@@ -161,7 +173,9 @@ def check_docx(content: bytes) -> list[dict]:
 			continue
 		props = properties.group(1)
 		why = None
-		if re.search(r"<w:(?:vanish|webHidden)\b", props):
+		# `<w:vanish/>` hides the run; `<w:vanish w:val="0"/>` says the opposite.
+		hidden = re.search(r'<w:(?:vanish|webHidden)\b(?:[^>]*?w:val="([^"]*)")?', props)
+		if hidden and (hidden.group(1) or "true").lower() not in ("0", "false", "off"):
 			why = "hidden text"
 		elif (color := re.search(r'<w:color\b[^>]*w:val="([0-9A-Fa-f]{6})"', props)) and _near_white(
 			color.group(1)

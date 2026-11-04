@@ -37,7 +37,7 @@ from next_hire.constants import (
 )
 from next_hire.matching import job_skills
 from next_hire.pipeline import job_stages
-from next_hire.resume import find_skills, resume_fields, resume_text
+from next_hire.resume import find_skills, read_resume, resume_fields
 from next_hire.settings import careers_job_url, get_settings
 from next_hire.utils import NOT_CANCELLED, page_size
 
@@ -125,15 +125,19 @@ def parse_resume(file_url: str, job: str | None = None) -> dict:
 	"""Read an uploaded resume: the fields it fills (`resume.resume_fields`), the skills
 	it names, and whether a candidate with its email is already in the job or applied
 	before."""
+	from next_hire.resume_check import clean_text
+
 	frappe.has_permission(JOB_APPLICANT, "create", throw=True)
 	_check_file(file_url)
-	text = resume_text(file_url)
+	text, flags = read_resume(file_url)
 	found = resume_fields(text, file_url)
 	email = found["values"].get("email")
 	return {
 		**found,
 		"readable": bool(text),
-		"skills": find_skills(text)[:MAX_RESUME_SKILLS],
+		# Hidden text counts for nothing, as in the match after the add.
+		"skills": find_skills(clean_text(text, flags))[:MAX_RESUME_SKILLS],
+		"flags": flags,
 		"duplicate": duplicates(job, [email]).get(email) if email and job else None,
 	}
 

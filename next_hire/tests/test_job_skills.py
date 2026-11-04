@@ -124,7 +124,13 @@ class TestRematch(IntegrationTestCase):
 		frappe.cache.set_value(key, "newer")
 		try:
 			with (
-				patch("next_hire.resume.frappe.get_all", return_value=["A", "B"]),
+				patch(
+					"next_hire.resume.frappe.get_all",
+					return_value=[
+						frappe._dict(name="A", creation="2026-01-02"),
+						frappe._dict(name="B", creation="2026-01-01"),
+					],
+				),
 				patch("next_hire.resume.process_applicant") as process,
 			):
 				resume.rematch_job("NH Test Job", revision="older")

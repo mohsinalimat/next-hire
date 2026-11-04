@@ -36,6 +36,7 @@
   "ai_model",
   "ai_api_key",
   "ai_match_weight",
+  "ai_daily_limit",
   "ai_data_section",
   "ai_job_fields",
   "ai_candidate_fields"
@@ -262,6 +263,14 @@
    "description": "How much the AI assessment counts in the match score next to the skills match, which counts 1. 1 counts both the same."
   },
   {
+   "fieldname": "ai_daily_limit",
+   "fieldtype": "Int",
+   "label": "Daily Limit of Model Calls",
+   "non_negative": 1,
+   "depends_on": "ai_match",
+   "description": "The most calls to the model in a day, over every job. Reused answers and retries of a failed call do not count. Empty or 0 means no limit."
+  },
+  {
    "fieldname": "ai_data_section",
    "fieldtype": "Section Break",
    "label": "Data Sent",
@@ -284,7 +293,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-03 20:00:00.000000",
+ "modified": "2026-11-04 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

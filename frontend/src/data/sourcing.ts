@@ -105,8 +105,10 @@ export type ParsedResume = {
   /** Fields that are a guess: the form asks to check them. */
   check: string[];
   readable: boolean;
-  /** Every skill the resume names, in Skill order. */
+  /** Every skill the resume names, in Skill order, hidden text left out. */
   skills: string[];
+  /** Hidden text or words aimed at an AI found in the resume (`resume_check`). */
+  flags: { kind: string; why: string; where: string; text: string }[];
   duplicate: Duplicate | null;
 };
 

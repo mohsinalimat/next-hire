@@ -28,7 +28,7 @@ export type ScoringState = {
   job_fields: string[];
   candidate_fields: string[];
   options: { job: SendableField[]; candidate: SendableField[] };
-  /** API calls made today, and the site's daily limit (`next_hire_ai_daily_limit`). */
+  /** Model calls made today, and the day's limit (`ai_daily_limit`; null for none). */
   calls_today: number;
   daily_limit: number | null;
   can_write: boolean;
@@ -44,6 +44,8 @@ export type ScoringValues = {
   weight: number;
   /** Empty keeps the saved key (for the same provider and API address). */
   api_key: string;
+  /** The most model calls a day; null for no limit. */
+  daily_limit: number | null;
   job_fields: string[];
   candidate_fields: string[];
 };

@@ -143,8 +143,13 @@ const jobTitle = computed(
 );
 const title = computed(() => (job.value ? jobTitle.value : "All Candidates"));
 
+/** See all ranked on the Top matches strip: that job's list by match score, with the
+ * other filters cleared, since the strip counts the job's active candidates only. */
 function seeAllRanked(ranked: string) {
 	job.value = ranked;
+	search.value = "";
+	overdue.value = "";
+	conditions.value = [];
 	sort.value = "match";
 	order.value = "desc";
 	view.value = "list";
@@ -163,6 +168,7 @@ const hasFilters = computed(() => Boolean(search.value || overdue.value || compl
 
 /** The list or the board on screen, for Refresh. */
 const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | null>(null);
+const topMatches = ref<{ reload: () => Promise<unknown> } | null>(null);
 
 // Bulk actions on the checked rows of the list.
 const selection = ref<string[]>([]);
@@ -201,10 +207,10 @@ function afterBulk() {
 	selection.value = [];
 	refresh();
 }
-/** Refresh: the counts per status and the list or board on screen. */
+/** Refresh: the counts per status, the Top matches strip, and the list or board on screen. */
 function refresh() {
 	forgetCandidateLists();
-	return Promise.all([stages.reload(), shown.value?.reload()]);
+	return Promise.all([stages.reload(), topMatches.value?.reload(), shown.value?.reload()]);
 }
 </script>
 
@@ -258,7 +264,7 @@ function refresh() {
 		</div>
 	</div>
 
-	<TopMatches v-model:job="job" @see-all="seeAllRanked" />
+	<TopMatches ref="topMatches" v-model:job="job" @see-all="seeAllRanked" />
 
 	<CandidatesTable
 		v-if="isList"

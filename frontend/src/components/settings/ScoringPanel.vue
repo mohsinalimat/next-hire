@@ -50,6 +50,7 @@ function valuesOf(data: ScoringState | null): ScoringValues {
 		model: data?.model || (provider === AiProvider.ANTHROPIC ? DEFAULT_CLAUDE_MODEL : ""),
 		weight: data?.weight || 1,
 		api_key: "",
+		daily_limit: data?.daily_limit ?? null,
 		job_fields: [...(data?.job_fields ?? [])],
 		candidate_fields: [...(data?.candidate_fields ?? [])],
 	};
@@ -62,6 +63,8 @@ watch(
 
 const canWrite = computed(() => Boolean(state.data?.can_write));
 const canTest = computed(() => Boolean(state.data?.can_test));
+// The provider and the API address: the workers send candidate data there, so only a
+// System Manager (`can_test`) changes them; HR Managers set the rest.
 const options = computed(() => state.data?.options ?? { job: [], candidate: [] });
 const changed = computed(
 	() => JSON.stringify(form.value) !== JSON.stringify(valuesOf(state.data))
@@ -184,10 +187,11 @@ async function save() {
 		<template v-else>
 			<SettingsSection title="AI scoring">
 				<p v-if="state.data.enabled" class="text-sm text-ink-gray-6" aria-live="polite">
-					API calls today: {{ state.data.calls_today
+					Model calls today: {{ state.data.calls_today
 					}}<template v-if="state.data.daily_limit">
-						of {{ state.data.daily_limit }} (the site's daily limit)</template
-					>. A candidate is sent only when their data or the job changed.
+						of {{ state.data.daily_limit }}</template
+					>. A candidate is sent only when their data or the job changed; a retry of a
+					failed call is not counted.
 				</p>
 				<label class="flex items-center justify-between gap-3">
 					<span class="flex flex-col gap-0.5">
@@ -227,7 +231,7 @@ async function save() {
 						<Select
 							:model-value="form.provider"
 							:options="PROVIDERS"
-							:disabled="!canWrite"
+							:disabled="!canWrite || !canTest"
 							@update:model-value="onProvider"
 						/>
 					</SettingsField>
@@ -240,7 +244,7 @@ async function save() {
 						<TextInput
 							v-model="form.base_url"
 							:placeholder="DEFAULT_BASE_URL"
-							:disabled="!canWrite"
+							:disabled="!canWrite || !canTest"
 						/>
 					</SettingsField>
 					<SettingsField
@@ -269,6 +273,21 @@ async function save() {
 							autocomplete="off"
 							:placeholder="keepsKey ? '••••••••' : ''"
 							:disabled="!canWrite"
+						/>
+					</SettingsField>
+					<SettingsField
+						label="Daily limit of model calls"
+						description="Over every job. Reused answers and retries do not count. Empty means no limit."
+					>
+						<TextInput
+							:model-value="form.daily_limit ?? ''"
+							type="number"
+							min="0"
+							:disabled="!canWrite"
+							@update:model-value="
+								(text: string) =>
+									(form.daily_limit = text === '' ? null : Math.max(0, Math.floor(Number(text))) || null)
+							"
 						/>
 					</SettingsField>
 					<SettingsField

@@ -11,7 +11,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt
 
-from next_hire.ai import AIMatchError, calls_today, daily_limit, field_list, sendable_fields, test_connection
+from next_hire.ai import AIMatchError, calls_today, field_list, sendable_fields, test_connection
+from next_hire.ai import daily_limit as model_calls_limit
 from next_hire.constants import (
 	AI_PROVIDER_ANTHROPIC,
 	AI_PROVIDER_OPENAI,
@@ -40,9 +41,9 @@ def get_scoring() -> dict:
 		"job_fields": field_list(settings.ai_job_fields),
 		"candidate_fields": field_list(settings.ai_candidate_fields),
 		"options": {"job": sendable_fields(JOB_OPENING), "candidate": sendable_fields(JOB_APPLICANT)},
-		# API calls today and the site's limit (`next_hire_ai_daily_limit` in site_config).
+		# Model calls today and the day's limit (`ai_daily_limit`).
 		"calls_today": calls_today(),
-		"daily_limit": daily_limit(),
+		"daily_limit": model_calls_limit(),
 		"can_write": bool(frappe.has_permission(NEXT_HIRE_SETTINGS, "write")),
 		# Test connection makes the server call any address: System Managers only.
 		"can_test": SYSTEM_MANAGER in frappe.get_roles(),
@@ -59,6 +60,7 @@ def save_scoring(
 	candidate_fields: str | list,
 	base_url: str | None = None,
 	api_key: str | None = None,
+	daily_limit: int | None = None,
 ) -> None:
 	"""Save the Match scoring settings. An empty `api_key` keeps the saved key, unless the
 	provider or the API address changes: the old key is then removed, so it is never sent
@@ -78,6 +80,7 @@ def save_scoring(
 			"ai_base_url": base_url,
 			"ai_model": model,
 			"ai_match_weight": flt(weight),
+			"ai_daily_limit": cint(daily_limit) or None,
 			"ai_job_fields": "\n".join(_list(job_fields)),
 			"ai_candidate_fields": "\n".join(_list(candidate_fields)),
 		}

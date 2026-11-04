@@ -6,7 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, get_time, validate_url
 
-from next_hire.constants import AI_PROVIDER_ANTHROPIC, AI_PROVIDER_OPENAI, JOB_APPLICANT
+from next_hire.constants import AI_PROVIDER_ANTHROPIC, AI_PROVIDER_OPENAI, JOB_APPLICANT, SYSTEM_MANAGER
 
 # Match scoring fields whose change scores every candidate again (`on_update`).
 AI_MATCH_FIELDS = (
@@ -63,6 +63,22 @@ class NextHireSettings(Document):
 					_("These {0} fields cannot be sent: {1}").format(_(doctype), ", ".join(not_allowed))
 				)
 			self.set(settings_field, "\n".join(fields) or None)
+		self.validate_api_change()
+
+	def validate_api_change(self):
+		"""Only a System Manager changes the provider or the API address: the background
+		workers send candidate data to that address, and could be pointed inside the
+		site's own network. Desk and the app's API both save through here."""
+		before = self.get_doc_before_save()
+		if not before or frappe.session.user == "Administrator" or SYSTEM_MANAGER in frappe.get_roles():
+			return
+		same_provider = (self.ai_provider or AI_PROVIDER_ANTHROPIC) == (
+			before.ai_provider or AI_PROVIDER_ANTHROPIC
+		)
+		if not same_provider or (self.ai_base_url or None) != (before.ai_base_url or None):
+			frappe.throw(
+				_("Only a System Manager can change the provider or the API address of Match scoring")
+			)
 
 	def rematch_on_ai_change(self):
 		"""Score every candidate again when scoring with AI is turned on or off, or its API,

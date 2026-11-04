@@ -296,6 +296,23 @@ async function save(another: boolean) {
 					</SettingsField>
 				</div>
 
+				<p
+					v-if="parsed?.flags.length"
+					class="flex items-start gap-2 rounded-4 bg-surface-red-1 px-2.5 py-2 text-sm text-ink-red-6"
+				>
+					<span
+						class="lucide-triangle-alert mt-0.5 size-3.5 shrink-0"
+						aria-hidden="true"
+					/>
+					<span>
+						This resume has
+						{{
+							parsed.flags.some((f) => f.kind === "hidden")
+								? "hidden text"
+								: "words aimed at an AI"
+						}}. It is left out of the skills, and the candidate is marked once added.
+					</span>
+				</p>
 				<div v-if="parsed?.skills.length" class="flex flex-col gap-1.5">
 					<span class="text-sm text-ink-gray-7">Skills found in the resume</span>
 					<span class="flex flex-wrap gap-1">

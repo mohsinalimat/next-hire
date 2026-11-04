@@ -24,9 +24,8 @@ together with a hash of what was sent (`input_hash`), the model and the day (`sc
 Matching again reuses the stored answer while the hash is the same, so a weight change, or
 a rescore of a candidate whose data and job did not change, does not call the model. The
 API is not called for a candidate who is Accepted or Rejected, for a closed job, while the
-API is paused after a failure, or past the site's daily limit
-(`next_hire_ai_daily_limit` in site_config): the stored answer, if any, is kept until the
-candidate is matched again.
+API is paused after a failure, or past the daily limit of model calls (Next Hire Settings,
+`ai_daily_limit`): the stored answer, if any, is kept until the candidate is matched again.
 
 The score only advises. Nothing moves or rejects a candidate on it.
 """
@@ -68,6 +67,9 @@ FALLBACK_MODELS = ("claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "clau
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # The longest text sent for one field. A resume is a few pages.
 MAX_VALUE_LENGTH = 20_000
+# A phone number to redact: digits with spaces, brackets, dots or dashes, on one line
+# (`resume.PHONE_PATTERN` spans lines, which would join two numbers into one).
+REDACT_PHONE = re.compile(r"\+?\d[\d ().-]{8,}\d")
 # The answer kept on the applicant: requirements met and missing, their length, and the
 # quote that backs a requirement met.
 MAX_ITEMS = 10
@@ -83,8 +85,8 @@ MAX_SUMMARY_LENGTH = 600
 # logs one error instead of one per candidate. Saving the settings ends the pause.
 PAUSE_SECONDS = 10 * 60
 PAUSE_KEY = "next_hire:ai_match_paused"
-# API calls made today, for the site's daily limit (`next_hire_ai_daily_limit` in
-# site_config; no value means no limit). Reused answers do not count.
+# Model calls made today, for the daily limit (`ai_daily_limit` in Next Hire Settings; empty
+# means no limit). Reused answers and retries of a failed call do not count.
 CALLS_KEY = "next_hire:ai_calls:{}"
 CALLS_SECONDS = 2 * 24 * 60 * 60
 
@@ -193,7 +195,9 @@ def ai_match(applicant) -> dict | None:
 	input_hash = _input_hash(settings, prompt)
 	stored = stored_result(applicant)
 	if stored and stored.get("input_hash") == input_hash:
-		return _weighted(stored, settings)
+		# The same words went to the model, but the flags or the skills match may have
+		# changed since: the reasons to check the answer are worked out again.
+		return _weighted({**stored, "check": check_reasons(applicant, flt(stored.get("score")))}, settings)
 	if (
 		applicant.get("status") in JOB_APPLICANT_CLOSED
 		or job.status == JOB_OPENING_CLOSED
@@ -202,12 +206,21 @@ def ai_match(applicant) -> dict | None:
 	):
 		return _weighted(stored, settings) if stored else None
 
+	# For `rematch_job`: a model answer is committed as soon as it is in.
+	frappe.flags.next_hire_ai_called = True
 	try:
-		content = complete(settings, SYSTEM_PROMPT, prompt, ANSWER_SCHEMA)
-	except AIMatchError:
+		answer = parse_answer(complete(settings, SYSTEM_PROMPT, prompt, ANSWER_SCHEMA))
+	except AIMatchError as error:
+		# The API is down or refuses: pause it, log once, keep what the candidate had.
 		frappe.cache.set_value(PAUSE_KEY, 1, expires_in_sec=PAUSE_SECONDS)
-		raise
-	answer = parse_answer(content)
+		frappe.log_error(title=_("Next Hire: scoring with AI paused: {0}").format(error)[:140])
+		return _weighted(stored, settings) if stored else None
+	except ValueError as error:
+		# The model declined this candidate or did not answer in shape: this one only.
+		frappe.log_error(
+			title=_("Next Hire: no AI assessment for {0}: {1}").format(applicant.name, error)[:140]
+		)
+		return _weighted(stored, settings) if stored else None
 	result = {
 		"provider": PROVIDER,
 		"label": LABEL,
@@ -297,9 +310,11 @@ def stored_result(applicant) -> dict | None:
 	)
 
 
+@frappe.request_cache
 def daily_limit() -> int | None:
-	"""The site's limit of API calls a day, or None for no limit."""
-	limit = cint(frappe.conf.get("next_hire_ai_daily_limit"))
+	"""The limit of model calls a day (Next Hire Settings), or None for no limit. Read once
+	per request or background job, from the cached settings."""
+	limit = cint(frappe.get_cached_doc(NEXT_HIRE_SETTINGS).ai_daily_limit)
 	return limit if limit > 0 else None
 
 
@@ -550,7 +565,7 @@ def _redactor(applicant):
 	the record's and the one the resume prints on its first line (`_header_name`): the
 	record can hold a shorter one ("Vipul" for a resume headed "Vipul Mehta").
 	A phone number has PHONE_DIGITS digits: a run of years ("2019 - 2021 (2 years)") stays."""
-	from next_hire.resume import EMAIL_PATTERN, PHONE_DIGITS, PHONE_PATTERN
+	from next_hire.resume import EMAIL_PATTERN, PHONE_DIGITS
 	from next_hire.resume_check import clean_text
 
 	flags = resume_flags(applicant)
@@ -565,13 +580,15 @@ def _redactor(applicant):
 	)
 
 	def phone(match: re.Match) -> str:
+		# Ten digits or more in a phone shape go, however many: two numbers on one line
+		# ("98765 43210 / 98765 43211") are two numbers, not a run of years.
 		digits = len(re.sub(r"\D", "", match.group(0)))
-		return "[phone]" if PHONE_DIGITS[0] <= digits <= PHONE_DIGITS[1] else match.group(0)
+		return "[phone]" if digits >= PHONE_DIGITS[0] else match.group(0)
 
 	def redact(text: str) -> str:
 		text = clean_text(text, flags)
 		text = EMAIL_PATTERN.sub("[email]", text)
-		text = PHONE_PATTERN.sub(phone, text)
+		text = REDACT_PHONE.sub(phone, text)
 		return names.sub("[name]", text) if names else text
 
 	return redact

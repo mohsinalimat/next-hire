@@ -52,6 +52,8 @@ const matches = useCandidatesCall<TopMatches>("get_top_matches", () => ({
 	job: shownJob.value || undefined,
 }));
 
+defineExpose({ reload: () => matches.reload() });
+
 const pickerJob = computed({
 	get: () => ownJob.value || matches.data?.job || "",
 	set: (value: string) => (ownJob.value = value),

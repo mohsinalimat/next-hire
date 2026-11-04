@@ -907,14 +907,20 @@ def get_top_matches(job: str | None = None, limit: int = TOP_MATCHES) -> dict:
 
 
 def _newest_scored_job() -> str | None:
-	"""The open job whose candidate was scored most recently."""
-	applicant, opening = frappe.qb.DocType(JOB_APPLICANT), frappe.qb.DocType(JOB_OPENING)
+	"""The open job the user may read whose candidate was scored most recently."""
+	readable = frappe.get_list(
+		JOB_OPENING,
+		filters=[["status", "=", JOB_OPENING_OPEN]],
+		pluck="name",
+		limit_page_length=MAX_LIST_ROWS,
+	)
+	if not readable:
+		return None
+	applicant = frappe.qb.DocType(JOB_APPLICANT)
 	rows = (
 		frappe.qb.from_(applicant)
-		.join(opening)
-		.on(opening.name == applicant.job_title)
 		.select(applicant.job_title)
-		.where(opening.status == JOB_OPENING_OPEN)
+		.where(applicant.job_title.isin(readable))
 		.where(applicant.status.notin(JOB_APPLICANT_CLOSED))
 		.where(applicant.custom_nh_match_details.isnotnull())
 		.where(applicant.custom_nh_match_score > 0)

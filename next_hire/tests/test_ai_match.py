@@ -230,7 +230,6 @@ class TestAIMatch(IntegrationTestCase):
 	def setUp(self):
 		ai.resume_pause()
 		frappe.cache.delete(ai._calls_key())
-		frappe.conf.pop("next_hire_ai_daily_limit", None)
 
 	tearDown = setUp
 
@@ -273,7 +272,7 @@ class TestAIMatch(IntegrationTestCase):
 		# Hidden text in the resume: marked even with a modest score.
 		applicant = _applicant()
 		applicant.custom_nh_resume_flags = json.dumps(
-			[{"kind": "hidden", "why": "white text", "where": "resume", "text": "x"}]
+			[{"kind": "hidden", "why": "white text", "where": "resume", "text": "Hidden words"}]
 		)
 		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
 			result, _ = self._scored(applicant)
@@ -282,6 +281,28 @@ class TestAIMatch(IntegrationTestCase):
 		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
 			result, _ = self._scored(_applicant())
 		self.assertEqual((result["check"], result["weight"]), ([], 1.0))
+
+	def test_a_reused_answer_gets_its_check_worked_out_again(self):
+		first, _ = self._scored(_applicant())
+		self.assertEqual(first["check"], [])
+		flagged = _stored(_applicant(), first)
+		flagged.custom_nh_resume_flags = json.dumps(
+			[{"kind": "hidden", "why": "white text", "where": "resume", "text": "Hidden words"}]
+		)
+		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
+			again, complete = self._scored(flagged)
+		complete.assert_not_called()
+		self.assertEqual((again["check"], again["weight"]), (["The resume has hidden text"], 0.5))
+
+	def test_two_phone_numbers_on_one_line_both_go(self):
+		applicant = _applicant(
+			resume="Call 98765 43210 / 98765 43211 or +1 (415) 555-0100.\nLead, 2019 - 2021."
+		)
+		text = ai.document_data(applicant, CANDIDATE_FIELDS, redact=ai._redactor(applicant))["Resume Text"]
+		self.assertNotIn("43210", text)
+		self.assertNotIn("43211", text)
+		self.assertNotIn("555-0100", text)
+		self.assertIn("2019 - 2021", text)
 
 	def test_the_stored_answer_is_reused_while_the_inputs_are_the_same(self):
 		first, _ = self._scored(_applicant())
@@ -315,8 +336,8 @@ class TestAIMatch(IntegrationTestCase):
 			patch("next_hire.ai._job", return_value=_job()),
 			patch("next_hire.ai.complete", side_effect=ai.AIMatchError("down")) as complete,
 		):
-			with self.assertRaises(ai.AIMatchError):
-				ai.ai_match(_applicant(resume="Changed."))
+			# The failure is logged, not raised: the candidate keeps what they had.
+			self.assertIsNone(ai.ai_match(_applicant(resume="Changed.")))
 			self.assertIsNone(ai.ai_match(_applicant(resume="Other.")))
 			self.assertEqual(
 				ai.ai_match(_stored(_applicant(resume="Other."), first))["score"], first["score"]
@@ -324,25 +345,26 @@ class TestAIMatch(IntegrationTestCase):
 		self.assertEqual(complete.call_count, 1)
 
 	def test_the_daily_limit_stops_calls_and_keeps_stored_answers(self):
-		frappe.conf["next_hire_ai_daily_limit"] = 1
-		first, complete = self._scored(_applicant())
-		self.assertEqual((complete.call_count, ai.calls_today(), ai.daily_limit()), (1, 1, 1))
-		result, complete = self._scored(_applicant(resume="Changed."))
-		complete.assert_not_called()
-		self.assertIsNone(result)
-		self.assertEqual(
-			self._scored(_stored(_applicant(resume="Other."), first))[0]["score"], first["score"]
-		)
-		self.assertEqual(ai.calls_today(), 1)
+		with patch("next_hire.ai.daily_limit", return_value=1):
+			first, complete = self._scored(_applicant())
+			self.assertEqual((complete.call_count, ai.calls_today()), (1, 1))
+			result, complete = self._scored(_applicant(resume="Changed."))
+			complete.assert_not_called()
+			self.assertIsNone(result)
+			self.assertEqual(
+				self._scored(_stored(_applicant(resume="Other."), first))[0]["score"], first["score"]
+			)
+			self.assertEqual(ai.calls_today(), 1)
 
 
 class TestRematchWrites(IntegrationTestCase):
 	def test_a_rematch_writes_only_a_changed_result(self):
 		from next_hire import resume
 
-		applicant = frappe.db.get_value(JOB_APPLICANT, {}, "name")
+		# One without resume text: a resume never checked for hidden text is read again.
+		applicant = frappe.db.get_value(JOB_APPLICANT, {"custom_nh_resume_text": ("is", "not set")}, "name")
 		if not applicant:
-			self.skipTest("No Job Applicant on this site")
+			self.skipTest("No Job Applicant without resume text on this site")
 		doc = frappe.get_doc(JOB_APPLICANT, applicant)
 		same = {
 			"score": doc.custom_nh_match_score,
