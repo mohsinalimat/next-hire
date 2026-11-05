@@ -7,6 +7,7 @@ which offer exists before the form opens, in Desk and in the app (`validate`).
 """
 
 import frappe
+from erpnext.setup.doctype.terms_and_conditions.terms_and_conditions import get_terms_and_conditions
 from frappe import _
 from frappe.utils import get_link_to_form, today
 
@@ -95,7 +96,7 @@ def offer_defaults(applicant: str) -> dict:
 	)
 	company = frappe.db.get_value(JOB_OPENING, fields.job_title, "company") if fields.job_title else None
 	company = company or frappe.defaults.get_user_default("Company")
-	return {
+	offer = {
 		"job_applicant": applicant,
 		"applicant_name": fields.applicant_name,
 		"applicant_email": fields.email_id,
@@ -103,19 +104,25 @@ def offer_defaults(applicant: str) -> dict:
 		"company": company,
 		"offer_date": today(),
 		"status": JOB_OFFER_AWAITING,
-		**_offer_paperwork(company, fields.designation),
 	}
+	return {**offer, **_offer_paperwork(offer)}
 
 
-def _offer_paperwork(company: str | None, designation: str | None) -> dict:
+def _offer_paperwork(offer: dict) -> dict:
 	"""The term template, terms and conditions, letter head and print heading of the
 	last submitted offer for the company and designation, else of the company, else
 	the site's only ones. The template's rows fill the offer terms; without a template,
 	the last offer's term names with empty values, so no other candidate's figures
-	are copied."""
+	are copied. Only what the user may read is taken: the last offer through
+	`get_list`, the template and the terms behind their read permission. The terms
+	text is rendered against the new offer, as picking the terms in Desk does."""
+	company, designation = offer["company"], offer["designation"]
 	last = _last_offer(company, designation) or _last_offer(company)
-	template = (last and last.job_offer_term_template) or _only(JOB_OFFER_TERM_TEMPLATE)
-	select_terms = (last and last.select_terms) or _only(TERMS_AND_CONDITIONS, {"hr": 1, "disabled": 0})
+	template = select_terms = None
+	if frappe.has_permission(JOB_OFFER_TERM_TEMPLATE, "read"):
+		template = (last and last.job_offer_term_template) or _only(JOB_OFFER_TERM_TEMPLATE)
+	if frappe.has_permission(TERMS_AND_CONDITIONS, "read"):
+		select_terms = (last and last.select_terms) or _only(TERMS_AND_CONDITIONS, {"hr": 1, "disabled": 0})
 	letter_head = (last and last.letter_head) or (
 		company and frappe.db.get_value(COMPANY, company, "default_letter_head")
 	)
@@ -123,17 +130,20 @@ def _offer_paperwork(company: str | None, designation: str | None) -> dict:
 		"job_offer_term_template": template,
 		"offer_terms": _term_rows(template, last),
 		"select_terms": select_terms,
-		"terms": frappe.db.get_value(TERMS_AND_CONDITIONS, select_terms, "terms") if select_terms else None,
+		"terms": get_terms_and_conditions(select_terms, offer) if select_terms else None,
 		"letter_head": letter_head or None,
 		"select_print_heading": (last and last.select_print_heading) or None,
 	}
 
 
 def _last_offer(company: str | None, designation: str | None = None) -> frappe._dict | None:
+	"""The last submitted offer the user may read, with its paperwork fields."""
+	if not company or not frappe.has_permission(JOB_OFFER, "read"):
+		return None
 	filters = {"docstatus": 1, "company": company}
 	if designation:
 		filters["designation"] = designation
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		JOB_OFFER,
 		filters=filters,
 		fields=["name", "job_offer_term_template", "select_terms", "letter_head", "select_print_heading"],

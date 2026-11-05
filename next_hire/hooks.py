@@ -175,9 +175,11 @@ doc_events = {
 		"on_update_after_submit": _applicant_updated,
 		"on_trash": "next_hire.pipeline.on_applicant_trash",
 	},
-	# One open offer per candidate, job and designation (Create job offer on the Candidate page).
+	# One open offer per candidate, job and designation (Create job offer on the Candidate
+	# page). Before validate, so the message names the job and designation ahead of
+	# HRMS's own check by email.
 	"Job Offer": {
-		"validate": "next_hire.offer.validate_job_offer",
+		"before_validate": "next_hire.offer.validate_job_offer",
 	},
 	# Feedback alerts: tell the candidate's owner, remind the rest of the panel (Next Hire Settings).
 	"Interview Feedback": {

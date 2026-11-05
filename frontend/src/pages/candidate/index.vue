@@ -155,11 +155,13 @@ function viewOffer() {
 }
 const openingOffer = ref(false);
 async function createOffer() {
+	const applicant = name.value;
 	openingOffer.value = true;
 	try {
 		const defaults = await getCall<Record<string, unknown>>(GET_OFFER_DEFAULTS, {
-			name: name.value,
+			name: applicant,
 		});
+		if (name.value !== applicant) return;
 		openRecord(
 			DocType.JOB_OFFER,
 			null,
