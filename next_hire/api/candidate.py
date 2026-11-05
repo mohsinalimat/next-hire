@@ -109,6 +109,7 @@ APPLICANT_FIELDS = [
 	"custom_nh_current_company",
 	"custom_nh_previous_application",
 	"custom_nh_rejection_reason",
+	"custom_nh_application_answers",
 	*ASSIGNMENT_FIELDS,
 	*UTM_FIELDS,
 ]
@@ -188,6 +189,8 @@ def get_candidate(name: str) -> dict:
 		"assignment_deadline": applicant.custom_nh_assignment_deadline,
 		"assignment": _assignment(applicant),
 		"previous_application": _previous_application(applicant.custom_nh_previous_application),
+		# The application form's answers that no Job Applicant field holds, in order.
+		"answers": _answers(applicant.custom_nh_application_answers),
 		"utm": {
 			part: applicant[f"custom_nh_utm_{part}"]
 			for part in UTM_PARTS
@@ -261,18 +264,16 @@ def set_owner(name: str, user: str | None = None) -> dict | None:
 
 @frappe.whitelist(methods=["GET"])
 def get_interviews(name: str) -> dict:
-	"""The candidate's interviews with their panel and feedback, newest first, and offers.
+	"""The candidate's interviews with their panel and feedback, newest first.
 
-	`interviews` is None when the user cannot read Interview, and `offers` when they
-	cannot read Job Offer. Feedback lists only what the user may read. The panel shows
-	who submitted, from `submitted_feedback`, so a reviewer who cannot read the others'
-	feedback still sees who is pending.
+	`interviews` is None when the user cannot read Interview. Feedback lists only what
+	the user may read. The panel shows who submitted, from `submitted_feedback`, so a
+	reviewer who cannot read the others' feedback still sees who is pending.
 	"""
 	_check_applicant(name)
 	interviews = _interviews(name) if frappe.has_permission(INTERVIEW, "read") else None
 	return {
 		"interviews": interviews,
-		"offers": _offers(name) if frappe.has_permission(JOB_OFFER, "read") else None,
 		# The candidate's round types whose evaluation form is still empty, and whether
 		# the user may set forms up (the Evaluation tab offers it).
 		"empty_forms": _empty_forms(
@@ -512,6 +513,21 @@ def _json(value):
 		return json.loads(value)
 	except ValueError:
 		return None
+
+
+def _answers(value) -> list[dict]:
+	"""The rows of `custom_nh_application_answers` that have the expected shape: a question and
+	an answer, both text. Anything else in the field is left out."""
+	rows = _json(value)
+	if not isinstance(rows, list):
+		return []
+	answers = []
+	for row in rows:
+		if not isinstance(row, dict) or not isinstance(row.get("question"), str) or not row["question"]:
+			continue
+		answer = row.get("answer")
+		answers.append({"question": row["question"], "answer": answer if isinstance(answer, str) else ""})
+	return answers
 
 
 def _can_email(name: str) -> bool:
@@ -976,24 +992,6 @@ def _first_submitted(rows: list[frappe._dict]) -> dict[str, str]:
 			if older.amended_from:
 				first.update({name: older.amended_from for name, at in first.items() if at == older.name})
 	return {name: created[at] for name, at in first.items() if at in created}
-
-
-def _offers(name: str) -> list[dict]:
-	return [
-		{
-			"name": row.name,
-			"status": row.status,
-			"offer_date": row.offer_date,
-			"designation": row.designation,
-			"submitted": row.docstatus == 1,
-		}
-		for row in frappe.get_list(
-			JOB_OFFER,
-			fields=["name", "status", "offer_date", "designation", "docstatus"],
-			filters=[["job_applicant", "=", name], NOT_CANCELLED],
-			order_by="offer_date desc, creation desc",
-		)
-	]
 
 
 def _person(people: dict, user: str) -> dict:

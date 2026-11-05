@@ -391,6 +391,21 @@ CUSTOM_FIELDS = {
 			"no_copy": 1,
 			"description": "The candidate's work, one per line, as the candidate sent them: a repository, a document, a video or a file.",
 		},
+		{
+			"fieldname": "custom_nh_application_tab",
+			"fieldtype": "Tab Break",
+			"label": "Application",
+			"insert_after": "custom_nh_assignment_link",
+		},
+		{
+			"fieldname": "custom_nh_application_answers",
+			"fieldtype": "JSON",
+			"label": "Application Answers",
+			"insert_after": "custom_nh_application_tab",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "What the candidate answered on the application form, in order, as a list of question and answer. Only the questions not saved to a Job Applicant field (Application Form Field, applicant_field).",
+		},
 	],
 }
 

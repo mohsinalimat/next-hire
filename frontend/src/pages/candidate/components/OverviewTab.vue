@@ -11,14 +11,12 @@ import {
 	toast,
 } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
-import StatusBadge from "../../../components/StatusBadge.vue";
 import AvatarRow from "./AvatarRow.vue";
 import { DocType } from "../../../constants";
-import { openRecord } from "../../../data/recordDialog";
 import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
 import { interviewRoute } from "../../../data/interviews";
-import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
+import { daysAgo, parseDate, timeRange } from "../../../data/format";
 import { aiResult, nextInterview, type Candidate, type Interviews } from "../utils/api";
 
 const props = defineProps<{
@@ -27,6 +25,11 @@ const props = defineProps<{
 }>();
 
 const summary = computed(() => aiResult(props.candidate.match)?.summary || "");
+
+function answerLink(answer: string): string | null {
+	const text = answer.trim();
+	return /^https?:\/\/\S+$/i.test(text) ? text : null;
+}
 const next = computed(() => nextInterview(props.interviews?.interviews));
 const when = computed(() => {
 	if (!next.value?.date) return "";
@@ -97,7 +100,6 @@ const resumeUrl = computed(() => {
 	if (resumeFile.value !== "missing") return file || link;
 	return link && link !== file ? link : null;
 });
-const offers = computed(() => props.interviews?.offers ?? []);
 
 const RESUME_TYPES = ".pdf,.doc,.docx,.odt,.rtf,.txt";
 const canEditFile = computed(() => props.candidate.editable.includes("resume_attachment"));
@@ -251,55 +253,53 @@ function resumeMenu(openFileSelector: () => void) {
 			<Button label="Open interview" :route="interviewRoute(next.name, next.date)" />
 		</section>
 
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18.75rem),1fr))] gap-4">
-			<SectionCard title="About">
-				<div class="flex flex-col gap-3">
-					<div v-if="summary" class="flex flex-col gap-1">
-						<p class="text-p-base text-ink-gray-7">{{ summary }}</p>
-						<span class="flex items-center gap-1 text-xs text-ink-gray-5">
-							<span
-								class="lucide-sparkles size-3 text-ink-violet-7"
-								aria-hidden="true"
-							/>
-							AI summary of the candidate
-						</span>
-					</div>
-					<p
-						v-if="candidate.cover_letter"
-						class="whitespace-pre-line text-p-base text-ink-gray-7"
-					>
-						{{ candidate.cover_letter }}
-					</p>
-					<p v-else-if="!summary" class="text-ink-gray-5">No cover letter.</p>
+		<SectionCard title="About">
+			<div class="flex flex-col gap-3">
+				<div v-if="summary" class="flex flex-col gap-1">
+					<p class="text-p-base text-ink-gray-7">{{ summary }}</p>
+					<span class="flex items-center gap-1 text-xs text-ink-gray-5">
+						<span
+							class="lucide-sparkles size-3 text-ink-violet-7"
+							aria-hidden="true"
+						/>
+						AI summary of the candidate
+					</span>
 				</div>
-			</SectionCard>
+				<p
+					v-if="candidate.cover_letter"
+					class="whitespace-pre-line text-p-base text-ink-gray-7"
+				>
+					{{ candidate.cover_letter }}
+				</p>
+				<p v-else-if="!summary" class="text-ink-gray-5">No cover letter.</p>
+			</div>
+		</SectionCard>
 
-			<SectionCard v-if="offers.length" title="Offers">
-				<ul class="flex flex-col divide-y divide-outline-gray-1">
-					<li
-						v-for="offer in offers"
-						:key="offer.name"
-						class="flex items-center justify-between gap-2 py-2 first:pt-0"
-					>
-						<button
-							type="button"
-							class="flex min-w-0 flex-col text-left hover:underline"
-							@click="openRecord(DocType.JOB_OFFER, offer.name)"
+		<SectionCard v-if="candidate.answers.length" title="Application form">
+			<dl class="flex flex-col divide-y divide-outline-gray-1">
+				<div
+					v-for="(row, index) in candidate.answers"
+					:key="index"
+					class="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0"
+				>
+					<dt class="text-xs text-ink-gray-5">{{ row.question }}</dt>
+					<dd class="min-w-0 text-p-base text-ink-gray-7">
+						<a
+							v-if="answerLink(row.answer)"
+							:href="answerLink(row.answer)!"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="break-all text-ink-gray-8 hover:underline"
+							>{{ row.answer.trim() }}</a
 						>
-							<span class="truncate text-ink-gray-9">{{
-								offer.designation || offer.name
-							}}</span>
-							<span class="text-xs text-ink-gray-5">{{
-								offer.offer_date
-									? `Offered ${shortDate(offer.offer_date)}`
-									: "Draft"
-							}}</span>
-						</button>
-						<StatusBadge :doctype="DocType.JOB_OFFER" :status="offer.status" />
-					</li>
-				</ul>
-			</SectionCard>
-		</div>
+						<span v-else-if="row.answer.trim()" class="whitespace-pre-line">{{
+							row.answer
+						}}</span>
+						<span v-else class="text-ink-gray-4">No answer</span>
+					</dd>
+				</div>
+			</dl>
+		</SectionCard>
 
 		<SectionCard title="Resume">
 			<template

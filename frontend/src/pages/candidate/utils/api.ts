@@ -76,6 +76,7 @@ export type Candidate = {
     job_title: string | null;
     applied_on: string;
   } | null;
+  answers: { question: string; answer: string }[];
   utm: Partial<
     Record<"source" | "medium" | "campaign" | "term" | "content", string>
   >;
@@ -258,18 +259,9 @@ export type Interview = {
   feedback: Feedback[];
 };
 
-export type Offer = {
-  name: string;
-  status: string;
-  offer_date: string | null;
-  designation: string | null;
-  submitted: boolean;
-};
-
 /** Null when the user cannot read the doctype. */
 export type Interviews = {
   interviews: Interview[] | null;
-  offers: Offer[] | null;
   /** The candidate's round types whose evaluation form is still empty. */
   empty_forms: string[];
   /** May edit Interview Types, so set up their evaluation forms. */
