@@ -496,7 +496,7 @@ def render_email_template(name: str, template: str) -> dict:
 	frappe.has_permission(EMAIL_TEMPLATE, "read", doc=template, throw=True)
 	doc = frappe.get_doc(JOB_APPLICANT, name)
 	row = next((row for row in job_stages(doc.job_title) if row.stage == doc.get("custom_nh_stage")), None)
-	context = email_context(doc, row)
+	context = _preview_context(email_context(doc, row), doc)
 	template_doc = frappe.get_doc(EMAIL_TEMPLATE, template)
 	rendered = template_doc.get_formatted_email(context)
 	return {
@@ -504,6 +504,24 @@ def render_email_template(name: str, template: str) -> dict:
 		"message": sanitize_html(rendered["message"] or ""),
 		"sender": template_sender(template_doc, context),
 	}
+
+
+def _preview_context(context: dict, doc) -> dict:
+	"""The stage email context for a preview the user asked for, not one the system
+	sends: the applicant fields of a permission level the user cannot read are left
+	out, at the top level and in `job_applicant`, and the job is left out when the
+	user cannot read it. The sent email still renders whole."""
+	meta = frappe.get_meta(JOB_APPLICANT)
+	levels = meta.get_permlevel_access("read")
+	hidden = {df.fieldname for df in meta.fields if df.permlevel not in levels}
+	for fieldname in hidden:
+		context.pop(fieldname, None)
+	context["job_applicant"] = frappe._dict(
+		{field: value for field, value in doc.as_dict().items() if field not in hidden}
+	)
+	if context.get("job_opening") and not frappe.has_permission(JOB_OPENING, "read", doc=doc.job_title):
+		context["job_opening"] = None
+	return context
 
 
 @frappe.whitelist(methods=["GET"])

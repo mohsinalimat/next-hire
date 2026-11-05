@@ -54,6 +54,11 @@ function toggleBcc() {
 const subject = ref("");
 const body = ref<string | null>("");
 const applying = ref(false);
+// Counts template renders: a response that is not the latest, or arrives after the
+// dialog was closed and opened again, is dropped.
+let renderRequest = 0;
+// The user picked From (or a template did): a refreshed default then leaves it alone.
+const fromPicked = ref(false);
 // The quoted email of a reply, appended after the message.
 const quote = ref("");
 
@@ -104,8 +109,12 @@ function fillReplyAddresses() {
 	const own = addresses(from.value)[0] ?? (email.sent ? addresses(email.sender_email)[0] : null);
 	const sender = addresses(email.sender_email);
 	if (own && sender[0] === own) {
-		to.value = addresses(email.recipients);
-		cc.value = all ? addresses(email.cc) : [];
+		to.value = addresses(email.recipients).filter((address) => address !== own);
+		cc.value = all
+			? addresses(email.cc).filter(
+					(address) => address !== own && !to.value.includes(address)
+			  )
+			: [];
 	} else {
 		to.value = sender;
 		cc.value = all
@@ -174,16 +183,20 @@ watch(open, (isOpen) => {
 		: props.defaultSubject ?? "";
 	body.value = "";
 	quote.value = "";
+	renderRequest++;
+	applying.value = false;
+	fromPicked.value = false;
 	from.value = options.data?.default ?? "";
 	fillReplyAddresses();
 });
-// The accounts arrive after the dialog opened: start with the preferred one.
+// The accounts arrive, or a fresh default after a settings change: start with the
+// preferred one unless the user picked a From.
 watch(
 	() => options.data,
 	(data) => {
-		if (!open.value || from.value || !data?.default) return;
+		if (!open.value || fromPicked.value || !data?.default || from.value === data.default)
+			return;
 		from.value = data.default;
-		fillReplyAddresses();
 	}
 );
 watch(from, () => {
@@ -203,24 +216,29 @@ watch(
 // candidate, and picks its sender's account when it is one of the From accounts.
 watch(template, async (name) => {
 	if (!name || !open.value) return;
+	const request = ++renderRequest;
 	applying.value = true;
 	try {
 		const rendered = await getCall<Rendered>(CANDIDATE_API + "render_email_template", {
 			name: props.applicant,
 			template: name,
 		});
+		if (request !== renderRequest || !open.value) return;
 		subject.value = rendered.subject || subject.value;
 		body.value = rendered.message + quote.value;
 		if (rendered.sender) {
 			const account = accounts.value.find(
 				(item) => item.email.toLowerCase() === rendered.sender?.toLowerCase()
 			);
-			if (account) from.value = account.sender;
+			if (account) {
+				from.value = account.sender;
+				fromPicked.value = true;
+			}
 		}
 	} catch (error) {
-		showError(error, "Could not apply the template");
+		if (request === renderRequest) showError(error, "Could not apply the template");
 	} finally {
-		applying.value = false;
+		if (request === renderRequest) applying.value = false;
 	}
 });
 
@@ -229,8 +247,12 @@ const ownText = computed(() =>
 		.replace(/<[^>]*>/g, "")
 		.trim()
 );
+// Send waits for the From accounts: without them the email would leave from the
+// user's own address instead of the account Next Hire Settings names.
 const ready = computed(() =>
-	Boolean(to.value.length && subject.value.trim() && ownText.value && !applying.value)
+	Boolean(
+		options.data && to.value.length && subject.value.trim() && ownText.value && !applying.value
+	)
 );
 
 async function send({ close }: { close: () => void }) {
@@ -278,6 +300,7 @@ const actions = computed(() => [
 						v-model="from"
 						class="flex-1"
 						:options="fromOptions"
+						@update:model-value="fromPicked = true"
 					/>
 					<span v-else class="truncate text-base text-ink-gray-8">{{ fromLabel }}</span>
 				</div>
