@@ -215,7 +215,7 @@ def _offer(name: str) -> dict | None:
 	if not frappe.has_permission(JOB_OFFER, "read"):
 		return None
 	offer = existing_offer(name)
-	if not offer:
+	if not offer or not frappe.has_permission(JOB_OFFER, "read", doc=offer.name):
 		return None
 	return {"name": offer.name, "status": offer.status, "docstatus": offer.docstatus}
 
