@@ -164,7 +164,7 @@ function exportCsv() {
 		:can-export="departments.length > 0"
 		@export="exportCsv"
 	/>
-	<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-8">
+	<div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-8 [&>*]:shrink-0">
 		<p v-if="data.error && !data.data" class="py-10 text-center text-base text-ink-red-7">
 			{{ data.error.message }}
 		</p>

@@ -223,8 +223,8 @@ function refresh() {
 	</PageHeader>
 
 	<div class="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
-		<div class="flex min-w-0 max-w-64 flex-col gap-1">
-			<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
+		<div class="flex max-w-full shrink-0 flex-col gap-1">
+			<h1 class="max-w-md truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
 			<p class="min-h-4.5 text-sm text-ink-gray-5">
 				{{ scope }} ·
 				<template v-if="stages.data">
@@ -238,9 +238,7 @@ function refresh() {
 				/>
 			</p>
 		</div>
-		<div
-			class="flex min-w-0 flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap"
-		>
+		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
 			<RefreshButton :refresh="refresh" />
 			<DebouncedInput
 				v-model="search"

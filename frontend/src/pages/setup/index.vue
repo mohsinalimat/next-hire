@@ -217,7 +217,7 @@ function rowRoute(row: RecordListRow) {
 				</span>
 				<Button
 					v-else-if="column.key === 'evaluation_form'"
-					class="relative z-10"
+					class="relative z-[1]"
 					size="sm"
 					icon-left="lucide-clipboard-list"
 					label="Evaluation form"
