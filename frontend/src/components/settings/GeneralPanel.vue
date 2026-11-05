@@ -27,10 +27,10 @@ type Reminders = {
 };
 type Form = SettingsValues & Reminders;
 
-/** HR Settings' default for Remind Before. */
+const OUTGOING_ACCOUNTS = JSON.stringify([["enable_outgoing", "=", 1]]);
+
 const DEFAULT_REMIND_BEFORE = "00:15:00";
 
-/** Office hours Schedule interview uses when none are saved. */
 const DEFAULT_DAY_START = "09:00";
 const DEFAULT_DAY_END = "19:00";
 const SLOT_INTERVALS = ["15", "30", "60"].map((value) => ({
@@ -38,7 +38,6 @@ const SLOT_INTERVALS = ["15", "30", "60"].map((value) => ({
 	value,
 }));
 
-/** A Time field's value ("9:00:00") as the picker's "09:00". */
 function hhmm(value: string | null | undefined, fallback: string): string {
 	if (!value) return fallback;
 	const [hours, minutes = "00"] = value.split(":");
@@ -95,7 +94,6 @@ function textOrNull(text: string | number | null | undefined): string | null {
 	return value || null;
 }
 
-/** HR Settings stores HH:MM:SS; the picker shows and returns HH:MM. */
 function pickerTime(value: string | null): string {
 	return (value ?? DEFAULT_REMIND_BEFORE).slice(0, 5);
 }
@@ -127,7 +125,6 @@ const ready = computed(
 
 const saving = ref(false);
 
-/** A number input's text as a whole number, or null when empty. */
 function wholeNumber(text: string | number | null | undefined): number | null {
 	if (text === "" || text == null) return null;
 	const value = Math.max(0, Math.floor(Number(text)));
@@ -146,6 +143,7 @@ async function save() {
 						offer_expiry_days: values.offer_expiry_days,
 						offer_reminder_template: values.offer_reminder_template,
 						rejection_email_template: values.rejection_email_template,
+						email_account: values.email_account,
 						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
 						feedback_alerts: values.feedback_alerts ? 1 : 0,
 						hiring_manager_role: values.hiring_manager_role,
@@ -234,6 +232,23 @@ async function save() {
 					<LinkCombobox
 						v-model="form.offer_reminder_template"
 						:doctype="EMAIL_TEMPLATE"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+			</div>
+		</SettingsSection>
+
+		<SettingsSection title="Email">
+			<div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+				<SettingsField
+					label="Outgoing email account"
+					description="Every email Next Hire sends goes out from this account: stage emails, reminders, rejections, offers and emails written on the Candidate page, where it is the From to start with. Empty uses the site's default outgoing account."
+				>
+					<LinkCombobox
+						v-model="form.email_account"
+						:doctype="LinkDocType.EMAIL_ACCOUNT"
+						:filters="OUTGOING_ACCOUNTS"
+						placeholder="The site's default"
 						:disabled="!settings.can_write"
 					/>
 				</SettingsField>

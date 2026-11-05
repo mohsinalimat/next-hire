@@ -38,7 +38,7 @@ from next_hire.constants import (
 	JOB_OPENING,
 	USER,
 )
-from next_hire.email import send_template
+from next_hire.email import default_sender, send_template
 from next_hire.integrations.frappe_appointment import without_default_port
 from next_hire.settings import get_settings
 from next_hire.utils import (
@@ -166,6 +166,7 @@ def _notify_owners(interview) -> list[str]:
 	)
 	frappe.sendmail(
 		recipients=owners,
+		sender=default_sender(),
 		subject=subject,
 		message=(
 			f"<p>{escape_html(subject)}</p><ul>{verdicts}</ul>"

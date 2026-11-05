@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, h } from "vue";
 import { Checkbox, DatePicker, Rating, Select, Textarea, TextInput, TimePicker } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
-import RichTextField from "../jobs/RichTextField.vue";
+import RichTextField from "../RichTextField.vue";
 import RecordTable from "./RecordTable.vue";
 import StagesEditor from "../jobs/StagesEditor.vue";
 import AttachField from "./AttachField.vue";
@@ -13,10 +13,6 @@ import { showError } from "../../data/notify";
 import type { RecordField } from "../../data/records";
 import { durationLabel } from "../../data/format";
 
-/**
- * One field of a record form, drawn with the frappe-ui control for its Desk field type.
- * In a table row (`bare`) it has no label of its own: the column header names it.
- */
 const props = withDefaults(
 	defineProps<{ field: RecordField; disabled?: boolean; required?: boolean; bare?: boolean }>(),
 	{ disabled: false, required: false, bare: false }
@@ -24,7 +20,6 @@ const props = withDefaults(
 const value = defineModel<unknown>({ required: true });
 const emit = defineEmits<{ edited: [] }>();
 
-// The code editor (CodeMirror) loads with the first code field, in its own chunk.
 const CodeField = defineAsyncComponent({
 	loader: () => import("./CodeField.vue"),
 	loadingComponent: () =>

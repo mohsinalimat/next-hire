@@ -50,6 +50,7 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | My ToDos (Add: create on ToDo) | ToDo |
 | Offers in flight (Nudge: email on the Job Offer, and a reminder template in Next Hire Settings) | Job Offer |
 | Pending feedback Remind | Email on the Interview, and the feedback reminder template in HR Settings |
+| Send email, Reply and Reply all on the Candidate page | Email on the Job Applicant. The From picker lists every Email Account with Enable Outgoing on, by name and address only, without a permission on Email Account: as in Desk, who may email the candidate may send from the team's accounts. A template needs read on the Email Template. The address search lists the candidate and enabled desk users by name and address, and Contacts only with read on Contact |
 | Your time-off balances (Request time off: create on Leave Application) | Leave Application |
 
 | Jobs and Candidates action | Permission |

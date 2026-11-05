@@ -117,6 +117,7 @@ export const LinkDocType = {
   CURRENCY: "Currency",
   COMPANY: "Company",
   ROLE: "Role",
+  EMAIL_ACCOUNT: "Email Account",
   COUNTRY: "Country",
   EMPLOYEE: "Employee",
   JOB_APPLICANT_SOURCE: "Job Applicant Source",

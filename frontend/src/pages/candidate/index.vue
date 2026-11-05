@@ -121,7 +121,7 @@ function evaluated() {
 }
 
 const emailOpen = ref(false);
-// A reply from the Email tab: its addresses, subject and the email it answers.
+// A reply from the Email tab: the email it answers, and whether it goes to all.
 const emailReply = ref<EmailReply | null>(null);
 function compose(reply: EmailReply | null = null) {
 	emailReply.value = reply;
@@ -513,8 +513,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		:applicant-name="candidate.data.applicant_name"
 		:email="candidate.data.email_id"
 		:default-subject="
-			emailReply?.subject ??
-			(candidate.data.job ? `Your application for ${candidate.data.job.title}` : '')
+			candidate.data.job ? `Your application for ${candidate.data.job.title}` : ''
 		"
 		:reply="emailReply"
 		@sent="activityKey++"

@@ -332,11 +332,10 @@ export type Emails = {
   people: Record<string, Person>;
 };
 
+/** Reply or Reply all to an email of the Email tab: the dialog fills the addresses from it. */
 export type EmailReply = {
-  to: string;
-  cc: string;
-  inReplyTo: string;
-  subject: string;
+  email: Email;
+  all: boolean;
 };
 
 export type ActivityCategory =

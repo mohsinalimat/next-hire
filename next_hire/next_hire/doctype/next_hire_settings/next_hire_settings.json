@@ -6,28 +6,34 @@
  "field_order": [
   "candidates_section",
   "fresh_days",
+  "candidates_column",
+  "stage_email_mode",
   "offers_section",
   "offer_expiry_days",
+  "offers_column",
   "offer_reminder_template",
-  "rejections_section",
+  "email_section",
+  "email_account",
+  "email_column",
   "rejection_email_template",
-  "stage_emails_section",
-  "stage_email_mode",
   "scheduling_section",
   "interview_day_start",
   "interview_day_end",
+  "scheduling_column",
   "slot_interval",
-  "feedback_section",
   "feedback_alerts",
   "jobs_section",
   "hiring_manager_role",
+  "jobs_column",
   "default_pipeline_template",
   "assignments_section",
   "assignment_stage",
+  "assignments_column",
   "assignment_status",
   "careers_section",
   "careers_site_url",
   "careers_job_path",
+  "careers_column",
   "referral_parameter",
   "ai_section",
   "ai_match",
@@ -35,10 +41,12 @@
   "ai_base_url",
   "ai_model",
   "ai_api_key",
+  "ai_column",
   "ai_match_weight",
   "ai_daily_limit",
   "ai_data_section",
   "ai_job_fields",
+  "ai_data_column",
   "ai_candidate_fields"
  ],
  "fields": [
@@ -56,6 +64,18 @@
    "description": "An applicant counts as new for this many working days (Monday to Friday) after they apply. 1 means the last 24 hours, and an application from Friday stays new until Monday."
   },
   {
+   "fieldname": "candidates_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stage_email_mode",
+   "fieldtype": "Select",
+   "label": "Stage Emails",
+   "options": "Ask before sending\nSend automatically",
+   "default": "Ask before sending",
+   "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
+  },
+  {
    "fieldname": "offers_section",
    "fieldtype": "Section Break",
    "label": "Job Offers"
@@ -68,6 +88,10 @@
    "description": "Days a job offer stays valid after its offer date. Leave empty for offers that do not expire."
   },
   {
+   "fieldname": "offers_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "offer_reminder_template",
    "fieldtype": "Link",
    "label": "Job Offer Reminder Template",
@@ -75,9 +99,20 @@
    "description": "Sent to the candidate by the Nudge button on offers waiting for a reply. Rendered with the Job Offer."
   },
   {
-   "fieldname": "rejections_section",
+   "fieldname": "email_section",
    "fieldtype": "Section Break",
-   "label": "Rejections"
+   "label": "Email"
+  },
+  {
+   "description": "Every email Next Hire sends goes out from this account: stage emails, reminders, rejections, offers and emails written on the Candidate page, where it is the From to start with. Empty uses the site's default outgoing account.",
+   "fieldname": "email_account",
+   "fieldtype": "Link",
+   "label": "Outgoing Email Account",
+   "options": "Email Account"
+  },
+  {
+   "fieldname": "email_column",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "rejection_email_template",
@@ -87,22 +122,9 @@
    "description": "The email a rejected candidate gets when their rejection reason has none of its own."
   },
   {
-   "fieldname": "stage_emails_section",
-   "fieldtype": "Section Break",
-   "label": "Stage Emails"
-  },
-  {
-   "fieldname": "stage_email_mode",
-   "fieldtype": "Select",
-   "label": "Stage Emails",
-   "options": "Ask before sending\nSend automatically",
-   "default": "Ask before sending",
-   "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
-  },
-  {
    "fieldname": "scheduling_section",
    "fieldtype": "Section Break",
-   "label": "Interview Scheduling"
+   "label": "Interviews"
   },
   {
    "fieldname": "interview_day_start",
@@ -121,6 +143,10 @@
    "description": "Interviews end by this time."
   },
   {
+   "fieldname": "scheduling_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "slot_interval",
    "fieldtype": "Select",
    "label": "Start Times Every (Minutes)",
@@ -128,11 +154,6 @@
    "default": "30",
    "reqd": 1,
    "description": "The gap between the start times offered."
-  },
-  {
-   "fieldname": "feedback_section",
-   "fieldtype": "Section Break",
-   "label": "Interview Feedback"
   },
   {
    "fieldname": "feedback_alerts",
@@ -155,6 +176,10 @@
    "options": "Role"
   },
   {
+   "fieldname": "jobs_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "default_pipeline_template",
    "fieldtype": "Link",
    "label": "Default Pipeline Template",
@@ -164,7 +189,9 @@
   {
    "fieldname": "assignments_section",
    "fieldtype": "Section Break",
-   "label": "Assignments"
+   "label": "Assignments",
+   "collapsible": 1,
+   "collapsible_depends_on": "assignment_stage"
   },
   {
    "fieldname": "assignment_stage",
@@ -172,6 +199,10 @@
    "label": "Assignment Stage",
    "options": "Interview Stage",
    "description": "Entering this stage starts the job's assignment: the candidate gets the status below and a deadline of the job's Days to Complete. Leave empty for no assignment step."
+  },
+  {
+   "fieldname": "assignments_column",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "assignment_status",
@@ -183,7 +214,9 @@
   {
    "fieldname": "careers_section",
    "fieldtype": "Section Break",
-   "label": "Careers Site"
+   "label": "Careers Site",
+   "collapsible": 1,
+   "collapsible_depends_on": "careers_site_url"
   },
   {
    "fieldname": "careers_site_url",
@@ -201,6 +234,10 @@
    "description": "The path of a job's post on the careers site. {name} is the Job Opening ID and {route} its route."
   },
   {
+   "fieldname": "careers_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "referral_parameter",
    "fieldtype": "Data",
    "label": "Referral Parameter",
@@ -211,7 +248,9 @@
   {
    "fieldname": "ai_section",
    "fieldtype": "Section Break",
-   "label": "Match Scoring"
+   "label": "Match Scoring",
+   "collapsible": 1,
+   "collapsible_depends_on": "ai_match"
   },
   {
    "fieldname": "ai_match",
@@ -254,6 +293,10 @@
    "description": "Required for Anthropic. Leave empty for an OpenAI-compatible API that needs no key, such as a local Ollama."
   },
   {
+   "fieldname": "ai_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "ai_match_weight",
    "fieldtype": "Float",
    "label": "AI Match Weight",
@@ -284,6 +327,10 @@
    "description": "Job Opening fields sent as the job, one field name per line, in order."
   },
   {
+   "fieldname": "ai_data_column",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "ai_candidate_fields",
    "fieldtype": "Small Text",
    "label": "Candidate Fields",
@@ -293,7 +340,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-04 22:00:00.000000",
+ "modified": "2026-11-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

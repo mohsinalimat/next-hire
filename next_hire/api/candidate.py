@@ -20,7 +20,9 @@ from next_hire.api.evaluation import feedback_answers
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
+	CONTACT,
 	CURRENCY,
+	EMAIL_TEMPLATE,
 	EMPLOYEE,
 	EXPECTED_SKILL_SET,
 	FILE,
@@ -38,13 +40,15 @@ from next_hire.constants import (
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
 	SYSTEM_MANAGER,
+	SYSTEM_USER,
 	TODO,
 	TODO_OPEN,
 	USER,
 	VERSION,
 )
+from next_hire.email import outgoing_accounts, preferred_sender, template_sender
 from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
-from next_hire.pipeline import is_assignment_link, job_stages
+from next_hire.pipeline import email_context, is_assignment_link, job_stages
 from next_hire.resume import applicant_skills
 from next_hire.settings import get_settings
 from next_hire.utils import (
@@ -463,6 +467,82 @@ def get_email(name: str, communication: str) -> dict:
 		"subject": row.subject,
 		"message": sanitize_html(row.content or ""),
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_email_options(name: str) -> dict:
+	"""What Send email offers besides the addresses: the accounts the email can go out
+	from (every Email Account with Enable Outgoing on, as Desk's From list) and the
+	one to start with: the Outgoing Email Account of Next Hire Settings, else the
+	user's own, else the site's default. Only users who may email the candidate."""
+	_check_applicant(name)
+	if not _can_email(name):
+		frappe.throw(_("Not permitted to email {0}").format(name), frappe.PermissionError)
+	accounts = outgoing_accounts()
+	return {"accounts": accounts, "default": preferred_sender(accounts)}
+
+
+@frappe.whitelist(methods=["GET"])
+def render_email_template(name: str, template: str) -> dict:
+	"""An Email Template rendered for the candidate, for Send email's Template picker:
+	the subject and the message (sanitized HTML), with the same context as a stage email
+	(`pipeline.email_context`), and the sender address the template names, if any.
+	The user needs email on the candidate and read on the template."""
+	if not isinstance(template, str) or not template:
+		frappe.throw(_("Pick an Email Template"))
+	_check_applicant(name)
+	if not _can_email(name):
+		frappe.throw(_("Not permitted to email {0}").format(name), frappe.PermissionError)
+	frappe.has_permission(EMAIL_TEMPLATE, "read", doc=template, throw=True)
+	doc = frappe.get_doc(JOB_APPLICANT, name)
+	row = next((row for row in job_stages(doc.job_title) if row.stage == doc.get("custom_nh_stage")), None)
+	context = email_context(doc, row)
+	template_doc = frappe.get_doc(EMAIL_TEMPLATE, template)
+	rendered = template_doc.get_formatted_email(context)
+	return {
+		"subject": rendered["subject"],
+		"message": sanitize_html(rendered["message"] or ""),
+		"sender": template_sender(template_doc, context),
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def search_email_addresses(name: str, txt: str = "", limit: int = 10) -> list[dict]:
+	"""Addresses for Send email's To, Cc and Bcc pickers, as Desk suggests them: the
+	candidate, then enabled desk users and Contacts (when the user may read them) whose
+	name or address matches `txt`. Each row: `email`, `label`, `image`. Only users who may
+	email the candidate."""
+	_check_applicant(name)
+	if not _can_email(name):
+		frappe.throw(_("Not permitted to email {0}").format(name), frappe.PermissionError)
+	txt = txt.strip() if isinstance(txt, str) else ""
+	limit = page_size(limit, 20)
+	rows: dict[str, dict] = {}
+
+	def add(email: str | None, label: str | None, image: str | None = None) -> None:
+		email = (email or "").strip().lower()
+		if email and "@" in email and email not in rows and len(rows) < limit:
+			rows[email] = {"email": email, "label": (label or "").strip() or email, "image": image}
+
+	applicant = frappe.db.get_value(JOB_APPLICANT, name, ["applicant_name", "email_id"], as_dict=True)
+	if applicant and (not txt or txt.lower() in f"{applicant.applicant_name} {applicant.email_id}".lower()):
+		add(applicant.email_id, applicant.applicant_name)
+	like = f"%{txt}%"
+	for user in frappe.get_all(
+		USER,
+		filters={"enabled": 1, "user_type": SYSTEM_USER, "email": ["is", "set"]},
+		or_filters=[["full_name", "like", like], ["email", "like", like]] if txt else None,
+		fields=["full_name", "email", "user_image"],
+		order_by="full_name asc",
+		limit=limit,
+	):
+		add(user.email, user.full_name, user.user_image)
+	if txt and len(rows) < limit and frappe.has_permission(CONTACT, "read"):
+		from frappe.email import get_contact_list
+
+		for contact in get_contact_list(txt, page_length=limit):
+			add(contact.get("value"), contact.get("description"))
+	return list(rows.values())
 
 
 def _stages(job: str | None) -> list[dict]:

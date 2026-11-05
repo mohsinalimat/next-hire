@@ -6,7 +6,13 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, get_time, validate_url
 
-from next_hire.constants import AI_PROVIDER_ANTHROPIC, AI_PROVIDER_OPENAI, JOB_APPLICANT, SYSTEM_MANAGER
+from next_hire.constants import (
+	AI_PROVIDER_ANTHROPIC,
+	AI_PROVIDER_OPENAI,
+	EMAIL_ACCOUNT,
+	JOB_APPLICANT,
+	SYSTEM_MANAGER,
+)
 
 # Match scoring fields whose change scores every candidate again (`on_update`).
 AI_MATCH_FIELDS = (
@@ -25,6 +31,7 @@ class NextHireSettings(Document):
 	def validate(self):
 		self.validate_assignment_status()
 		self.validate_careers_site()
+		self.validate_email_account()
 		self.validate_scheduling_hours()
 		self.validate_ai_match()
 
@@ -115,6 +122,18 @@ class NextHireSettings(Document):
 		start, end = get_time(self.interview_day_start), get_time(self.interview_day_end)
 		if (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute) < int(self.slot_interval or 30):
 			frappe.throw(_("Day Ends must be after Day Starts"))
+
+	def validate_email_account(self):
+		"""The outgoing account sends mail: Frappe picks the account by the sender's address,
+		so one that cannot send would fall back to the site's default without a word."""
+		if not self.email_account:
+			return
+		if not frappe.db.get_value(EMAIL_ACCOUNT, self.email_account, "enable_outgoing"):
+			frappe.throw(
+				_("{0} cannot send email. Pick an Email Account with Enable Outgoing on.").format(
+					frappe.bold(self.email_account)
+				)
+			)
 
 	def validate_careers_site(self):
 		"""The careers site is an http or https address, stored without a trailing slash.

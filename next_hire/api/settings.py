@@ -25,6 +25,7 @@ SETTINGS_FIELDS = (
 	"offer_expiry_days",
 	"offer_reminder_template",
 	"rejection_email_template",
+	"email_account",
 	"stage_email_mode",
 	"hiring_manager_role",
 	"default_pipeline_template",

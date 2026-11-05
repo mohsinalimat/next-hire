@@ -41,7 +41,7 @@ from next_hire.constants import (
 	SCHEDULER_LINK,
 	USER,
 )
-from next_hire.email import send_template
+from next_hire.email import default_sender, send_template
 from next_hire.integrations import frappe_appointment, invite_replies
 from next_hire.integrations.invite_replies import interview_event as _interview_event
 from next_hire.pipeline import job_stages, stage_interview
@@ -1062,6 +1062,7 @@ def _email_new_time(doc, before: str, after: str, note: str | None) -> None:
 		message += "<br><br>" + frappe.utils.escape_html(note.strip())
 	frappe.sendmail(
 		recipients=recipients,
+		sender=default_sender(),
 		subject=_("Interview rescheduled: {0}").format(doc.interview_type),
 		message=message,
 		reference_doctype=INTERVIEW,

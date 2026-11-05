@@ -5,13 +5,12 @@ import UserAvatar from "../../../components/UserAvatar.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import EmailReadDialog from "./EmailReadDialog.vue";
-import { boot } from "../../../data/boot";
 import { parseDate, shortDate, timeLabel } from "../../../data/format";
 import { useCandidateCall, type Email, type EmailReply, type Emails } from "../utils/api";
 
 // The candidate's emails, newest first, with Reply and Reply all as in Desk. A reply
-// opens the page's email dialog with the addresses filled and the email it answers;
-// a new email starts from Send email in the page header.
+// opens the page's email dialog, which fills the addresses from the email and the From
+// account, as Desk does; a new email starts from Send email in the page header.
 const props = defineProps<{
 	name: string;
 	candidateName: string;
@@ -47,37 +46,8 @@ function senderImage(email: Email): string | undefined {
 	return email.sent && email.by ? emails.data?.people[email.by]?.image ?? undefined : undefined;
 }
 
-/** Addresses in a "a@x.com, Name <b@y.com>" list, lowercased, without the user's own. */
-function addresses(...lists: (string | null)[]): string[] {
-	const me = (boot.user ?? "").toLowerCase();
-	const found = lists
-		.flatMap((list) => (list ?? "").split(/[,;\n]/))
-		.map((part) => (part.match(/<([^>]+)>/)?.[1] ?? part).trim().toLowerCase())
-		.filter((address) => address.includes("@") && address !== me);
-	return [...new Set(found)];
-}
-function replySubject(subject: string | null): string {
-	const text = (subject ?? "").trim();
-	return /^re:/i.test(text) ? text : `Re: ${text}`.trim();
-}
-// Reply: to whoever wrote it, or, for an email the team sent, to the same people.
-function replyTo(email: Email): string[] {
-	return email.sent ? addresses(email.recipients) : addresses(email.sender_email);
-}
 function reply(email: Email, all: boolean) {
-	const to = replyTo(email);
-	const cc = all
-		? addresses(email.recipients, email.cc).filter((address) => !to.includes(address))
-		: [];
-	emit("reply", {
-		to: to.join(", "),
-		cc: cc.join(", "),
-		inReplyTo: email.name,
-		subject: replySubject(email.subject),
-	});
-}
-function canReplyAll(email: Email): boolean {
-	return addresses(email.sender_email, email.recipients, email.cc).length > 1;
+	emit("reply", { email, all });
 }
 
 function when(value: string): string {
@@ -175,7 +145,6 @@ function read(communication: string) {
 							@click="reply(email, false)"
 						/>
 						<Button
-							v-if="canReplyAll(email)"
 							size="sm"
 							icon-left="lucide-reply-all"
 							label="Reply all"

@@ -11,6 +11,7 @@ export type SettingsValues = {
   offer_expiry_days: number | null;
   offer_reminder_template: string | null;
   rejection_email_template: string | null;
+  email_account: string | null;
   stage_email_mode: string | null;
   feedback_alerts: number | null;
   hiring_manager_role: string | null;

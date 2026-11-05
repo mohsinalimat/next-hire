@@ -35,6 +35,7 @@ from next_hire.constants import (
 	JOB_OPENING_OPEN,
 	REJECTION_REASON,
 )
+from next_hire.email import default_sender
 from next_hire.matching import job_skills
 from next_hire.pipeline import job_stages
 from next_hire.resume import find_skills, read_resume, resume_fields
@@ -363,6 +364,7 @@ def send_referral_request(
 	recent = _recently_asked(job, [person.email for person in people])
 	title = row.job_title or row.name
 	sent, skipped = 0, []
+	sender = default_sender()
 	for person in people:
 		if person.email.lower() in recent:
 			skipped.append(person.employee_name)
@@ -370,6 +372,7 @@ def send_referral_request(
 		link = _with_parameter(url, parameter, person.name)
 		frappe.sendmail(
 			recipients=[person.email],
+			sender=sender,
 			subject=_("Know someone for {0}?").format(title),
 			message=_referral_email(message, link),
 			reference_doctype=JOB_OPENING,

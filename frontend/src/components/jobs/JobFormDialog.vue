@@ -23,7 +23,7 @@ import SettingsField from "../settings/SettingsField.vue";
 import StagesEditor from "./StagesEditor.vue";
 import UserListPicker from "../UserListPicker.vue";
 import SkillListPicker from "./SkillListPicker.vue";
-import RichTextField from "./RichTextField.vue";
+import RichTextField from "../RichTextField.vue";
 import ApplicationFormEditor from "./ApplicationFormEditor.vue";
 import {
 	DocType,
