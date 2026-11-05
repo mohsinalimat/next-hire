@@ -55,7 +55,7 @@ function change(tile: Tile, metric: Metric | null): number | null {
 
 <template>
 	<div
-		class="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-4 transition-opacity"
+		class="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4 transition-opacity"
 		:class="summary.refreshing ? 'opacity-50' : ''"
 		:aria-busy="summary.pending || summary.refreshing"
 	>
