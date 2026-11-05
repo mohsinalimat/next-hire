@@ -37,11 +37,14 @@ import { useListNeighbors, type Neighbor } from "./utils/neighbors";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
+import { getCall } from "../../data/call";
 import { deskUrl } from "../../data/desk";
+import { openRecord } from "../../data/recordDialog";
 import { jobRoute } from "../../data/jobs";
 import { useQueryState } from "../../data/query";
 import {
 	CANDIDATE_TABS,
+	GET_OFFER_DEFAULTS,
 	useCandidateCall,
 	type Candidate,
 	type CandidateTab,
@@ -125,6 +128,54 @@ function compose(reply: EmailReply | null = null) {
 	emailOpen.value = true;
 }
 const savingStatus = ref<string | null>(null);
+
+// Create job offer, in the header, once the candidate is on the job's last stage and
+// has no open offer: the new Job Offer opens in the record dialog with the candidate
+// filled in. The server refuses, naming the offer, when one is open already. An open
+// offer shows View job offer instead, which opens its Desk form for now.
+const atLastStage = computed(() => {
+	const data = candidate.data;
+	return Boolean(data?.stages.length) && data?.stages.at(-1)?.stage === data?.stage;
+});
+const isClosed = computed(() =>
+	[JobApplicantStatus.REJECTED, JobApplicantStatus.ACCEPTED].includes(
+		candidate.data?.status as typeof JobApplicantStatus.REJECTED
+	)
+);
+const canCreateOffer = computed(
+	() =>
+		Boolean(candidate.data?.can_create_offer) &&
+		atLastStage.value &&
+		!isClosed.value &&
+		!candidate.data?.offer
+);
+function viewOffer() {
+	const offer = candidate.data?.offer;
+	if (offer) window.open(deskUrl(DocType.JOB_OFFER, offer.name), "_blank", "noopener");
+}
+const openingOffer = ref(false);
+async function createOffer() {
+	openingOffer.value = true;
+	try {
+		const defaults = await getCall<Record<string, unknown>>(GET_OFFER_DEFAULTS, {
+			name: name.value,
+		});
+		openRecord(
+			DocType.JOB_OFFER,
+			null,
+			() => {
+				candidate.reload();
+				interviews.reload();
+				activityKey.value++;
+			},
+			defaults
+		);
+	} catch (error) {
+		showError(error, "Could not start the job offer");
+	} finally {
+		openingOffer.value = false;
+	}
+}
 
 // Reject asks for the reason and the email first (`RejectDialog`).
 const rejectOpen = ref(false);
@@ -314,6 +365,21 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				icon-left="lucide-calendar-plus"
 				label="Schedule interview"
 				:route="scheduleTo"
+			/>
+			<Button
+				v-if="canCreateOffer"
+				variant="solid"
+				icon-left="lucide-file-signature"
+				label="Create job offer"
+				:loading="openingOffer"
+				@click="createOffer"
+			/>
+			<Button
+				v-else-if="candidate.data?.offer"
+				icon-left="lucide-file-signature"
+				icon-right="lucide-external-link"
+				label="View job offer"
+				@click="viewOffer"
 			/>
 			<Dropdown :options="moreActions" align="end">
 				<Button icon="lucide-ellipsis" aria-label="More actions" />

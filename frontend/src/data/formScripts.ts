@@ -7,13 +7,55 @@ import type { RecordValues } from "./records";
 /**
  * What a doctype's Desk form script does as you type, for the record dialog: values
  * Desk fills on the client. The server fills them again on save, so the dialog only
- * shows them sooner. Only Staffing Plan has one.
+ * shows them sooner. Staffing Plan and Job Offer have one.
  */
 export function useFormScript(
   doctype: () => string,
   values: Ref<RecordValues>
 ) {
   if (doctype() === DocType.STAFFING_PLAN) staffingPlanScript(values);
+  if (doctype() === DocType.JOB_OFFER) jobOfferScript(values);
+}
+
+const TERMS_TEXT =
+  "erpnext.setup.doctype.terms_and_conditions.terms_and_conditions.get_terms_and_conditions";
+
+function jobOfferScript(values: Ref<RecordValues>) {
+  // Each watcher reads the values object too: a new object is a load, not a pick.
+  watch(
+    () => [values.value, values.value.job_offer_term_template] as const,
+    async ([record, template], [before]) => {
+      if (record !== before || !template) return;
+      try {
+        const doc = await call<{ offer_terms?: Record<string, unknown>[] }>(
+          "frappe.client.get",
+          { doctype: "Job Offer Term Template", name: template }
+        );
+        if (values.value.job_offer_term_template !== template) return;
+        values.value.offer_terms = (doc.offer_terms ?? []).map((row) => ({
+          offer_term: row.offer_term,
+          value: row.value,
+        }));
+      } catch (error) {
+        showError(error, "Could not load the term template");
+      }
+    }
+  );
+  watch(
+    () => [values.value, values.value.select_terms] as const,
+    async ([record, terms], [before]) => {
+      if (record !== before || !terms) return;
+      try {
+        const text = await call<string>(TERMS_TEXT, {
+          template_name: terms,
+          doc: values.value,
+        });
+        if (values.value.select_terms === terms) values.value.terms = text;
+      } catch (error) {
+        showError(error, "Could not load the terms and conditions");
+      }
+    }
+  );
 }
 
 type StaffingRow = {

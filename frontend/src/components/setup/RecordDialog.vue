@@ -25,6 +25,7 @@ const props = defineProps<{
 	name: string | null;
 	/** The line under the title of a new record. */
 	description?: string;
+	defaults?: Record<string, unknown>;
 }>();
 const emit = defineEmits<{ changed: [name: string]; deleted: [] }>();
 const open = defineModel<boolean>("open", { default: false });
@@ -38,7 +39,8 @@ watch(
 const form = useRecordForm(
 	() => props.doctype,
 	() => current.value,
-	() => open.value
+	() => open.value,
+	() => props.defaults
 );
 const {
 	values,

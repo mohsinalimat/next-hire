@@ -175,6 +175,10 @@ doc_events = {
 		"on_update_after_submit": _applicant_updated,
 		"on_trash": "next_hire.pipeline.on_applicant_trash",
 	},
+	# One open offer per candidate, job and designation (Create job offer on the Candidate page).
+	"Job Offer": {
+		"validate": "next_hire.offer.validate_job_offer",
+	},
 	# Feedback alerts: tell the candidate's owner, remind the rest of the panel (Next Hire Settings).
 	"Interview Feedback": {
 		"on_submit": "next_hire.feedback.on_feedback_submit",
