@@ -12,6 +12,8 @@ export type OpenRecord = {
   description?: string;
   /** Called after the record is saved, submitted, cancelled or deleted, with its name. */
   onChanged?: (name?: string) => void;
+  /** Values a new record starts with (a Job Offer starts with its candidate). */
+  defaults?: Record<string, unknown>;
 };
 
 export const openedRecord = shallowRef<OpenRecord | null>(null);
@@ -20,7 +22,8 @@ export const openedRecord = shallowRef<OpenRecord | null>(null);
 export function openRecord(
   doctype: DocTypeName,
   name: string | null,
-  onChanged?: (name?: string) => void
+  onChanged?: (name?: string) => void,
+  defaults?: Record<string, unknown>
 ): void {
   const page = SETUP_PAGES.find((item) => item.doctype === doctype);
   openedRecord.value = {
@@ -29,5 +32,6 @@ export function openRecord(
     label: doctype,
     description: page?.description,
     onChanged,
+    defaults,
   };
 }

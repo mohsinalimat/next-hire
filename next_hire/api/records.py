@@ -183,12 +183,14 @@ def _list_columns(meta, title: str | None) -> list[dict]:
 
 
 @frappe.whitelist(methods=["GET"])
-def get_record_form(doctype: str, name: str | None = None) -> dict:
+def get_record_form(doctype: str, name: str | None = None, defaults: str | dict | None = None) -> dict:
 	"""The form of a record, or of a new one: its fields as Desk shows them and its values.
 
 	`fields` is in Desk's order. A Section Break or Tab Break item starts a titled group.
 	A table field has `columns`, the fields of its rows. `needs_name` is true for a new
-	record whose doctype asks for its name (Email Template)."""
+	record whose doctype asks for its name (Email Template). `defaults` fills a new
+	record's fields (a Job Offer starts with its candidate); only fields the form shows
+	and the user may change are taken, as on save."""
 	_check_doctype(doctype)
 	if name:
 		frappe.has_permission(doctype, "read", doc=name, throw=True)
@@ -198,6 +200,11 @@ def get_record_form(doctype: str, name: str | None = None) -> dict:
 		doc = frappe.new_doc(doctype)
 	meta = frappe.get_meta(doctype)
 	fields = _form_fields(meta, doc)
+	if not name and defaults:
+		defaults = frappe.parse_json(defaults) if isinstance(defaults, str) else defaults
+		if not isinstance(defaults, dict):
+			frappe.throw(_("defaults must be an object"))
+		_apply_defaults(doc, fields, defaults)
 	values = {}
 	for field in fields:
 		fieldname = field.get("fieldname")
@@ -225,6 +232,27 @@ def get_record_form(doctype: str, name: str | None = None) -> dict:
 		"can_submit": bool(name and meta.is_submittable and draft and doc.has_permission("submit")),
 		"can_cancel": bool(name and doc.docstatus == DOCSTATUS_SUBMITTED and doc.has_permission("cancel")),
 	}
+
+
+def _apply_defaults(doc, fields: list[dict], defaults: dict) -> None:
+	"""Set the new record's fields from `defaults`, skipping read-only fields. A table
+	takes its rows, each with the columns the form shows."""
+	for field in fields:
+		fieldname = field.get("fieldname")
+		if (
+			not fieldname
+			or fieldname not in defaults
+			or field["fieldtype"] in NO_VALUE_TYPES
+			or field["read_only"]
+		):
+			continue
+		value = defaults[fieldname]
+		if field["fieldtype"] in TABLE_TYPES:
+			columns = [column["fieldname"] for column in field["columns"]]
+			rows = [row for row in (value or []) if isinstance(row, dict)] if isinstance(value, list) else []
+			doc.set(fieldname, [{column: row.get(column) for column in columns} for row in rows])
+		else:
+			doc.set(fieldname, value)
 
 
 @frappe.whitelist(methods=["POST"])

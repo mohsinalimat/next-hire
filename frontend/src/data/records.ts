@@ -72,11 +72,18 @@ export const TABLE_TYPES = ["Table", "Table MultiSelect"];
 export function useRecordForm(
   doctype: () => string,
   name: () => string | null,
-  ready: () => boolean
+  ready: () => boolean,
+  defaults: () => Record<string, unknown> | undefined = () => undefined
 ) {
   return useCachedCall<RecordForm>(
     GET_RECORD_FORM,
-    () => ({ doctype: doctype(), name: name() ?? undefined }),
+    () => ({
+      doctype: doctype(),
+      name: name() ?? undefined,
+      // Only a new record takes defaults, sent as JSON so the cache key stays stable.
+      defaults:
+        name() === null && defaults() ? JSON.stringify(defaults()) : undefined,
+    }),
     ready
   );
 }

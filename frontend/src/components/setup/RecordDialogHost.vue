@@ -24,6 +24,7 @@ function changed(name?: string) {
 		:label="openedRecord.label"
 		:name="openedRecord.name"
 		:description="openedRecord.description"
+		:defaults="openedRecord.defaults"
 		@changed="changed"
 		@deleted="changed()"
 	/>

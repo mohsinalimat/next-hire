@@ -44,6 +44,7 @@ from next_hire.constants import (
 	USER,
 	VERSION,
 )
+from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
 from next_hire.pipeline import is_assignment_link, job_stages
 from next_hire.resume import applicant_skills
 from next_hire.settings import get_settings
@@ -198,6 +199,10 @@ def get_candidate(name: str) -> dict:
 		"can_write": can_write,
 		"can_email": can_email,
 		"can_see_salary": can_see_salary,
+		# The candidate's open Job Offer for this job and designation (View job offer), when
+		# the user may read offers, and whether they may make one (Create job offer).
+		"offer": _offer(name),
+		"can_create_offer": can_write and bool(frappe.has_permission(JOB_OFFER, "create")),
 		# How the expected salary's currency writes numbers ("#,##,###.##" for INR), as Desk does.
 		"salary_format": _number_format(applicant.currency) if can_see_salary else None,
 		# The fields this user may edit in the profile panel.
@@ -205,6 +210,28 @@ def get_candidate(name: str) -> dict:
 		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
 		"ask_stage_emails": get_settings().stage_email_mode != STAGE_EMAIL_AUTO,
 	}
+
+
+def _offer(name: str) -> dict | None:
+	if not frappe.has_permission(JOB_OFFER, "read"):
+		return None
+	offer = existing_offer(name)
+	if not offer:
+		return None
+	return {"name": offer.name, "status": offer.status, "docstatus": offer.docstatus}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_offer_defaults(name: str) -> dict:
+	"""The values a new Job Offer to the candidate starts with, for Create job offer.
+	Refuses, naming the offer, when the candidate already has an open offer for this job
+	and designation. Read on the candidate and create on Job Offer."""
+	_check_applicant(name)
+	frappe.has_permission(JOB_OFFER, "create", throw=True)
+	offer = existing_offer(name)
+	if offer:
+		frappe.throw(offer_exists_message(offer, name), title=_("Job Offer exists"))
+	return offer_defaults(name)
 
 
 @frappe.whitelist(methods=["POST"])

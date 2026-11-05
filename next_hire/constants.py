@@ -17,6 +17,11 @@ TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
 JOB_OFFER = "Job Offer"
+# A Job Offer's term rows, on the offer and on a Job Offer Term Template.
+JOB_OFFER_TERM = "Job Offer Term"
+JOB_OFFER_TERM_TEMPLATE = "Job Offer Term Template"
+TERMS_AND_CONDITIONS = "Terms and Conditions"
+COMPANY = "Company"
 EMPLOYEE_REFERRAL = "Employee Referral"
 # Employee Referral status of a referral nobody has acted on yet.
 EMPLOYEE_REFERRAL_PENDING = "Pending"
