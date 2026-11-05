@@ -292,9 +292,11 @@ function resumeMenu(openFileSelector: () => void) {
 							class="break-all text-ink-gray-8 hover:underline"
 							>{{ row.answer.trim() }}</a
 						>
-						<span v-else-if="row.answer.trim()" class="whitespace-pre-line">{{
-							row.answer
-						}}</span>
+						<span
+							v-else-if="row.answer.trim()"
+							class="whitespace-pre-line break-words"
+							>{{ row.answer }}</span
+						>
 						<span v-else class="text-ink-gray-4">No answer</span>
 					</dd>
 				</div>

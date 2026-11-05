@@ -114,7 +114,7 @@ APPLICANT_FIELDS = [
 	*UTM_FIELDS,
 ]
 
-# Profile fields Next Hire adds, sent under their field names (the panel edits them in place).
+ANSWERS_FIELD = ("custom_nh_application_answers",)
 PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company")
 
 
@@ -190,7 +190,10 @@ def get_candidate(name: str) -> dict:
 		"assignment": _assignment(applicant),
 		"previous_application": _previous_application(applicant.custom_nh_previous_application),
 		# The application form's answers that no Job Applicant field holds, in order.
-		"answers": _answers(applicant.custom_nh_application_answers),
+		# Only for users who may read the field's permission level, as with the salary.
+		"answers": _answers(applicant.custom_nh_application_answers)
+		if _can_read_fields(ANSWERS_FIELD)
+		else [],
 		"utm": {
 			part: applicant[f"custom_nh_utm_{part}"]
 			for part in UTM_PARTS
