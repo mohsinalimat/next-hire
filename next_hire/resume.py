@@ -189,7 +189,7 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 	match = calculate_match(doc)
 	values.update(
 		{
-			"custom_nh_match_score": match["score"],
+			"custom_nh_match_score": match["score"] or 0,
 			"custom_nh_match_details": frappe.as_json(match["providers"]) if match["providers"] else None,
 		}
 	)
