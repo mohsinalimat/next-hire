@@ -12,6 +12,7 @@ from next_hire.constants import (
 	DESIGNATION_SKILL,
 	INTERVIEW,
 	INTERVIEW_UNDECIDED,
+	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_STAGE,
 	REQUIRED_SKILLS_FIELD,
@@ -139,6 +140,26 @@ class TestRematch(IntegrationTestCase):
 				self.assertEqual(process.call_count, 2)
 		finally:
 			frappe.cache.delete_value(key)
+
+	def test_an_active_only_run_leaves_out_accepted_and_rejected_candidates(self):
+		with (
+			patch("next_hire.resume.frappe.get_all", return_value=[]) as get_all,
+			patch("next_hire.resume.process_applicant"),
+		):
+			resume.rematch_job("NH Test Job", active_only=True)
+		self.assertEqual(
+			get_all.call_args.kwargs["filters"],
+			{"job_title": "NH Test Job", "status": ("not in", JOB_APPLICANT_CLOSED)},
+		)
+
+	def test_install_scores_only_the_active_candidates_of_open_jobs(self):
+		with (
+			patch("next_hire.resume.frappe.get_all", return_value=["Open Job"]) as get_all,
+			patch("next_hire.resume.enqueue_rematch") as enqueue,
+		):
+			resume.enqueue_rematch_active()
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"status": "Open"})
+		enqueue.assert_called_once_with("Open Job", active_only=True)
 
 
 class TestReminders(IntegrationTestCase):

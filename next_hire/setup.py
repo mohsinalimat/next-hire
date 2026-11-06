@@ -76,11 +76,12 @@ def after_install():
 	store_settings_defaults()
 	# An install marks every patch as done without running it, so the jobs a site
 	# already has get their required skills here (the patch does it on existing installs),
-	# and their candidates are matched against them.
+	# and the active candidates of the open jobs are matched against them. The rest wait
+	# for a change, or for a manual `resume.enqueue_rematch_all`.
 	fill_required_skills()
-	from next_hire.resume import enqueue_rematch_all
+	from next_hire.resume import enqueue_rematch_active
 
-	enqueue_rematch_all()
+	enqueue_rematch_active()
 
 
 def after_migrate():

@@ -17,7 +17,14 @@ import zipfile
 import frappe
 from frappe.utils import flt
 
-from next_hire.constants import FILE, JOB_APPLICANT, JOB_OPENING, JOB_OPENING_OPEN, SKILL
+from next_hire.constants import (
+	FILE,
+	JOB_APPLICANT,
+	JOB_APPLICANT_CLOSED,
+	JOB_OPENING,
+	JOB_OPENING_OPEN,
+	SKILL,
+)
 
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
 MAX_TEXT_LENGTH = 100_000
@@ -69,12 +76,13 @@ REMATCH_REVISION_SECONDS = 24 * 60 * 60
 REMATCH_CALLS_PER_JOB = 40
 
 
-def enqueue_rematch(job: str) -> None:
+def enqueue_rematch(job: str, active_only: bool = False) -> None:
 	"""Match a job's candidates again in the background, after the current transaction
 	commits. Each request is a new revision, remembered in the cache; a run that sees a
 	newer revision stops, since the newer run matches every candidate with the latest
 	skills. So a skills edit during a run is never lost, which a deduplicated job would
-	drop while the first run is still going."""
+	drop while the first run is still going. With `active_only`, Accepted and Rejected
+	candidates are left out."""
 	revision = frappe.generate_hash(length=10)
 	frappe.db.after_commit.add(
 		lambda: frappe.cache.set_value(_rematch_key(job), revision, expires_in_sec=REMATCH_REVISION_SECONDS)
@@ -84,15 +92,29 @@ def enqueue_rematch(job: str) -> None:
 		queue="long",
 		job=job,
 		revision=revision,
+		active_only=active_only,
 		enqueue_after_commit=True,
 		job_id=f"next_hire:rematch:{job}:{revision}",
 	)
 
 
+def enqueue_rematch_active() -> None:
+	"""Match the active candidates (not Accepted or Rejected) of every open job, one
+	background job per job. After the required skills are filled on a new install or by
+	the patch, so the candidates HR works with get a score without a run over every
+	applicant the site ever had. The others are scored when their job, resume or
+	designation changes, or all at once with `enqueue_rematch_all`."""
+	for job in frappe.get_all(JOB_OPENING, filters={"status": JOB_OPENING_OPEN}, pluck="name"):
+		enqueue_rematch(job, active_only=True)
+
+
 def enqueue_rematch_all() -> None:
-	"""Match the candidates of every job again, one background job per job. After the
-	required skills are filled on an existing site or a new install, so scores taken from
-	a candidate's own designation, or from a job that now has no skills, are replaced."""
+	"""Match every candidate of every job again, one background job per job. A manual
+	run for a site that wants scores on closed jobs and past candidates too:
+
+	    bench --site <site> execute next_hire.resume.enqueue_rematch_all
+
+	It reads every Job Applicant row, so run it in a quiet hour on a large site."""
 	for job in frappe.get_all(
 		JOB_APPLICANT, filters={"job_title": ("is", "set")}, pluck="job_title", distinct=True
 	):
@@ -107,8 +129,11 @@ def enqueue_rematch_open_jobs() -> None:
 		enqueue_rematch(job)
 
 
-def rematch_job(job: str, revision: str | None = None, before: str | None = None) -> None:
-	"""Match every candidate of a job again, without reading their resumes again. A
+def rematch_job(
+	job: str, revision: str | None = None, before: str | None = None, active_only: bool = False
+) -> None:
+	"""Match every candidate of a job again, or with `active_only` the ones not Accepted
+	or Rejected, without reading their resumes again. A
 	background job; it commits every REMATCH_BATCH candidates and after every model
 	answer, so a large job keeps its progress if it fails (a score is only recalculated,
 	so a partial run is safe), and it stops when a newer revision was asked for
@@ -116,6 +141,8 @@ def rematch_job(job: str, revision: str | None = None, before: str | None = None
 	created before the last one (`before`) to a new job, so no job outlives its time limit."""
 	# Newest first: with a daily limit on scoring with AI, recent applicants come first.
 	filters = {"job_title": job}
+	if active_only:
+		filters["status"] = ("not in", JOB_APPLICANT_CLOSED)
 	if before:
 		filters["creation"] = ("<", before)
 	applicants = frappe.get_all(
@@ -138,6 +165,7 @@ def rematch_job(job: str, revision: str | None = None, before: str | None = None
 				job=job,
 				revision=revision,
 				before=row.creation,
+				active_only=active_only,
 				job_id=f"next_hire:rematch:{job}:{revision}:{count}",
 			)
 			return
