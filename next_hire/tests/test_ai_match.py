@@ -399,6 +399,28 @@ class TestRematchWrites(IntegrationTestCase):
 			resume.process_applicant(applicant, parse=False)
 		set_value.assert_called_once()
 
+	def test_a_candidate_who_loses_their_score_gets_0_not_null(self):
+		"""The score column is NOT NULL: a job that lost its skills writes 0 and empty details."""
+		from next_hire import resume
+
+		# Scored, with the resume already checked, so no parse joins the write.
+		applicant = frappe.db.get_value(
+			JOB_APPLICANT,
+			{"custom_nh_match_details": ("is", "set"), "custom_nh_resume_flags": ("is", "set")},
+			"name",
+		)
+		if not applicant:
+			self.skipTest("No scored Job Applicant on this site")
+		with (
+			patch("next_hire.matching.calculate_match", return_value={"score": None, "providers": []}),
+			patch("next_hire.resume.frappe.db.set_value") as set_value,
+		):
+			resume.process_applicant(applicant, parse=False)
+		set_value.assert_called_once()
+		self.assertEqual(
+			set_value.call_args.args[2], {"custom_nh_match_score": 0, "custom_nh_match_details": None}
+		)
+
 
 class TestScoringAPI(IntegrationTestCase):
 	def test_only_a_system_manager_tests_the_connection(self):
