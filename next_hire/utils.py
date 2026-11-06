@@ -1,5 +1,4 @@
 import html
-import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -7,6 +6,7 @@ from functools import wraps
 
 import frappe
 from frappe import _
+from frappe.model import no_value_fields, std_fields, table_fields
 from frappe.query_builder.functions import Count
 from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
 
@@ -527,7 +527,7 @@ def first_assignee(assign: str | None) -> str | None:
 	if not assign:
 		return None
 	try:
-		users = json.loads(assign)
+		users = frappe.parse_json(assign)
 	except ValueError:
 		return None
 	return users[0] if isinstance(users, list) and users else None
@@ -539,36 +539,6 @@ def first_assignee(assign: str | None) -> str | None:
 # `frappe/public/js/frappe/ui/filters/` (`field_select.js`, `filter.js`).
 NUMBER_FIELD_TYPES = ("Int", "Float", "Currency", "Percent", "Rating", "Duration")
 DATE_FIELD_TYPES = ("Date", "Datetime")
-# Field types that hold no value, so Desk's filter leaves them out (`frappe.model.no_value_type`).
-NO_VALUE_FIELD_TYPES = (
-	"Section Break",
-	"Column Break",
-	"Tab Break",
-	"Attachment Gallery",
-	"HTML",
-	"Table",
-	"Table MultiSelect",
-	"Button",
-	"Image",
-	"Fold",
-	"Heading",
-)
-TABLE_FIELD_TYPES = ("Table", "Table MultiSelect")
-# The standard fields Desk's filter offers on every doctype (`frappe.model.std_fields`).
-# `name` links to the doctype itself; Document Status shows only on a submittable one.
-STANDARD_FILTER_FIELDS = (
-	("name", "Link", "ID", None),
-	("owner", "Link", "Created By", "User"),
-	("idx", "Int", "Index", None),
-	("creation", "Datetime", "Created On", None),
-	("modified", "Datetime", "Last Updated On", None),
-	("modified_by", "Link", "Last Updated By", "User"),
-	("_user_tags", "Data", "Tags", None),
-	("_liked_by", "Data", "Liked By", None),
-	("_comments", "Text", "Comments", None),
-	("_assign", "Text", "Assigned To", None),
-	("docstatus", "Int", "Document Status", None),
-)
 # Every condition of Desk's filter, in its order. The tree conditions apply to a Link
 # to a tree doctype only (`frappe.boot.nested_set_doctypes`).
 CONDITIONS = (
@@ -680,16 +650,18 @@ def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 	meta = frappe.get_meta(doctype)
 	readable = meta.get_permlevel_access("read")
 	own, tables = [], []
-	for fieldname, fieldtype, label, options in STANDARD_FILTER_FIELDS:
+	for std in std_fields:
+		fieldname = std["fieldname"]
 		if fieldname in skip or (fieldname == "docstatus" and not meta.is_submittable):
 			continue
-		own.append(_filter_field(fieldname, fieldtype, _(label), doctype if fieldname == "name" else options))
+		options = doctype if fieldname == "name" else std.get("options")
+		own.append(_filter_field(fieldname, std["fieldtype"], _(std["label"]), options))
 	for df in meta.fields:
 		if df.is_virtual or df.fieldname in skip or df.permlevel not in readable:
 			continue
-		if df.fieldtype in TABLE_FIELD_TYPES:
+		if df.fieldtype in table_fields:
 			tables.append(df)
-		elif df.fieldtype not in NO_VALUE_FIELD_TYPES:
+		elif df.fieldtype not in no_value_fields:
 			own.append(_filter_field(df.fieldname, df.fieldtype, _label(df), df.options))
 	fields = sorted(own, key=lambda field: field["label"].lower())
 	seen = set()
@@ -697,7 +669,7 @@ def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 		children = [
 			df
 			for df in frappe.get_meta(table.options).fields
-			if not df.is_virtual and df.fieldtype not in NO_VALUE_FIELD_TYPES
+			if not df.is_virtual and df.fieldtype not in no_value_fields
 		]
 		if table.fieldtype == "Table MultiSelect":
 			children = [df for df in children if df.fieldtype == "Link"][:1]

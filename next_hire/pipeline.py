@@ -23,7 +23,6 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.query_builder.functions import Lower, Trim
 from frappe.utils import add_days, cint, escape_html, flt, now_datetime, today, validate_email_address
 
 from next_hire.constants import (
@@ -107,9 +106,6 @@ def split_list(text: str | None, lower: bool = True) -> list[str]:
 		if value and value not in values:
 			values.append(value)
 	return values
-
-
-# Job Opening events
 
 
 def validate_job_opening(doc, method=None) -> None:
@@ -273,9 +269,7 @@ def validate_staffing_plan(doc) -> None:
 	doc.planned_vacancies = cint(vacancies)
 
 
-# Application question types that offer choices: they need their options.
 CHOICE_QUESTION_TYPES = ("Select", "Radio Button")
-# Types that are a heading or a divider, not a question (`LAYOUT_TYPES` in jobForm.ts).
 LAYOUT_QUESTION_TYPES = ("Section Break", "H1", "H2")
 
 
@@ -310,35 +304,27 @@ def validate_application_form(doc) -> None:
 
 def validate_unique_title(doc) -> None:
 	"""Two openings of one company cannot share a title, whatever their status: reopen
-	the old one instead. Case and outer spaces do not count. Checked only when the
-	title or company changes, so an older duplicate can still be saved."""
+	the old one instead. The title is saved without outer spaces, and the database
+	compares it without case. Checked only when the title or company changes, so an
+	older duplicate can still be saved."""
 	if not doc.is_new() and not (doc.has_value_changed("job_title") or doc.has_value_changed("company")):
 		return
 	title = (doc.job_title or "").strip()
 	if not title:
 		return
-	opening = frappe.qb.DocType(JOB_OPENING)
-	query = (
-		frappe.qb.from_(opening)
-		.select(opening.name)
-		.where(Lower(Trim(opening.job_title)) == title.lower())
-		.where(opening.name != (doc.name or ""))
-		.limit(1)
-	)
+	doc.job_title = title
+	filters = {"job_title": title, "name": ("!=", doc.name or "")}
 	if doc.company:
-		query = query.where(opening.company == doc.company)
-	existing = query.run(pluck=True)
+		filters["company"] = doc.company
+	existing = frappe.db.get_value(JOB_OPENING, filters, "name")
 	if existing:
 		frappe.throw(
 			_("Job Opening {0} already has the title {1}. Reopen it or use another title.").format(
-				frappe.bold(existing[0]), frappe.bold(title)
+				frappe.bold(existing), frappe.bold(title)
 			),
 			frappe.DuplicateEntryError,
 			title=_("Duplicate Job Opening"),
 		)
-
-
-# Job Applicant events
 
 
 def validate_applicant(doc, method=None) -> None:
@@ -493,7 +479,6 @@ def create_stage_interview(doc, stage: str) -> str | None:
 		INTERVIEW_TYPE_PANEL,
 		filters={"parent": interview_type, "parenttype": INTERVIEW_TYPE},
 		pluck="user",
-		order_by="idx asc",
 	)
 	interview = frappe.get_doc(
 		{
