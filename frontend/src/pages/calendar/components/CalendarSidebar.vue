@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { Button } from "frappe-ui";
+import { computed, ref } from "vue";
 import MiniCalendar from "../../../components/MiniCalendar.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { weekdayDate, timeLabel } from "../../../data/format";
 import { typeColor } from "../../../data/typeColors";
 import type { Action } from "../utils/api";
 
-defineProps<{
+const props = defineProps<{
 	/** The interview rounds on the days shown (the stage each interview belongs to), with their count. */
 	types: { type: string; count: number }[];
 	actions: Action[] | null;
@@ -21,6 +23,13 @@ function toggle(type: string) {
 		? hidden.value.filter((name) => name !== type)
 		: [...hidden.value, type];
 }
+
+/** Needs your action shows this many; Show all opens the rest. */
+const ACTIONS_SHOWN = 5;
+const showAllActions = ref(false);
+const shownActions = computed(() =>
+	showAllActions.value ? props.actions ?? [] : (props.actions ?? []).slice(0, ACTIONS_SHOWN)
+);
 
 function actionTitle(action: Action): string {
 	if (action.kind === "feedback") return `Feedback due · ${action.applicant_name}`;
@@ -82,7 +91,7 @@ function actionSub(action: Action): string {
 				Nothing waits on you
 			</span>
 			<button
-				v-for="action in actions"
+				v-for="action in shownActions"
 				v-else
 				:key="`${action.kind}:${action.name}`"
 				type="button"
@@ -107,6 +116,14 @@ function actionSub(action: Action): string {
 					}}</span>
 				</span>
 			</button>
+			<Button
+				v-if="!actionsLoading && (actions?.length ?? 0) > ACTIONS_SHOWN"
+				class="self-start"
+				variant="ghost"
+				size="sm"
+				:label="showAllActions ? 'Show less' : `Show all (${actions?.length})`"
+				@click="showAllActions = !showAllActions"
+			/>
 		</div>
 	</aside>
 </template>

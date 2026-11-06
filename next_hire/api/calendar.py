@@ -71,7 +71,9 @@ MAX_EVENTS = 500
 # "Needs your action" looks this many days back for feedback and ahead for invites.
 FEEDBACK_WINDOW_DAYS = 30
 INVITE_WINDOW_DAYS = 7
-MAX_ACTIONS = 5
+# A safety cap on each list of Needs your action. The windows above keep them short;
+# the sidebar shows a few and the rest on Show all.
+MAX_ACTIONS = 50
 # Schedule and Reschedule look up free times for at most this many days and people.
 MAX_BUSY_DAYS = 14
 MAX_BUSY_PEOPLE = 12
@@ -128,7 +130,6 @@ def get_events(from_date: str, to_date: str) -> dict:
 	first, with the panel, who accepted the invite or sent feedback, and where they happen.
 
 	`truncated` is True when the range holds more than MAX_EVENTS interviews."""
-	check_read(INTERVIEW)
 	period = Period.from_args(from_date, to_date)
 	if period.days > MAX_CALENDAR_DAYS:
 		frappe.throw(_("The calendar shows at most {0} days").format(MAX_CALENDAR_DAYS))
@@ -262,15 +263,15 @@ def _reminded_today(interview_names: list[str], users) -> set[tuple[str, str]]:
 
 @frappe.whitelist(methods=["GET"])
 def get_actions() -> dict:
-	"""Interviews that wait on the user, newest need first, at most MAX_ACTIONS:
+	"""Interviews that wait on the user, newest need first. Each list reads at most
+	MAX_ACTIONS interviews:
 
 	- `feedback`: the user is on the panel of an interview that ended in the last
 	  FEEDBACK_WINDOW_DAYS, still waits for a decision, and has no feedback from them.
 	- `unconfirmed`: an interview in the next INVITE_WINDOW_DAYS whose calendar invite
 	  went out (its Event syncs to Google) and some of the panel has not accepted.
 	  Interviews without an invite are left out, as nobody could accept them."""
-	check_read(INTERVIEW)
-	return {"rows": [*_feedback_due(), *_unconfirmed()][:MAX_ACTIONS]}
+	return {"rows": [*_feedback_due(), *_unconfirmed()]}
 
 
 def _feedback_due() -> list[dict]:
@@ -288,11 +289,11 @@ def _feedback_due() -> list[dict]:
 			NOT_CANCELLED,
 		],
 		order_by="scheduled_on desc, to_time desc",
-		limit=MAX_ACTIONS * 4,
+		limit=MAX_ACTIONS,
 	)
 	rows = [row for row in rows if interview_ended(row, now)]
 	submitted = submitted_feedback([row.name for row in rows])
-	return [_action(row, "feedback", []) for row in rows if (row.name, user) not in submitted][:MAX_ACTIONS]
+	return [_action(row, "feedback", []) for row in rows if (row.name, user) not in submitted]
 
 
 def _unconfirmed() -> list[dict]:
@@ -307,7 +308,7 @@ def _unconfirmed() -> list[dict]:
 			NOT_CANCELLED,
 		],
 		order_by="scheduled_on asc, from_time asc",
-		limit=MAX_ACTIONS * 4,
+		limit=MAX_ACTIONS,
 	)
 	names = [row.name for row in rows]
 	invited = {name for name, meeting in _meetings(names).items() if meeting["invited"]}
@@ -425,7 +426,6 @@ def get_schedule_options(applicant: str) -> dict:
 			["status", "in", INTERVIEW_UNDECIDED],
 			["docstatus", "=", 0],
 		],
-		order_by="creation desc",
 	):
 		interviews.setdefault(row.interview_type, row)
 	panels = interview_panels([row.name for row in interviews.values()])
@@ -434,7 +434,6 @@ def get_schedule_options(applicant: str) -> dict:
 		INTERVIEW_TYPE_PANEL,
 		filters={"parent": ["in", types], "parenttype": INTERVIEW_TYPE},
 		fields=["parent", "user"],
-		order_by="idx asc",
 	):
 		if row.user:
 			type_panels.setdefault(row.parent, []).append(row.user)
@@ -1071,7 +1070,9 @@ def _when(doc) -> str:
 
 def _email_new_time(doc, before: str, after: str, note: str | None) -> None:
 	"""The new time, to the panel and the candidate. The reason stays on the interview."""
-	recipients = [row.interviewer for row in doc.interview_details]
+	interviewers = [row.interviewer for row in doc.interview_details if row.interviewer]
+	recipients = frappe.get_all(USER, filters={"name": ["in", interviewers or [""]]}, pluck="email")
+	recipients = [email for email in recipients if email]
 	if email := frappe.db.get_value(JOB_APPLICANT, doc.job_applicant, "email_id"):
 		recipients.append(email)
 	message = _("Your interview has moved from {0} to {1}.").format(before, after)
