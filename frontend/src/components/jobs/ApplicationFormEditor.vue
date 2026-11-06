@@ -241,7 +241,12 @@ function text(value: string) {
 						:rows="3"
 						:disabled="props.disabled"
 						:aria-invalid="missingOptions(row) || undefined"
-						@update:model-value="(value: string) => (row.options = text(value))"
+						@update:model-value="
+							(value: string) => {
+								row.options = text(value);
+								expanded = new Set([...expanded, index]);
+							}
+						"
 					/>
 				</SettingsField>
 				<SettingsField v-if="row.fieldtype === 'Link'" label="Picks from">

@@ -4,6 +4,7 @@ import type { RouteLocationRaw } from "vue-router";
 import { call, Spinner, TextInput } from "frappe-ui";
 import LinkCombobox from "../../../components/LinkCombobox.vue";
 import { DocType } from "../../../constants";
+import { queuedSave } from "../../../data/applicant";
 import { showError } from "../../../data/notify";
 import type { FieldEdit } from "../utils/api";
 
@@ -27,16 +28,6 @@ const props = defineProps<{
 	to?: RouteLocationRaw | null;
 }>();
 const emit = defineEmits<{ saved: [] }>();
-
-// Saves of every field of the page run one after the other: two at once (Tab from
-// one field to the next) each load the candidate, and the second save then finds the
-// record changed by the first and refuses ("has been modified after you have opened it").
-let lastSave: Promise<unknown> = Promise.resolve();
-function queued<T>(run: () => Promise<T>): Promise<T> {
-	const next = lastSave.then(run, run);
-	lastSave = next.catch(() => undefined);
-	return next;
-}
 
 const text = (value: string | number | null | undefined) => (value == null ? "" : String(value));
 const draft = ref("");
@@ -71,7 +62,7 @@ async function save(edit: FieldEdit | null | undefined) {
 	saving.value = true;
 	try {
 		const own = edit.save;
-		if (own) await queued(() => own(value));
+		if (own) await queuedSave(() => own(value));
 		else await setValues({ [edit.field]: value });
 		emit("saved");
 	} catch (error) {
@@ -82,7 +73,7 @@ async function save(edit: FieldEdit | null | undefined) {
 	}
 }
 function setValues(values: Record<string, string | number | null>) {
-	return queued(() =>
+	return queuedSave(() =>
 		call("frappe.client.set_value", {
 			doctype: DocType.JOB_APPLICANT,
 			name: props.applicant,

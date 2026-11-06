@@ -53,9 +53,15 @@ function rejected(changed: number) {
 
 // Column counts moved by the board before the server confirms. New status counts reset them.
 const countOffsets = ref<Record<string, number>>({});
+// Bumped when fresh counts arrive: a move that started before them must not roll its
+// offsets back over counts that already include or exclude it.
+let countsEpoch = 0;
 watch(
 	() => props.stages,
-	() => (countOffsets.value = {})
+	() => {
+		countOffsets.value = {};
+		countsEpoch++;
+	}
 );
 function shiftCount(status: string, by: number) {
 	countOffsets.value = {
@@ -90,6 +96,7 @@ async function move(candidate: Candidate, from: string, to: string) {
 	target?.put({ ...row, status: to });
 	shiftCount(from, -1);
 	shiftCount(to, 1);
+	const epoch = countsEpoch;
 	moving.value = [...moving.value, candidate.name];
 	saving.value++;
 	try {
@@ -99,8 +106,12 @@ async function move(candidate: Candidate, from: string, to: string) {
 		}
 		target?.take(candidate.name);
 		source?.put(row);
-		shiftCount(from, 1);
-		shiftCount(to, -1);
+		if (epoch === countsEpoch) {
+			shiftCount(from, 1);
+			shiftCount(to, -1);
+		} else {
+			emit("changed");
+		}
 	} finally {
 		saving.value--;
 		moving.value = moving.value.filter((name) => name !== candidate.name);

@@ -5,7 +5,7 @@ import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
 from next_hire.api import home
-from next_hire.constants import INTERVIEW
+from next_hire.constants import INTERVIEW, JOB_APPLICANT
 from next_hire.tests.test_boot import make_user
 from next_hire.utils import is_hr_staff
 
@@ -30,7 +30,11 @@ class TestHomeForPanelMembers(IntegrationTestCase):
 			feedback = home.get_pending_feedback()
 			self.assertEqual(feedback["rows"], [])
 			self.assertFalse(feedback["can_remind"])
-			self.assertEqual(home.get_applicants_to_review()["rows"], [])
+			if frappe.has_permission(JOB_APPLICANT, "read"):
+				self.assertEqual(home.get_applicants_to_review()["rows"], [])
+			else:
+				with self.assertRaises(frappe.PermissionError):
+					home.get_applicants_to_review()
 
 	def test_panel_member_cannot_remind(self):
 		user = make_user("nh-home-panel@example.com", ["Interviewer"])
