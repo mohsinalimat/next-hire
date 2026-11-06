@@ -10,6 +10,7 @@ import {
 	type BulkResult,
 } from "../../../data/candidates";
 import { JobApplicantStatus } from "../../../constants";
+import { STAGE_EMAILS_SKIPPED } from "../../../data/applicant";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
 
@@ -76,14 +77,18 @@ async function apply() {
 	if (!value.value) return;
 	saving.value = true;
 	try {
-		const result = await call<BulkResult & { changed: string[] }>(BULK_UPDATE, {
-			names: props.names,
-			field: field.value,
-			value: value.value,
-			send_emails: field.value === "custom_nh_stage" && sendEmails.value ? 1 : 0,
-		});
+		const result = await call<BulkResult & { changed: string[]; emails_skipped: number }>(
+			BULK_UPDATE,
+			{
+				names: props.names,
+				field: field.value,
+				value: value.value,
+				send_emails: field.value === "custom_nh_stage" && sendEmails.value ? 1 : 0,
+			}
+		);
 		if (result.changed.length)
 			toast.success(`${plural(result.changed.length, "candidate")} updated`);
+		if (result.emails_skipped) toast.warning(STAGE_EMAILS_SKIPPED);
 		if (result.failed.length)
 			showError(
 				result.failed.map((row) => `${row.name}: ${row.error}`).join(" "),

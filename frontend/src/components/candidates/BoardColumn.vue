@@ -22,11 +22,11 @@ const props = withDefaults(
 		count: number;
 		/** The page filters, the same as the list. */
 		params: Record<string, unknown>;
-		/** True when the user can change a candidate's stage, by dragging or with the Move menu. */
+		/** True when the user can change a candidate's status, by dragging or with the Move menu. */
 		draggable: boolean;
-		/** Every stage, for the Move menu. With a Stage filter, more than the board shows. */
+		/** Every status, for the Move menu. With a Status filter, more than the board shows. */
 		statuses: string[];
-		/** Candidates whose new stage is being saved. Their cards dim under a spinner. */
+		/** Candidates whose new status is being saved. Their cards dim under a spinner. */
 		moving?: string[];
 		/** A move is saving somewhere on the board. */
 		saving?: boolean;
@@ -216,7 +216,7 @@ function onDrop(event: DragEvent) {
 									variant="ghost"
 									size="sm"
 									icon="lucide-arrow-right-left"
-									:aria-label="`Move ${row.applicant_name} to another stage`"
+									:aria-label="`Move ${row.applicant_name} to another status`"
 									title="Move to"
 								/>
 							</Dropdown>

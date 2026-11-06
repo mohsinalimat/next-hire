@@ -13,6 +13,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.integrations import frappe_appointment
+from next_hire.utils import is_hr_staff
 
 no_cache = 1
 
@@ -72,6 +73,8 @@ def get_boot() -> dict:
 			"time_zone": get_system_timezone(),
 			# Optional apps Next Hire works with when they are installed.
 			"frappe_appointment": frappe_appointment.installed(),
+			# HR staff (HR_STAFF_ROLES) see every card on Home; a panel member sees their own interviews.
+			"hr_staff": is_hr_staff(),
 		}
 	)
 	return boot

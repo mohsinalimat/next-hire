@@ -6,10 +6,10 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 
 `next_hire/api/candidates.py` has four endpoints, and each checks read permission on Job Applicant: `get_candidates` (one page of candidates, with `has_more` and no total), `get_candidates_count` (the count under the list, after the rows load; see [performance.md](../../../../docs/performance.md#counts-come-after-the-rows)), `get_stages` (the count per stage) and `get_job_options` (the job menu). `get_job_options` also needs read on Job Opening, and returns no jobs without it.
 
-- The stage is the Job Applicant status. The tabs and board columns are the status options, so a status that a site adds shows too. Rejected comes last. The board shows every stage as a column.
+- The board columns are the Job Applicant statuses (every status option of the site, Rejected last), so a status that a site adds shows too. Dragging a card or its Move menu sets the status. The interview stage is a tag on each card and a Filter row; it changes on the Candidate page (Move to stage). The Job page's board is the same component.
 - Without a job, the page shows candidates of open jobs (`job_title.status = Open`). With a job, that job's candidates. A search looks through every job, open or closed, and, without a status picked, hired and rejected candidates too; the subtitle then reads "All jobs".
 - "All" means the active candidates: every status except Accepted and Rejected.
-- Filters: `search` (name or email), `job`, `status` and `conditions`, the Filter menu's `[field, operator, value]` rows. See [docs/frontend.md](../../../../docs/frontend.md#filters). A row without a value is skipped.
+- Filters: `search` (name or email, as typed: `%` and `_` are characters), `job`, `status` and `conditions`, the Filter menu's `[field, operator, value]` rows. See [docs/frontend.md](../../../../docs/frontend.md#filters). A row without a value is skipped.
 - Sort: last activity (`modified`), applied (`creation`), name.
 - Overdue, as the daily overdue reminder counts it: in the stage (`custom_nh_stage_since`) for longer than the stage's time limit on the job (Job Opening Stage `time_limit`). The filter is one condition per job and stage with a limit (`_overdue_filter`), for the selected job or the open jobs.
 - Owner is the first user in the standard `_assign` column.

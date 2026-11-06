@@ -38,6 +38,12 @@ def default_sender() -> str | None:
 	return formataddr((account.name, account.email_id))
 
 
+def can_send_email() -> bool:
+	"""Whether an email the system sends has an account to go out from: the one of
+	Next Hire Settings, else the site's default outgoing account."""
+	return bool(default_sender() or EmailAccount.find_default_outgoing())
+
+
 def outgoing_accounts() -> list[dict]:
 	"""The accounts an email can go out from, for a From picker: every Email Account
 	with Enable Outgoing on, by name, with its address and its sender string."""

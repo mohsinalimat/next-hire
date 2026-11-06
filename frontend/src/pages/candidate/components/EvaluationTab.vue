@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
+import ConfirmSend from "../../../components/ConfirmSend.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import CopyButton from "../../../components/CopyButton.vue";
 import AvatarRow from "./AvatarRow.vue";
@@ -19,6 +20,8 @@ import { VERDICT_FILLS, isYes, remindFeedback, verdictOf } from "../utils/evalua
 
 const props = defineProps<{
 	name: string;
+	/** The candidate's name, for the reminder's confirm. */
+	candidateName: string;
 	interviews: Interviews | null;
 	loading: boolean;
 	/** The user just submitted an evaluation: show the "feedback is in" note. */
@@ -240,20 +243,26 @@ const waiting = computed(() =>
 				}))
 		)
 );
+// Send reminder emails someone, so it asks first (`ConfirmSend`), as Home's Remind does.
 const canRemind = canWrite(DocType.INTERVIEW);
-const reminding = ref<string | null>(null);
 const reminded = reactive(new Set<string>());
-async function remind(interview: Interview, member: PanelMember) {
-	const key = `${interview.name}|${member.user}`;
-	reminding.value = key;
+const remindOpen = ref(false);
+const remindRow = ref<{ interview: Interview; member: PanelMember } | null>(null);
+function askRemind(interview: Interview, member: PanelMember) {
+	remindRow.value = { interview, member };
+	remindOpen.value = true;
+}
+async function remind(): Promise<boolean> {
+	const row = remindRow.value;
+	if (!row) return false;
 	try {
-		await remindFeedback(interview.name, member.user);
-		reminded.add(key);
-		toast.success(`Reminder sent to ${member.full_name}`);
+		await remindFeedback(row.interview.name, row.member.user);
+		reminded.add(`${row.interview.name}|${row.member.user}`);
+		toast.success(`Reminder sent to ${row.member.full_name}`);
+		return true;
 	} catch (error) {
 		showError(error, "Could not send the reminder");
-	} finally {
-		reminding.value = null;
+		return false;
 	}
 }
 function scorecardLink(interview: string): string {
@@ -391,9 +400,8 @@ function scorecardLink(interview: string): string {
 								? 'lucide-check'
 								: 'lucide-bell'
 						"
-						:loading="reminding === `${row.interview.name}|${row.member.user}`"
 						:disabled="reminded.has(`${row.interview.name}|${row.member.user}`)"
-						@click="remind(row.interview, row.member)"
+						@click="askRemind(row.interview, row.member)"
 					/>
 					<CopyButton
 						:text="scorecardLink(row.interview.name)"
@@ -698,5 +706,13 @@ function scorecardLink(interview: string): string {
 				<p v-if="!feedback.length" class="text-ink-gray-5">No feedback you can see yet.</p>
 			</section>
 		</template>
+
+		<ConfirmSend
+			v-if="remindRow"
+			v-model:open="remindOpen"
+			:title="`Remind ${remindRow.member.full_name}?`"
+			:message="`This emails the feedback reminder to ${remindRow.member.full_name} about ${candidateName}'s interview. They can get one a day at most.`"
+			:send="remind"
+		/>
 	</div>
 </template>

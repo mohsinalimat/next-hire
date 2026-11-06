@@ -85,6 +85,12 @@ watch(
 );
 const canAddCandidate = canCreate(DocType.JOB_APPLICANT);
 
+function saved(savedName: string) {
+	if (savedName !== name.value)
+		router.replace({ name: "Job", params: { name: savedName }, query: route.query });
+	refreshAll();
+}
+
 const title = computed(() => job.data?.title ?? name.value);
 const meta = computed(() => {
 	const data = job.data;
@@ -150,7 +156,7 @@ const moreActions = computed(() => [
 				{ label: title, route: { name: 'Job', params: { name } } },
 			]"
 		/>
-		<div class="flex items-center gap-2">
+		<div v-if="job.data" class="flex items-center gap-2">
 			<Button
 				v-if="careers"
 				icon-left="lucide-external-link"
@@ -230,7 +236,7 @@ const moreActions = computed(() => [
 				<div class="shrink-0 px-5 pt-4">
 					<JobSummary :job="job.data" />
 				</div>
-				<CandidatesTab :job="name" />
+				<CandidatesTab :job="name" :refresh-job="job.reload" />
 			</TabPanel>
 			<TabPanel value="plan" :class="[PANEL, 'overflow-y-auto']">
 				<PlanTab :job="job.data" :can-edit="canEdit" />
@@ -247,6 +253,6 @@ const moreActions = computed(() => [
 		:job="name"
 		:initial-tab="editTab"
 		:title="title"
-		@saved="refreshAll()"
+		@saved="saved"
 	/>
 </template>

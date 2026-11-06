@@ -11,6 +11,11 @@ export const boot = {
   get timeZone(): string | undefined {
     return window.time_zone;
   },
+  /** The user has an HR role (HR Manager, HR User, System Manager). A user without one
+   * is a panel member: Home shows their own interviews, without the hiring cards. */
+  get hrStaff(): boolean {
+    return Boolean(window.hr_staff);
+  },
   /** frappe_appointment is installed: candidate booking pages and Zoom meetings. */
   get frappeAppointment(): boolean {
     return Boolean(window.frappe_appointment);

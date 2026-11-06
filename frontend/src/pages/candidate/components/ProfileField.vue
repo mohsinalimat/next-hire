@@ -11,8 +11,9 @@ import type { FieldEdit } from "../utils/api";
  * One row of the profile panel: a label and its value. With `edit`, the value is a
  * field the user changes in place, as on Desk's form: a text or number field saves
  * when it loses focus or on Enter, a link field when a record is picked. With `pair`
- * too, two number fields side by side (a range, such as the expected salary). It
- * saves with `frappe.client.set_value`, so Frappe checks the permissions and validates.
+ * too, two number fields side by side (a range, such as the expected salary), saved
+ * together when the editor closes. It saves with `frappe.client.set_value`, so Frappe
+ * checks the permissions and validates.
  */
 const props = defineProps<{
 	label: string;
@@ -26,6 +27,16 @@ const props = defineProps<{
 	to?: RouteLocationRaw | null;
 }>();
 const emit = defineEmits<{ saved: [] }>();
+
+// Saves of every field of the page run one after the other: two at once (Tab from
+// one field to the next) each load the candidate, and the second save then finds the
+// record changed by the first and refuses ("has been modified after you have opened it").
+let lastSave: Promise<unknown> = Promise.resolve();
+function queued<T>(run: () => Promise<T>): Promise<T> {
+	const next = lastSave.then(run, run);
+	lastSave = next.catch(() => undefined);
+	return next;
+}
 
 const text = (value: string | number | null | undefined) => (value == null ? "" : String(value));
 const draft = ref("");
@@ -42,34 +53,42 @@ watch(
 );
 
 const saving = ref(false);
-async function save(edit: FieldEdit | null | undefined, which: "first" | "second" = "first") {
-	const input = which === "first" ? draft : draft2;
+/** The typed text as the field's value: null when empty, a number for a number field. */
+function parsed(edit: FieldEdit, typed: string): string | number | null {
+	if (typed === "") return null;
+	return edit.kind === "number" ? Number(typed) : typed;
+}
+async function save(edit: FieldEdit | null | undefined) {
 	if (!edit || saving.value) return;
-	const typed = input.value.trim();
+	const typed = draft.value.trim();
 	if (typed === text(edit.value)) return;
-	const value = typed === "" ? null : edit.kind === "number" ? Number(typed) : typed;
-	if (edit.kind === "number" && value !== null && !Number.isFinite(value)) {
+	const value = parsed(edit, typed);
+	if (typeof value === "number" && !Number.isFinite(value)) {
 		showError(`${props.label} must be a number.`, `Could not save ${props.label}`);
-		input.value = text(edit.value);
+		draft.value = text(edit.value);
 		return;
 	}
 	saving.value = true;
 	try {
-		if (edit.save) await edit.save(value);
-		else
-			await call("frappe.client.set_value", {
-				doctype: DocType.JOB_APPLICANT,
-				name: props.applicant,
-				fieldname: edit.field,
-				value,
-			});
+		const own = edit.save;
+		if (own) await queued(() => own(value));
+		else await setValues({ [edit.field]: value });
 		emit("saved");
 	} catch (error) {
 		showError(error, `Could not save ${props.label}`);
-		input.value = text(edit.value);
+		draft.value = text(edit.value);
 	} finally {
 		saving.value = false;
 	}
+}
+function setValues(values: Record<string, string | number | null>) {
+	return queued(() =>
+		call("frappe.client.set_value", {
+			doctype: DocType.JOB_APPLICANT,
+			name: props.applicant,
+			fieldname: values,
+		})
+	);
 }
 
 // Numbers use a text field with a numeric keyboard: a number field's arrows take room.
@@ -83,22 +102,60 @@ function pick(value: string | null) {
 }
 
 // A range shows as text (`display`, such as "INR 120,000 – 200,000 / year"); a click
-// opens its two fields, and leaving both shows the text again.
+// opens its two fields. Leaving both (or Enter) saves the two bounds together, in one
+// call, and shows the text again: a Min saved on its own could pass a Max it is above.
+// A Max under the Min is refused with a message under the fields, which stay open.
 const editingRange = ref(false);
+const rangeError = ref<string | null>(null);
 const range = ref<HTMLElement | null>(null);
 async function openRange() {
 	editingRange.value = true;
+	rangeError.value = null;
 	await nextTick();
 	range.value?.querySelector("input")?.focus();
 }
 function leaveRange(event: FocusEvent) {
 	if (range.value?.contains(event.relatedTarget as Node | null)) return;
-	editingRange.value = false;
+	saveRange();
 }
 function cancelRange() {
+	if (saving.value) return;
 	draft.value = text(props.edit?.value);
 	draft2.value = text(props.pair?.value);
+	rangeError.value = null;
 	editingRange.value = false;
+}
+async function saveRange() {
+	const edit = props.edit;
+	const pair = props.pair;
+	if (!edit || !pair || saving.value) return;
+	const typed = [draft.value.trim(), draft2.value.trim()];
+	const [low, high] = [parsed(edit, typed[0]), parsed(pair, typed[1])];
+	if ([low, high].some((value) => typeof value === "number" && !Number.isFinite(value))) {
+		rangeError.value = "Min and Max must be numbers.";
+		return;
+	}
+	if (typeof low === "number" && typeof high === "number" && high < low) {
+		rangeError.value = "Max must be at least Min.";
+		return;
+	}
+	rangeError.value = null;
+	if (typed[0] === text(edit.value) && typed[1] === text(pair.value)) {
+		editingRange.value = false;
+		return;
+	}
+	saving.value = true;
+	try {
+		await setValues({ [edit.field]: low, [pair.field]: high });
+		emit("saved");
+	} catch (error) {
+		showError(error, `Could not save ${props.label}`);
+		draft.value = text(edit.value);
+		draft2.value = text(pair.value);
+	} finally {
+		saving.value = false;
+		editingRange.value = false;
+	}
 }
 
 function enterBlurs(event: KeyboardEvent) {
@@ -135,34 +192,45 @@ function enterBlurs(event: KeyboardEvent) {
 		<span
 			v-else-if="edit && pair"
 			ref="range"
-			class="flex min-w-0 items-center gap-1.5"
+			class="flex min-w-0 flex-col gap-1"
 			@focusout="leaveRange"
 			@keydown.esc="cancelRange"
 		>
-			<TextInput
-				v-model="draft"
-				class="min-w-0 flex-1"
-				:type="inputType(edit)"
-				:inputmode="edit.kind === 'number' ? 'decimal' : undefined"
-				:disabled="saving"
-				placeholder="Min"
-				:aria-label="`${label}, minimum`"
-				@blur="save(edit)"
-				@keydown.enter="enterBlurs"
-			/>
-			<span class="text-ink-gray-5" aria-hidden="true">–</span>
-			<TextInput
-				v-model="draft2"
-				class="min-w-0 flex-1"
-				:type="inputType(pair)"
-				inputmode="decimal"
-				:disabled="saving"
-				placeholder="Max"
-				:aria-label="`${label}, maximum`"
-				@blur="save(pair, 'second')"
-				@keydown.enter="enterBlurs"
-			/>
-			<Spinner v-if="saving" class="size-3.5 shrink-0 text-ink-gray-5" aria-label="Saving" />
+			<span class="flex min-w-0 items-center gap-1.5">
+				<TextInput
+					v-model="draft"
+					class="min-w-0 flex-1"
+					:type="inputType(edit)"
+					:inputmode="edit.kind === 'number' ? 'decimal' : undefined"
+					:disabled="saving"
+					placeholder="Min"
+					:aria-label="`${label}, minimum`"
+					:aria-invalid="rangeError ? true : undefined"
+					@input="rangeError = null"
+					@keydown.enter="enterBlurs"
+				/>
+				<span class="text-ink-gray-5" aria-hidden="true">–</span>
+				<TextInput
+					v-model="draft2"
+					class="min-w-0 flex-1"
+					:type="inputType(pair)"
+					inputmode="decimal"
+					:disabled="saving"
+					placeholder="Max"
+					:aria-label="`${label}, maximum`"
+					:aria-invalid="rangeError ? true : undefined"
+					@input="rangeError = null"
+					@keydown.enter="enterBlurs"
+				/>
+				<Spinner
+					v-if="saving"
+					class="size-3.5 shrink-0 text-ink-gray-5"
+					aria-label="Saving"
+				/>
+			</span>
+			<span v-if="rangeError" class="text-xs text-ink-red-6" role="alert">{{
+				rangeError
+			}}</span>
 		</span>
 		<TextInput
 			v-else-if="edit"

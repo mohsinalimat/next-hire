@@ -45,6 +45,7 @@ from next_hire.utils import (
 	field_filters,
 	first_assignee,
 	in_open_jobs,
+	like_pattern,
 	list_count,
 	page_size,
 	paged,
@@ -237,7 +238,7 @@ def get_job_options(search: str | None = None, selected: str | None = None, limi
 
 	filters = [["status", "=", JOB_OPENING_OPEN]]
 	if search and search.strip():
-		filters.append(["job_title", "like", f"%{search.strip()}%"])
+		filters.append(["job_title", "like", like_pattern(search.strip())])
 
 	opening = frappe.qb.DocType(JOB_OPENING)
 	jobs = (
@@ -482,7 +483,7 @@ def _searching(search: str | None) -> bool:
 def _search_filters(search: str | None) -> list | None:
 	if not _searching(search):
 		return None
-	pattern = f"%{search.strip()}%"
+	pattern = like_pattern(search.strip())
 	return [["applicant_name", "like", pattern], ["email_id", "like", pattern]]
 
 
@@ -575,7 +576,9 @@ def bulk_update(names: str | list, field: str, value: str, send_emails: bool = F
 	Each candidate is saved as a document, so write permission, the stage check (the
 	stage must be in the candidate's job), the Stage Log, the stage's Interview and the
 	assignment start apply as for one move. `send_emails` sends the stage emails of a
-	stage move. A candidate that fails is reported and the others are still saved."""
+	stage move; `emails_skipped` counts the moves whose emails could not go because the
+	site has no outgoing Email Account. A candidate that fails is reported and the
+	others are still saved."""
 	if field not in BULK_FIELDS:
 		frappe.throw(_("Bulk edit cannot set {0}").format(field))
 	if not value:
@@ -586,6 +589,7 @@ def bulk_update(names: str | list, field: str, value: str, send_emails: bool = F
 		# A rejection needs its reason, and maybe its email: `reject`.
 		frappe.throw(_("Use Reject to reject candidates, with a reason"))
 	changed, failed = [], []
+	emails_skipped = 0
 	for name in _bulk_names(names):
 		try:
 			doc = frappe.get_doc(JOB_APPLICANT, name)
@@ -593,11 +597,12 @@ def bulk_update(names: str | list, field: str, value: str, send_emails: bool = F
 				doc.set(field, value)
 				doc.flags.send_stage_emails = bool(cint(send_emails))
 				doc.save()
+				emails_skipped += bool(doc.flags.get("stage_emails_skipped"))
 			changed.append(name)
 		except Exception as error:
 			frappe.clear_last_message()
 			failed.append({"name": name, "error": str(error) or type(error).__name__})
-	return {"changed": changed, "failed": failed}
+	return {"changed": changed, "failed": failed, "emails_skipped": emails_skipped}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -772,7 +777,7 @@ def search_candidates(txt: str = "", limit: int = SEARCH_LIMIT) -> list[dict]:
 			JOB_APPLICANT, fields=fields, filters=filters, order_by="creation desc", limit=limit
 		)
 	else:
-		start = f"{txt}%"
+		start = like_pattern(txt, inside=False)
 		rows = frappe.get_list(
 			JOB_APPLICANT,
 			fields=fields,
@@ -811,7 +816,7 @@ def _search_recent(txt: str, filters: list, fields: list, limit: int, skip: list
 	oldest = frappe.db.get_all(
 		JOB_APPLICANT, fields=["creation"], order_by="creation desc", start=SEARCH_RECENT - 1, limit=1
 	)
-	inside = f"%{txt}%"
+	inside = like_pattern(txt)
 	return frappe.get_list(
 		JOB_APPLICANT,
 		fields=fields,

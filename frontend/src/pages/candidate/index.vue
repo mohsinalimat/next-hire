@@ -363,7 +363,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				@click="compose()"
 			/>
 			<Button
-				v-if="canSchedule"
+				v-if="canSchedule && candidate.data"
 				icon-left="lucide-calendar-plus"
 				label="Schedule interview"
 				:route="scheduleTo"
@@ -383,7 +383,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				label="View job offer"
 				@click="viewOffer"
 			/>
-			<Dropdown :options="moreActions" align="end">
+			<Dropdown v-if="candidate.data" :options="moreActions" align="end">
 				<Button icon="lucide-ellipsis" aria-label="More actions" />
 			</Dropdown>
 		</div>
@@ -458,6 +458,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					<TabPanel value="interview">
 						<InterviewTab
 							:name="name"
+							:candidate-name="candidate.data.applicant_name"
 							:interviews="interviews.data"
 							:loading="interviews.pending"
 							@evaluate="evaluate"
@@ -466,6 +467,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					<TabPanel value="evaluation">
 						<EvaluationTab
 							:name="name"
+							:candidate-name="candidate.data.applicant_name"
 							:interviews="interviews.data"
 							:loading="interviews.pending"
 							:submitted="justEvaluated"

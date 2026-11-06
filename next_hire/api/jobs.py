@@ -55,10 +55,12 @@ from next_hire.utils import (
 	designations_of,
 	field_filters,
 	in_open_jobs,
+	like_pattern,
 	list_count,
 	opened_on,
 	page_size,
 	paged,
+	plain_text,
 	posted_on,
 	user_info,
 )
@@ -359,8 +361,8 @@ FORM_FIELDS = (
 	"custom_nh_assignment_link",
 	"custom_nh_assignment_days",
 )
-# Rich text fields of the form, cleaned like the description before the page shows them.
 HTML_FIELDS = ("description", "custom_nh_benefits", "custom_nh_assignment_instructions")
+PLAIN_TEXT_TYPES = ("Data", "Small Text", "Text", "Long Text")
 STAGES_FIELD = "custom_nh_stages"
 APPLICATION_FORM = "custom_nh_application_form"
 # The columns of an application question the form edits.
@@ -519,13 +521,27 @@ def _template_rows(name: str) -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
-def update_job(name: str, values: str | dict) -> None:
-	"""Save the job form. The job is saved as a document, so write permission,
-	permission levels, validation and the hooks of other apps apply."""
+def update_job(name: str, values: str | dict) -> str:
+	"""Save the job form and return the job's name. The job is saved as a document, so
+	write permission, permission levels, validation and the hooks of other apps apply.
+	The name comes back because a hook may rename the job (see `_current_name`)."""
 	frappe.has_permission(JOB_OPENING, "write", doc=name, throw=True)
 	doc = frappe.get_doc(JOB_OPENING, name)
 	_set_values(doc, frappe.parse_json(values))
 	doc.save()
+	return _current_name(doc)
+
+
+def _current_name(doc) -> str:
+	"""The job's name after the save. Another app's save hook may rename the job by its
+	title (`frappe.rename_doc` leaves `doc.name` as it was): then the job is found again
+	by its title and creation time, so the page can move to the new address."""
+	if frappe.db.exists(JOB_OPENING, doc.name):
+		return doc.name
+	return (
+		frappe.db.get_value(JOB_OPENING, {"job_title": doc.job_title, "creation": doc.creation}, "name")
+		or doc.name
+	)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -765,11 +781,14 @@ def _set_values(doc, values: dict) -> None:
 			continue
 		if fieldname in TABLES:
 			columns = TABLES[fieldname]
-			# A row without its first column (the stage, the label) is an empty row.
-			rows = [row for row in (value or []) if row.get(columns[0])]
-			doc.set(fieldname, [{column: row.get(column) for column in columns} for row in rows])
+			# A row without its first column (the stage, the user, the skill) is an empty
+			# row. An application question without its name is refused on save instead.
+			rows = [row for row in (value or []) if fieldname == APPLICATION_FORM or row.get(columns[0])]
+			doc.set(fieldname, [{column: plain_text(row.get(column)) for column in columns} for row in rows])
 		elif fieldname in HTML_FIELDS and value:
 			doc.set(fieldname, _normal_spaces(value))
+		elif df.fieldtype in PLAIN_TEXT_TYPES:
+			doc.set(fieldname, plain_text(value))
 		else:
 			if fieldname == "staffing_plan" and value != doc.get("staffing_plan"):
 				# HRMS keeps the planned openings it found first, and checks the
@@ -973,7 +992,7 @@ def _filters(
 		frappe.throw(_("Unknown job state: {0}").format(state))
 	filters = list(STATES[state]) if state else []
 	if search and search.strip():
-		filters.append(["job_title", "like", f"%{search.strip()}%"])
+		filters.append(["job_title", "like", like_pattern(search.strip())])
 	# One department or designation, or a list of them (the multi-select quick filters).
 	if departments := as_list(department):
 		filters.append(["department", "in", departments])
@@ -996,7 +1015,9 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 	permission conditions as `frappe.get_list`.
 	"""
 	job = frappe.qb.DocType(JOB_OPENING)
-	query = frappe.qb.get_query(JOB_OPENING, fields=JOB_FIELDS, filters=filters, ignore_permissions=False)
+	query = frappe.qb.get_query(
+		JOB_OPENING, fields=JOB_FIELDS, filters=filters, ignore_permissions=False, db_query_compat=True
+	)
 	posted = fn.Coalesce(job.posted_on, job.creation)
 	opened = fn.Coalesce(job.custom_nh_opened_on, job.posted_on, job.creation)
 	if sort == "days_open":

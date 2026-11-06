@@ -3,7 +3,13 @@ import { computed, ref } from "vue";
 import { Button, Checkbox, Dropdown, Select, Textarea, TextInput } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "../settings/SettingsField.vue";
-import { LAYOUT_TYPES, QUESTION_TYPES, type QuestionRow } from "../../data/jobForm";
+import {
+	CHOICE_TYPES,
+	LAYOUT_TYPES,
+	QUESTION_TYPES,
+	questionProblem,
+	type QuestionRow,
+} from "../../data/jobForm";
 
 const props = defineProps<{
 	disabled?: boolean;
@@ -38,7 +44,7 @@ function isLayout(row: QuestionRow) {
 }
 
 function hasChoices(row: QuestionRow) {
-	return row.fieldtype === "Select" || row.fieldtype === "Radio Button";
+	return CHOICE_TYPES.includes(row.fieldtype);
 }
 
 function add() {
@@ -113,6 +119,11 @@ function actions(index: number) {
 	];
 }
 
+/** A choices question without options: its details stay open so the options can be typed. */
+function missingOptions(row: QuestionRow) {
+	return hasChoices(row) && !row.options?.trim();
+}
+
 function text(value: string) {
 	return value.trim() ? value : null;
 }
@@ -151,6 +162,10 @@ function text(value: string) {
 						:placeholder="isLayout(row) ? 'Heading' : 'The question'"
 						:disabled="props.disabled"
 						:aria-label="`Question ${index + 1}`"
+						:aria-invalid="!row.label?.trim() || undefined"
+						:aria-describedby="
+							questionProblem(row) ? `question-problem-${index}` : undefined
+						"
 						@update:model-value="(value: string) => (row.label = text(value))"
 					/>
 				</span>
@@ -183,8 +198,17 @@ function text(value: string) {
 				</span>
 			</div>
 
+			<p
+				v-if="questionProblem(row)"
+				:id="`question-problem-${index}`"
+				class="ml-9 text-p-sm text-ink-red-6"
+				role="alert"
+			>
+				{{ questionProblem(row) }}
+			</p>
+
 			<div
-				v-if="expanded.has(index) && !isLayout(row)"
+				v-if="(expanded.has(index) || missingOptions(row)) && !isLayout(row)"
 				class="ml-9 grid grid-cols-2 gap-3 pr-10 max-sm:grid-cols-1"
 			>
 				<SettingsField label="Placeholder">
@@ -216,6 +240,7 @@ function text(value: string) {
 						:model-value="row.options ?? ''"
 						:rows="3"
 						:disabled="props.disabled"
+						:aria-invalid="missingOptions(row) || undefined"
 						@update:model-value="(value: string) => (row.options = text(value))"
 					/>
 				</SettingsField>

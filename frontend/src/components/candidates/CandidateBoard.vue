@@ -8,11 +8,11 @@ import { setApplicantStatus } from "../../data/applicant";
 
 const props = withDefaults(
 	defineProps<{
-		/** The stage counts: one column per stage, in this order. */
+		/** The status counts: one column per Job Applicant status, in this order. */
 		stages: Stages["stages"];
 		/** The filters every column shares, with the sort. */
 		params: Record<string, unknown>;
-		/** Show only this stage's column. Its Move menu still lists every stage. */
+		/** Show only this status's column. Its Move menu still lists every status. */
 		stage?: string;
 		/** True when the user can move candidates. */
 		draggable: boolean;
@@ -21,6 +21,8 @@ const props = withDefaults(
 	}>(),
 	{ stage: "", showJob: true }
 );
+
+const emit = defineEmits<{ changed: [] }>();
 
 const columns = computed(() =>
 	props.stages.filter((row) => !props.stage || row.status === props.stage)
@@ -46,9 +48,10 @@ function rejected(changed: number) {
 	columnRefs[JobApplicantStatus.REJECTED]?.put({ ...row, status: JobApplicantStatus.REJECTED });
 	shiftCount(pending.from, -1);
 	shiftCount(JobApplicantStatus.REJECTED, 1);
+	emit("changed");
 }
 
-// Column counts moved by the board before the server confirms. New stage counts reset them.
+// Column counts moved by the board before the server confirms. New status counts reset them.
 const countOffsets = ref<Record<string, number>>({});
 watch(
 	() => props.stages,
@@ -61,7 +64,7 @@ function shiftCount(status: string, by: number) {
 	};
 }
 
-// Candidates whose new stage is being saved. Their cards show a spinner and cannot
+// Candidates whose new status is being saved. Their cards show a spinner and cannot
 // move again until the save ends, so a late failure never rolls back over a newer move.
 const moving = ref<string[]>([]);
 // Moves still saving. While one saves, no column loads more (see BoardColumn).
@@ -90,7 +93,10 @@ async function move(candidate: Candidate, from: string, to: string) {
 	moving.value = [...moving.value, candidate.name];
 	saving.value++;
 	try {
-		if (await setApplicantStatus(candidate.name, to)) return;
+		if (await setApplicantStatus(candidate.name, to)) {
+			emit("changed");
+			return;
+		}
 		target?.take(candidate.name);
 		source?.put(row);
 		shiftCount(from, 1);

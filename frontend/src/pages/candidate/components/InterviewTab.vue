@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import { Badge, Button, call, Dropdown, TabButtons, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
+import ConfirmSend from "../../../components/ConfirmSend.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
@@ -18,6 +19,7 @@ import type { Interview, Interviews, PanelMember } from "../utils/api";
 
 const props = defineProps<{
 	name: string;
+	candidateName: string;
 	interviews: Interviews | null;
 	loading: boolean;
 }>();
@@ -90,20 +92,27 @@ const TONE_TEXT = {
 // Expand all / Collapse all on the open interview's feedback.
 const allOpen = ref(false);
 
-// Send reminder: the HRMS feedback reminder email, once a day per person.
+// Send reminder: the HRMS feedback reminder email, once a day per person. It emails
+// someone, so it asks first (`ConfirmSend`), as Home's Remind does.
 const canRemind = canWrite(DocType.INTERVIEW);
-const reminding = ref<string | null>(null);
 const reminded = reactive(new Set<string>());
-async function remind(interview: Interview, member: PanelMember) {
-	reminding.value = member.user;
+const remindOpen = ref(false);
+const remindRow = ref<{ interview: Interview; member: PanelMember } | null>(null);
+function askRemind(interview: Interview, member: PanelMember) {
+	remindRow.value = { interview, member };
+	remindOpen.value = true;
+}
+async function remind(): Promise<boolean> {
+	const row = remindRow.value;
+	if (!row) return false;
 	try {
-		await remindFeedback(interview.name, member.user);
-		reminded.add(`${interview.name}|${member.user}`);
-		toast.success(`Reminder sent to ${member.full_name}`);
+		await remindFeedback(row.interview.name, row.member.user);
+		reminded.add(`${row.interview.name}|${row.member.user}`);
+		toast.success(`Reminder sent to ${row.member.full_name}`);
+		return true;
 	} catch (error) {
 		showError(error, "Could not send the reminder");
-	} finally {
-		reminding.value = null;
+		return false;
 	}
 }
 
@@ -453,12 +462,8 @@ const evaluatedSelected = computed(() =>
 							? 'lucide-check'
 							: 'lucide-bell'
 					"
-					:loading="reminding === member.user"
-					:disabled="
-						reminded.has(`${selected.name}|${member.user}`) ||
-						(reminding !== null && reminding !== member.user)
-					"
-					@click="remind(selected, member)"
+					:disabled="reminded.has(`${selected.name}|${member.user}`)"
+					@click="askRemind(selected, member)"
 				/>
 			</div>
 
@@ -474,5 +479,13 @@ const evaluatedSelected = computed(() =>
 				Feedback was submitted, but you can only see your own.
 			</p>
 		</section>
+
+		<ConfirmSend
+			v-if="remindRow"
+			v-model:open="remindOpen"
+			:title="`Remind ${remindRow.member.full_name}?`"
+			:message="`This emails the feedback reminder to ${remindRow.member.full_name} about ${candidateName}'s interview. They can get one a day at most.`"
+			:send="remind"
+		/>
 	</div>
 </template>

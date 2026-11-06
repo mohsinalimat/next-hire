@@ -42,15 +42,15 @@ import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 
 const COLUMNS: DataTableColumn[] = [
-	{ key: "title", label: "Job Title", width: "minmax(11rem,1.6fr)" },
-	{ key: "state", label: "Status", width: "6rem" },
-	{ key: "priority", label: "Priority", width: "5.5rem" },
-	{ key: "openings", label: "Openings", width: "7rem", align: "right" },
-	{ key: "statuses", label: "Applicant status", width: "minmax(12rem,1.4fr)" },
+	{ key: "title", label: "Job Title", width: "minmax(10.5rem,1.6fr)" },
+	{ key: "state", label: "Status", width: "5.5rem" },
+	{ key: "priority", label: "Priority", width: "5rem" },
+	{ key: "openings", label: "Openings", width: "6.5rem", align: "right" },
+	{ key: "statuses", label: "Applicant status", width: "minmax(10rem,1.4fr)" },
 	{ key: "new", label: "New", width: "4rem", align: "right" },
-	{ key: "days_open", label: "Days open", width: "5.5rem", align: "right" },
-	{ key: "team", label: "Hiring team", width: "6rem" },
-	{ key: "last_activity", label: "Last activity", width: "minmax(7rem,0.6fr)" },
+	{ key: "days_open", label: "Days open", width: "5rem", align: "right" },
+	{ key: "team", label: "Hiring team", width: "5.5rem" },
+	{ key: "last_activity", label: "Last activity", width: "minmax(6.5rem,0.6fr)" },
 	{ key: "actions", label: "", width: "3rem", align: "right" },
 ];
 
@@ -355,7 +355,7 @@ function actions(job: JobRow) {
 			:row-route="rowRoute"
 			:row-height="56"
 			storage-key="jobs"
-			min-table-width="66.75rem"
+			min-table-width="62rem"
 			:loading="jobs.pending"
 			:refreshing="jobs.refreshing"
 			:error="jobs.error?.message"

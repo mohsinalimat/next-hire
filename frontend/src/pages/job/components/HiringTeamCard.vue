@@ -64,16 +64,22 @@ function pendingText(count: number): string {
 							:title="member.kind ? undefined : 'Not a user or employee'"
 						/>
 						<span class="flex min-w-0 flex-col">
-							<span class="truncate font-medium text-ink-gray-9">{{
-								member.full_name
-							}}</span>
-							<span class="truncate text-sm text-ink-gray-5">{{
-								roleLine(member)
-							}}</span>
+							<span
+								class="truncate font-medium text-ink-gray-9"
+								:title="member.full_name"
+							>
+								{{ member.full_name }}
+							</span>
+							<span
+								class="truncate text-sm text-ink-gray-5"
+								:title="roleLine(member)"
+							>
+								{{ roleLine(member) }}
+							</span>
 						</span>
 					</span>
 					<span
-						class="min-w-0 max-w-[45%] truncate text-right text-sm text-ink-gray-6"
+						class="min-w-0 max-w-[35%] truncate text-right text-sm text-ink-gray-6"
 						:title="roundsLine(member)"
 					>
 						{{ roundsLine(member) }}

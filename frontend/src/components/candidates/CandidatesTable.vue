@@ -37,14 +37,14 @@ const props = withDefaults(
 const selection = defineModel<string[]>("selection", { default: () => [] });
 
 const ALL_COLUMNS: DataTableColumn[] = [
-	{ key: "candidate", label: "Candidate", width: "minmax(11.875rem,1.7fr)" },
+	{ key: "candidate", label: "Candidate", width: "minmax(11rem,1.7fr)" },
 	{ key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
-	{ key: "stage", label: "Stage", width: "9.5rem" },
-	{ key: "status", label: "Status", width: "9.5rem" },
-	{ key: "source", label: "Source", width: "8rem" },
-	{ key: "applied", label: "Applied", width: "7rem" },
-	{ key: "next_step", label: "Next step", width: "minmax(10.625rem,1.5fr)" },
-	{ key: "last_activity", label: "Last activity", width: "7rem" },
+	{ key: "stage", label: "Stage", width: "8rem" },
+	{ key: "status", label: "Status", width: "7.5rem" },
+	{ key: "source", label: "Source", width: "7rem" },
+	{ key: "applied", label: "Applied", width: "6rem" },
+	{ key: "next_step", label: "Next step", width: "minmax(10rem,1.5fr)" },
+	{ key: "last_activity", label: "Last activity", width: "6.5rem" },
 	{ key: "owner", label: "Owner", width: "8rem" },
 ];
 const columns = computed(() =>
@@ -113,7 +113,7 @@ defineExpose({
 			:row-label="(row: Candidate) => row.applicant_name"
 			:row-height="48"
 			:storage-key="storageKey"
-			min-table-width="71.25rem"
+			min-table-width="64rem"
 			:loading="candidates.pending"
 			:refreshing="candidates.refreshing"
 			:error="candidates.error?.message"

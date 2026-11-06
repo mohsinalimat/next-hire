@@ -11,5 +11,6 @@ interface Window {
   can_submit?: string[];
   can_cancel?: string[];
   time_zone?: string;
+  hr_staff?: boolean;
   frappe_appointment?: boolean;
 }
