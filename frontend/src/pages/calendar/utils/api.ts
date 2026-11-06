@@ -27,7 +27,7 @@ export type CalendarEvent = {
   name: string;
   job_applicant: string;
   applicant_name: string;
-  /** The candidate's email, for Email candidate. */
+  /** The candidate's email, for Email candidate; null for users who may not email them. */
   email: string | null;
   stage: string | null;
   job_opening: string | null;

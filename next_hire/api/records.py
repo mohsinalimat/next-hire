@@ -32,7 +32,16 @@ from next_hire.constants import (
 	TODO,
 )
 from next_hire.integrations import frappe_appointment
-from next_hire.utils import MAX_LIST_ROWS, as_time, count, field_filters, list_count, page_size, paged
+from next_hire.utils import (
+	MAX_LIST_ROWS,
+	as_time,
+	count,
+	field_filters,
+	like_pattern,
+	list_count,
+	page_size,
+	paged,
+)
 
 # The Setup pages' doctypes, in the sidebar's order.
 RECORD_DOCTYPES = (
@@ -143,7 +152,7 @@ def get_records_count(
 def _record_search(meta, search: str | None) -> list | None:
 	if not search or not search.strip():
 		return None
-	pattern = f"%{search.strip()}%"
+	pattern = like_pattern(search.strip())
 	title = _title_field(meta)
 	return [["name", "like", pattern], *([[title, "like", pattern]] if title else [])]
 

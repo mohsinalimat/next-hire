@@ -13,6 +13,9 @@ HAS_ROLE = "Has Role"
 # The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
 HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
 SYSTEM_MANAGER = "System Manager"
+# The roles that run hiring. A user without one (an Interviewer) is a panel member: Home
+# shows them their own interviews only, and the actions on other people's work are not theirs.
+HR_STAFF_ROLES = (SYSTEM_MANAGER, "HR Manager", "HR User")
 TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"

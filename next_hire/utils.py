@@ -1,3 +1,4 @@
+import html
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Count
-from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, today
+from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
 
 from next_hire.constants import (
 	COMMUNICATION,
@@ -17,6 +18,7 @@ from next_hire.constants import (
 	EVENT,
 	EVENT_ATTENDING,
 	EVENT_PARTICIPANTS,
+	HR_STAFF_ROLES,
 	INTERVIEW,
 	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
@@ -90,8 +92,15 @@ def list_count(doctype: str, filters: list, or_filters: list | None = None, exac
 	when there are more than COUNT_LIMIT. With `exact`, it counts every row, and gives
 	up after COUNT_TIMEOUT seconds on MariaDB (`count` is None then).
 	"""
+	# `db_query_compat`: a Not Equals, Not In, Not Like or Less than keeps the rows
+	# whose field is empty, as `frappe.get_list` (the rows) and Desk count them.
 	rows = frappe.qb.get_query(
-		doctype, fields=["name"], filters=filters, or_filters=or_filters, ignore_permissions=False
+		doctype,
+		fields=["name"],
+		filters=filters,
+		or_filters=or_filters,
+		ignore_permissions=False,
+		db_query_compat=True,
 	)
 	if not sbool(exact):
 		rows = rows.limit(COUNT_LIMIT + 1)
@@ -107,6 +116,23 @@ def list_count(doctype: str, filters: list, or_filters: list | None = None, exac
 		if not frappe.db.is_statement_timeout(error):
 			raise
 		return {"count": None, "more": True}
+
+
+def like_pattern(text: str, inside: bool = True) -> str:
+	"""A LIKE pattern that finds `text` as typed: `%` and `_` in it are characters, not
+	wildcards. With `inside`, it matches anywhere; without, at the start."""
+	escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+	return f"%{escaped}%" if inside else f"{escaped}%"
+
+
+def plain_text(value):
+	"""A string the user typed, as plain text: tags gone and `&amp;` back to `&`.
+	Frappe strips unsafe tags from a text field on save, and that escapes the
+	ampersands too, so "Tom & Jerry <b>x</b>" would be stored as "Tom &amp; Jerry x".
+	Values that are not strings pass through."""
+	if not isinstance(value, str):
+		return value
+	return html.unescape(strip_html(value)) if "<" in value else value
 
 
 def paged(rows: list, limit: int) -> dict:
@@ -151,6 +177,24 @@ def buckets(period: Period, grain: str) -> list[date]:
 		months.append(month)
 		month = getdate(add_months(month, 1))
 	return months
+
+
+def is_hr_staff(user: str | None = None) -> bool:
+	"""Whether the user has one of the roles that run hiring (`HR_STAFF_ROLES`). A user
+	without one, such as an Interviewer, is a panel member."""
+	return bool(set(frappe.get_roles(user)) & set(HR_STAFF_ROLES))
+
+
+def on_my_panel(user: str | None = None):
+	"""A filter for interviews whose panel has the user: a subquery on Interview Detail,
+	as one item of a filter list (see `in_open_jobs`)."""
+	detail = frappe.qb.DocType(INTERVIEW_DETAIL)
+	mine = (
+		frappe.qb.from_(detail)
+		.select(detail.parent)
+		.where((detail.parenttype == INTERVIEW) & (detail.interviewer == (user or frappe.session.user)))
+	)
+	return frappe.qb.DocType(INTERVIEW).name.isin(mine)
 
 
 def check_read(*doctypes: str) -> None:

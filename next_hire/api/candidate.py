@@ -16,7 +16,7 @@ from frappe import _
 from frappe.utils import cint, flt, now_datetime, strip_html
 from frappe.utils.html_utils import sanitize_html
 
-from next_hire.api.evaluation import feedback_answers
+from next_hire.api.evaluation import evaluation_score, feedback_answers
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
@@ -581,13 +581,17 @@ def set_stage(name: str, stage: str, send_emails: int | str | None = None) -> di
 	"""Move the candidate to a stage of their job. `send_emails` (1 or 0) is the user's
 	answer to "Send the stage emails?"; without it, Next Hire Settings decide.
 	The save checks write permission and that the stage is one of the job's.
-	Returns `interview`: the Interview the stage created, or None."""
+	Returns `interview`: the Interview the stage created, or None, and `emails_skipped`:
+	the stage emails were wanted but the site has no outgoing Email Account."""
 	doc = frappe.get_doc(JOB_APPLICANT, name)
 	doc.custom_nh_stage = stage
 	if send_emails is not None and send_emails != "":
 		doc.flags.send_stage_emails = bool(cint(send_emails))
 	doc.save()
-	return {"interview": doc.flags.get("stage_interview")}
+	return {
+		"interview": doc.flags.get("stage_interview"),
+		"emails_skipped": bool(doc.flags.get("stage_emails_skipped")),
+	}
 
 
 def _referrer(employee: str | None) -> dict | None:
@@ -895,6 +899,24 @@ def _interview_activity(name: str, limit: int) -> list[dict]:
 
 
 def _feedback_activity(name: str, limit: int) -> list[dict]:
+	rows = frappe.get_list(
+		INTERVIEW_FEEDBACK,
+		fields=[
+			"name",
+			"creation",
+			"interviewer",
+			"interview_type",
+			"interview.interview_type as interview_title",
+			"result",
+			"custom_nh_recommendation",
+			"average_rating",
+			"feedback",
+		],
+		filters=[["job_applicant", "=", name], SUBMITTED],
+		order_by="creation desc",
+		limit=limit,
+	)
+	answers = feedback_answers([row.name for row in rows])
 	return [
 		{
 			"kind": "feedback",
@@ -903,25 +925,10 @@ def _feedback_activity(name: str, limit: int) -> list[dict]:
 			"title": row.interview_title or row.interview_type,
 			"result": row.result,
 			"recommendation": row.custom_nh_recommendation or None,
-			"rating": _stars(row.average_rating),
+			"rating": _feedback_rating(row, answers.get(row.name, [])),
 			"text": _text(row.feedback),
 		}
-		for row in frappe.get_list(
-			INTERVIEW_FEEDBACK,
-			fields=[
-				"creation",
-				"interviewer",
-				"interview_type",
-				"interview.interview_type as interview_title",
-				"result",
-				"custom_nh_recommendation",
-				"average_rating",
-				"feedback",
-			],
-			filters=[["job_applicant", "=", name], SUBMITTED],
-			order_by="creation desc",
-			limit=limit,
-		)
+		for row in rows
 	]
 
 
@@ -935,7 +942,6 @@ def _interviews(name: str) -> list[dict]:
 			"from_time",
 			"to_time",
 			"status",
-			"average_rating",
 			"job_opening",
 			"job_applicant",
 			"docstatus",
@@ -996,7 +1002,7 @@ def _interviews(name: str) -> list[dict]:
 				and row.status in INTERVIEW_UNDECIDED
 				and bool(row.scheduled_on)
 				and row.scheduled_on <= now.date(),
-				"rating": _stars(row.average_rating),
+				"rating": _average_rating(feedback.get(row.name, [])),
 				# The candidate's answer to the invite (see `candidate_replies`), or None.
 				"candidate_reply": replies.get(row.name),
 				"panel": [
@@ -1059,7 +1065,7 @@ def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
 				# The 4-level verdict of Next Hire's evaluation form; None for feedback given in Desk.
 				"recommendation": row.custom_nh_recommendation or None,
 				"answers": answers.get(row.name, []),
-				"rating": _stars(row.average_rating),
+				"rating": _feedback_rating(row, answers.get(row.name, [])),
 				"comment": unescape(strip_html(row.feedback or "")).strip() or None,
 				# An edit cancels and amends the feedback: the first submit, and the edit.
 				"submitted_on": first_submitted.get(row.name, row.creation),
@@ -1102,6 +1108,22 @@ def _person(people: dict, user: str) -> dict:
 def _stars(fraction) -> float | None:
 	"""A stock Rating (a fraction of 1) as stars out of 5, to one decimal. None when not rated."""
 	return round(flt(fraction) * RATING_STARS, 1) if fraction else None
+
+
+def _feedback_rating(row, answers: list[dict]) -> float | None:
+	"""One feedback's score out of 5, by the Evaluate modal's rule: the average points
+	of its answers and its recommendation (`evaluation_score`). Feedback given in Desk
+	has neither, so its stock average rating (of the skill ratings) shows as stars."""
+	recommendation = row.get("custom_nh_recommendation") or None
+	if answers or recommendation:
+		return evaluation_score(answers, recommendation)
+	return _stars(row.get("average_rating"))
+
+
+def _average_rating(feedback: list[dict]) -> float | None:
+	"""An interview's score: the average of the feedback the user can see, to one decimal."""
+	ratings = [item["rating"] for item in feedback if item["rating"] is not None]
+	return round(sum(ratings) / len(ratings), 1) if ratings else None
 
 
 def _time(value) -> str | None:

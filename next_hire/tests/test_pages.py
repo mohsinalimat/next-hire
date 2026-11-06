@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase, set_user
 
+from next_hire import pipeline
 from next_hire.api import calendar, candidate, candidates, home, jobs
 from next_hire.constants import JOB_APPLICANT, JOB_OPENING
 from next_hire.matching import calculate_match
@@ -365,6 +366,28 @@ class TestCandidateHelpers(IntegrationTestCase):
 		self.assertEqual(candidate._stars(0.66), 3.3)
 		self.assertIsNone(candidate._stars(0))
 		self.assertIsNone(candidate._stars(None))
+
+	def test_feedback_scores_follow_the_evaluate_modal_rule(self):
+		# The form's answers and the recommendation, averaged: Strong no 1, No 2, Yes 4, Strong yes 5.
+		answers = [{"verdict": "Strong yes"}, {"verdict": "No"}, {"verdict": "Yes"}]
+		row = frappe._dict(custom_nh_recommendation="Yes", average_rating=0.8)
+		self.assertEqual(candidate._feedback_rating(row, answers), 3.8)
+		# Feedback given in Desk has no answers: its stock average rating, as stars.
+		self.assertEqual(candidate._feedback_rating(frappe._dict(average_rating=0.8), []), 4.0)
+		self.assertIsNone(candidate._feedback_rating(frappe._dict(average_rating=0), []))
+		# An interview's score is the average of the feedback shown.
+		self.assertEqual(candidate._average_rating([{"rating": 3.8}, {"rating": None}, {"rating": 4.0}]), 3.9)
+		self.assertIsNone(candidate._average_rating([{"rating": None}]))
+
+	def test_salary_maximum_is_at_least_the_minimum(self):
+		doc = frappe.new_doc(JOB_APPLICANT)
+		doc.update({"lower_range": 200000, "upper_range": 100000})
+		with self.assertRaises(frappe.ValidationError):
+			pipeline.validate_salary_range(doc)
+		doc.upper_range = 200000
+		pipeline.validate_salary_range(doc)
+		doc.upper_range = 0
+		pipeline.validate_salary_range(doc)
 
 	def test_times_are_hours_and_minutes(self):
 		self.assertEqual(candidate._time(timedelta(hours=9, minutes=5)), "09:05")

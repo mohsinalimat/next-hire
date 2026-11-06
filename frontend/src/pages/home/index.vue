@@ -17,8 +17,9 @@ import { plural } from "../../data/format";
 
 const show = {
 	interviews: canRead(DocType.INTERVIEW),
-	jobs: canRead(DocType.JOB_OPENING),
-	applicants: canRead(DocType.JOB_APPLICANT),
+	// The hiring cards are HR's: a panel member (an Interviewer) sees their own work only.
+	jobs: boot.hrStaff && canRead(DocType.JOB_OPENING),
+	applicants: boot.hrStaff && canRead(DocType.JOB_APPLICANT),
 	tasks: canRead(DocType.TODO),
 	offers: canRead(DocType.JOB_OFFER),
 	leave: canRead(DocType.LEAVE_APPLICATION),

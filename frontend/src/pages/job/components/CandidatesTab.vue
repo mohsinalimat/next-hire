@@ -12,7 +12,10 @@ import { DocType } from "../../../constants";
 import { canWrite } from "../../../data/boot";
 import { useQueryState } from "../../../data/query";
 
-const props = defineProps<{ job: string }>();
+const props = defineProps<{
+	job: string;
+	refreshJob: () => Promise<unknown>;
+}>();
 
 // Combobox items cannot have an empty value, so "Active" (no status filter) uses this one.
 const ACTIVE = "__active__";
@@ -60,9 +63,13 @@ const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: prop
 
 /** The list or the board on screen, for Refresh. */
 const shown = ref<{ reload: () => Promise<unknown> } | null>(null);
-/** Refresh: the counts per status and the list or board on screen. */
+/** Refresh: the job's summary, the counts per status and the list or board on screen. */
 function refresh() {
-	return Promise.all([stages.reload(), shown.value?.reload()]);
+	return Promise.all([props.refreshJob(), stages.reload(), shown.value?.reload()]);
+}
+
+function changed() {
+	return Promise.all([props.refreshJob(), stages.reload()]);
 }
 </script>
 
@@ -120,5 +127,6 @@ function refresh() {
 		:stage="status"
 		:draggable="canMove"
 		:show-job="false"
+		@changed="changed"
 	/>
 </template>

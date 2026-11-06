@@ -25,6 +25,7 @@ from frappe.utils import cint, flt, getdate, now_datetime, today
 from next_hire.api.dashboard import _source_key
 from next_hire.api.jobs import hiring_managers
 from next_hire.constants import (
+	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
 	HIRING_MANAGERS_FIELD,
 	INTERVIEW,
@@ -196,7 +197,7 @@ def get_candidate_sources(
 	logs = _stage_logs(scope)
 	hired = _hired(scope)
 	interviewed = _with_any(INTERVIEW, scope, [["status", "!=", INTERVIEW_CANCELLED]])
-	offered = _with_any(JOB_OFFER, scope, [["status", "!=", JOB_OFFER_CANCELLED]])
+	offered = _with_any(JOB_OFFER, scope, [["docstatus", "=", DOCSTATUS_SUBMITTED]])
 
 	label = {row.name: _source_label(row) for row in cohort}
 	totals = Counter(label.values())

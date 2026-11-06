@@ -57,6 +57,9 @@ export const QUESTION_TYPES = [
 /** Types that are a heading or a divider, not a question: they take no answer. */
 export const LAYOUT_TYPES = ["Section Break", "H1", "H2"];
 
+/** Types that offer choices: they need their options. */
+export const CHOICE_TYPES = ["Select", "Radio Button"];
+
 /** One question of the job's application form (Application Form Field). */
 export type QuestionRow = {
   label: string | null;
@@ -74,6 +77,20 @@ export type QuestionRow = {
   applicant_field: string | null;
   read_only: number;
 };
+
+/**
+ * Why a question cannot be saved, or null: every question needs a name, and a Select
+ * or Radio Button question at least one option. The server refuses the same.
+ */
+export function questionProblem(row: QuestionRow): string | null {
+  if (!row.label?.trim())
+    return LAYOUT_TYPES.includes(row.fieldtype)
+      ? "The heading needs a name."
+      : "The question needs a name.";
+  if (CHOICE_TYPES.includes(row.fieldtype) && !row.options?.trim())
+    return `A ${row.fieldtype} question needs at least one option.`;
+  return null;
+}
 
 /** The values of the job form, by Job Opening field name. Extra fields a site adds are in it too. */
 export type JobFormValues = {

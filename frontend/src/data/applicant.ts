@@ -22,6 +22,10 @@ export async function setApplicantStatus(
   }
 }
 
+/** The warning when a move wanted the stage emails but the site cannot send them. */
+export const STAGE_EMAILS_SKIPPED =
+  "The stage emails were not sent: no outgoing Email Account is set up.";
+
 /**
  * Moves the candidate to another stage of their job. The server checks the stage.
  * `sendEmails` is the user's answer to "Send the stage emails?"; leave it out to let
@@ -34,16 +38,17 @@ export async function setApplicantStage(
   sendEmails?: boolean
 ): Promise<boolean> {
   try {
-    const result = await call<{ interview: string | null } | null>(
-      "next_hire.api.candidate.set_stage",
-      {
-        name,
-        stage,
-        send_emails: sendEmails == null ? undefined : sendEmails ? 1 : 0,
-      }
-    );
+    const result = await call<{
+      interview: string | null;
+      emails_skipped: boolean;
+    } | null>("next_hire.api.candidate.set_stage", {
+      name,
+      stage,
+      send_emails: sendEmails == null ? undefined : sendEmails ? 1 : 0,
+    });
     if (result?.interview)
       toast.success(`Interview ${result.interview} created for ${stage}`);
+    if (result?.emails_skipped) toast.warning(STAGE_EMAILS_SKIPPED);
     forgetCandidateLists();
     return true;
   } catch (error) {

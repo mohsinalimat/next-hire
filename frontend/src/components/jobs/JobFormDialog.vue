@@ -44,6 +44,7 @@ import {
 	type JobFormTab,
 	type JobFormValues,
 	type StageRow,
+	questionProblem,
 } from "../../data/jobForm";
 import { jobRoute } from "../../data/jobs";
 import { showError } from "../../data/notify";
@@ -145,13 +146,34 @@ const extraMissing = computed(() =>
 		(field) => field.reqd && isEmpty(values.value?.[field.fieldname])
 	)
 );
+// The first application question that cannot be saved, as "Question 3: …".
+const questionError = computed(() => {
+	const rows = values.value?.custom_nh_application_form ?? [];
+	const index = rows.findIndex((row) => questionProblem(row));
+	return index < 0 ? "" : `Question ${index + 1}: ${questionProblem(rows[index])}`;
+});
 const ready = computed(() => {
 	const data = values.value;
 	if (!data?.job_title?.trim() || !data.designation) return false;
 	if (!editing.value && (!company.value || missingTables.value.length)) return false;
-	return !extraMissing.value.length;
+	return !extraMissing.value.length && !questionError.value;
 });
 const saving = ref(false);
+
+// Escape, a click outside and Cancel ask before unsaved changes are lost. The dialog's
+// `open` is bound one way: a close it asks for goes through `requestClose`, which
+// keeps it open while the question shows in the footer.
+const confirmingDiscard = ref(false);
+watch(open, () => (confirmingDiscard.value = false));
+function requestClose() {
+	if (saving.value) return;
+	if (changed.value) confirmingDiscard.value = true;
+	else open.value = false;
+}
+function discard() {
+	confirmingDiscard.value = false;
+	open.value = false;
+}
 
 function isEmpty(value: unknown) {
 	return value == null || value === "" || (Array.isArray(value) && !value.length);
@@ -327,9 +349,13 @@ async function save() {
 	saving.value = true;
 	try {
 		if (props.job) {
-			await call(UPDATE_JOB, { name: props.job, values: values.value });
+			// The name comes back: a site that names jobs by their title renames the job.
+			const name = (await call(UPDATE_JOB, {
+				name: props.job,
+				values: values.value,
+			})) as string | null;
 			toast.success("Job saved");
-			emit("saved", props.job);
+			emit("saved", name || props.job);
 			open.value = false;
 		} else {
 			const name = (await call(CREATE_JOB, {
@@ -352,10 +378,11 @@ async function save() {
 
 <template>
 	<Dialog
-		v-model:open="open"
+		:open="open"
 		:title="editing ? 'Edit job' : 'Create job'"
 		size="4xl"
 		:dismissible="!saving"
+		@update:open="(isOpen: boolean) => (isOpen ? (open = true) : requestClose())"
 	>
 		<Dialog.Description class="-mt-2 mb-4 truncate text-p-base text-ink-gray-6">
 			{{ editing ? title : "A new job opens as soon as it is created." }}
@@ -924,19 +951,32 @@ async function save() {
 
 		<template #actions>
 			<div class="flex w-full flex-wrap items-center justify-between gap-3">
-				<span class="text-sm text-ink-gray-5" aria-live="polite">{{
-					changed ? "Unsaved changes" : ""
-				}}</span>
-				<div class="ml-auto flex gap-2">
-					<Button label="Cancel" :disabled="saving" @click="open = false" />
-					<Button
-						variant="solid"
-						:label="editing ? 'Save changes' : 'Create job'"
-						:loading="saving"
-						:disabled="!ready || (editing && !changed)"
-						@click="save"
-					/>
-				</div>
+				<template v-if="confirmingDiscard">
+					<span class="text-sm text-ink-gray-7">Discard changes?</span>
+					<div class="ml-auto flex gap-2">
+						<Button label="Keep editing" @click="confirmingDiscard = false" />
+						<Button variant="solid" theme="red" label="Discard" @click="discard" />
+					</div>
+				</template>
+				<template v-else>
+					<span
+						class="text-sm"
+						:class="questionError ? 'text-ink-red-6' : 'text-ink-gray-5'"
+						aria-live="polite"
+					>
+						{{ questionError || (changed ? "Unsaved changes" : "") }}
+					</span>
+					<div class="ml-auto flex gap-2">
+						<Button label="Cancel" :disabled="saving" @click="requestClose" />
+						<Button
+							variant="solid"
+							:label="editing ? 'Save changes' : 'Create job'"
+							:loading="saving"
+							:disabled="!ready || (editing && !changed)"
+							@click="save"
+						/>
+					</div>
+				</template>
 			</div>
 		</template>
 	</Dialog>

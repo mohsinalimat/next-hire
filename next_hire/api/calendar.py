@@ -144,6 +144,10 @@ def get_events(from_date: str, to_date: str) -> dict:
 	rounds = interview_rounds(rows)
 	past_feedback = _feedback_counts(rows)
 	reminded = _reminded_today(names, people)
+	# The candidate's address goes only to users who may email candidates, as the
+	# Candidate page gives it. The role's permission, checked once: a check per record
+	# would load up to MAX_EVENTS applicants, and the send checks the record anyway.
+	can_email = bool(frappe.has_permission(JOB_APPLICANT, "email"))
 
 	return {
 		"truncated": truncated,
@@ -158,7 +162,7 @@ def get_events(from_date: str, to_date: str) -> dict:
 				"name": row.name,
 				"job_applicant": row.job_applicant,
 				"applicant_name": row.applicant_name or row.job_applicant,
-				"email": row.email,
+				"email": row.email if can_email else None,
 				"stage": row.stage,
 				"job_opening": row.job_opening,
 				"job_title": row.job_title,

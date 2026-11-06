@@ -58,7 +58,7 @@
  ],
  "in_create": 1,
  "links": [],
- "modified": "2026-10-19 12:00:00.000000",
+ "modified": "2026-11-05 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Stage Log",
@@ -90,6 +90,15 @@
    "read": 1,
    "report": 1,
    "role": "HR User",
+   "share": 1
+  },
+  {
+   "read": 1,
+   "role": "Interviewer",
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "report": 1,
    "share": 1
   }
  ],

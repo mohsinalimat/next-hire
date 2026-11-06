@@ -24,7 +24,7 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.query_builder.functions import Lower, Trim
-from frappe.utils import add_days, cint, escape_html, now_datetime, today, validate_email_address
+from frappe.utils import add_days, cint, escape_html, flt, now_datetime, today, validate_email_address
 
 from next_hire.constants import (
 	COMMUNICATION,
@@ -46,7 +46,7 @@ from next_hire.constants import (
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
 )
-from next_hire.email import send_template
+from next_hire.email import can_send_email, send_template
 from next_hire.settings import get_settings
 
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
@@ -272,11 +272,32 @@ def validate_staffing_plan(doc) -> None:
 	doc.planned_vacancies = cint(vacancies)
 
 
+# Application question types that offer choices: they need their options.
+CHOICE_QUESTION_TYPES = ("Select", "Radio Button")
+# Types that are a heading or a divider, not a question (`LAYOUT_TYPES` in jobForm.ts).
+LAYOUT_QUESTION_TYPES = ("Section Break", "H1", "H2")
+
+
 def validate_application_form(doc) -> None:
-	"""Each application question that saves its answer to the applicant names a real
-	Job Applicant field (a stock or a custom one)."""
+	"""Each application question has a name, a question with choices has at least one
+	option, and a question that saves its answer to the applicant names a real Job
+	Applicant field (a stock or a custom one)."""
 	meta = frappe.get_meta(JOB_APPLICANT)
 	for row in doc.get("custom_nh_application_form") or []:
+		if not (row.label or "").strip():
+			frappe.throw(
+				_("Application form row {0}: the {1} needs a name.").format(
+					row.idx, _("heading") if row.fieldtype in LAYOUT_QUESTION_TYPES else _("question")
+				),
+				title=_("Application Form"),
+			)
+		if row.fieldtype in CHOICE_QUESTION_TYPES and not (row.options or "").strip():
+			frappe.throw(
+				_("Application form row {0}: a {1} question needs at least one option.").format(
+					row.idx, _(row.fieldtype)
+				),
+				title=_("Application Form"),
+			)
 		if row.applicant_field and not meta.has_field(row.applicant_field):
 			frappe.throw(
 				_("Application form row {0}: {1} is not a Job Applicant field.").format(
@@ -324,6 +345,7 @@ def validate_applicant(doc, method=None) -> None:
 	A new candidate needs an open job, whichever way they come in (HRMS refuses only
 	Closed, and only in its own controller). The assignment links are web addresses."""
 	validate_assignment_links(doc)
+	validate_salary_range(doc)
 	if doc.is_new() and doc.job_title:
 		status = frappe.db.get_value(JOB_OPENING, doc.job_title, "status")
 		if status and status != JOB_OPENING_OPEN:
@@ -351,6 +373,19 @@ def validate_applicant(doc, method=None) -> None:
 	if doc.is_new() or doc.has_value_changed("custom_nh_stage"):
 		doc.custom_nh_stage_since = now_datetime() if stage else None
 		start_assignment(doc)
+
+
+def validate_salary_range(doc) -> None:
+	"""The expected salary's maximum is at least its minimum, when both are set."""
+	lower, upper = flt(doc.get("lower_range")), flt(doc.get("upper_range"))
+	if lower and upper and upper < lower:
+		frappe.throw(
+			_("The maximum expected salary ({0}) must be at least the minimum ({1})").format(
+				frappe.format_value(upper, {"fieldtype": "Currency"}, doc),
+				frappe.format_value(lower, {"fieldtype": "Currency"}, doc),
+			),
+			title=_("Invalid salary range"),
+		)
 
 
 def validate_assignment_links(doc) -> None:
@@ -557,7 +592,24 @@ def _stage_emails_on_change(doc, stage: str) -> None:
 				},
 			)
 	if send:
-		frappe.enqueue(send_stage_emails, applicant=doc.name, stage=stage, enqueue_after_commit=True)
+		# The API endpoints read the flag and tell the page; Desk gets the message.
+		doc.flags.stage_emails_skipped = not _queue_stage_emails(doc.name, stage)
+
+
+def _queue_stage_emails(applicant: str, stage: str) -> bool:
+	"""Queue the stage emails and return True, or say why they cannot go and return
+	False: a site without an outgoing Email Account would fail the background job and
+	the user would never know."""
+	if not can_send_email():
+		frappe.msgprint(
+			_("The stage emails were not sent: no outgoing Email Account is set up."),
+			title=_("Stage emails"),
+			indicator="orange",
+			alert=True,
+		)
+		return False
+	frappe.enqueue(send_stage_emails, applicant=applicant, stage=stage, enqueue_after_commit=True)
+	return True
 
 
 @frappe.whitelist(methods=["POST"])
@@ -566,8 +618,7 @@ def send_stage_emails_now(applicant: str, stage: str) -> None:
 	frappe.has_permission(JOB_APPLICANT, "write", doc=applicant, throw=True)
 	if frappe.db.get_value(JOB_APPLICANT, applicant, "custom_nh_stage") != stage:
 		frappe.throw(_("The candidate is no longer in stage {0}").format(stage))
-	frappe.enqueue(send_stage_emails, applicant=applicant, stage=stage, enqueue_after_commit=True)
-	frappe.msgprint(_("Stage emails queued"), alert=True)
+	_queue_stage_emails(applicant, stage)
 
 
 def log_stage_change(doc, from_stage: str | None, to_stage: str | None) -> None:

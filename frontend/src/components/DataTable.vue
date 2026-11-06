@@ -226,7 +226,11 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 </script>
 
 <template>
-	<div ref="scroller" class="flex min-h-0 flex-1 flex-col overflow-auto">
+	<div
+		ref="scroller"
+		tabindex="0"
+		class="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-outline-gray-3"
+	>
 		<List
 			v-model:selection="selection"
 			:selectable="selectable"
