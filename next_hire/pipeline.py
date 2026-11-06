@@ -30,6 +30,7 @@ from next_hire.constants import (
 	COMMUNICATION,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
+	EMAIL_TEMPLATE,
 	INTERVIEW,
 	INTERVIEW_STAGE,
 	INTERVIEW_TYPE,
@@ -46,7 +47,7 @@ from next_hire.constants import (
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
 )
-from next_hire.email import can_send_email, send_template
+from next_hire.email import can_send_email, send_template, template_sender
 from next_hire.settings import get_settings
 
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
@@ -593,14 +594,15 @@ def _stage_emails_on_change(doc, stage: str) -> None:
 			)
 	if send:
 		# The API endpoints read the flag and tell the page; Desk gets the message.
-		doc.flags.stage_emails_skipped = not _queue_stage_emails(doc.name, stage)
+		doc.flags.stage_emails_skipped = not _queue_stage_emails(doc, row)
 
 
-def _queue_stage_emails(applicant: str, stage: str) -> bool:
+def _queue_stage_emails(doc, row) -> bool:
 	"""Queue the stage emails and return True, or say why they cannot go and return
 	False: a site without an outgoing Email Account would fail the background job and
-	the user would never know."""
-	if not can_send_email():
+	the user would never know. A template with its own sender (`next_hire_email_options`)
+	goes out from that account, so it needs no default one."""
+	if not _can_send_stage_emails(doc, row):
 		frappe.msgprint(
 			_("The stage emails were not sent: no outgoing Email Account is set up."),
 			title=_("Stage emails"),
@@ -608,17 +610,30 @@ def _queue_stage_emails(applicant: str, stage: str) -> bool:
 			alert=True,
 		)
 		return False
-	frappe.enqueue(send_stage_emails, applicant=applicant, stage=stage, enqueue_after_commit=True)
+	frappe.enqueue(send_stage_emails, applicant=doc.name, stage=row.stage, enqueue_after_commit=True)
 	return True
+
+
+def _can_send_stage_emails(doc, row) -> bool:
+	if can_send_email():
+		return True
+	context = email_context(doc, row)
+	return any(
+		template_sender(frappe.get_cached_doc(EMAIL_TEMPLATE, template), context)
+		for template in (row.candidate_email_template, row.team_email_template)
+		if template
+	)
 
 
 @frappe.whitelist(methods=["POST"])
 def send_stage_emails_now(applicant: str, stage: str) -> None:
 	"""Send the stage emails the user chose to send after a move, from the Desk message."""
 	frappe.has_permission(JOB_APPLICANT, "write", doc=applicant, throw=True)
-	if frappe.db.get_value(JOB_APPLICANT, applicant, "custom_nh_stage") != stage:
+	doc = frappe.get_doc(JOB_APPLICANT, applicant)
+	row = next((row for row in job_stages(doc.job_title) if row.stage == stage), None)
+	if doc.get("custom_nh_stage") != stage or not row:
 		frappe.throw(_("The candidate is no longer in stage {0}").format(stage))
-	_queue_stage_emails(applicant, stage)
+	_queue_stage_emails(doc, row)
 
 
 def log_stage_change(doc, from_stage: str | None, to_stage: str | None) -> None:

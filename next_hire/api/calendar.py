@@ -110,6 +110,18 @@ _EVENT_FIELDS = [
 ]
 
 
+def _emailable_applicants(names: set[str]) -> set[str]:
+	"""The applicants whose address the user may see: the email permission on Job
+	Applicant, and the applicant readable by them."""
+	if not names or not frappe.has_permission(JOB_APPLICANT, "email"):
+		return set()
+	return set(
+		frappe.get_list(
+			JOB_APPLICANT, filters=[["name", "in", list(names)]], pluck="name", limit_page_length=0
+		)
+	)
+
+
 @frappe.whitelist(methods=["GET"])
 def get_events(from_date: str, to_date: str) -> dict:
 	"""Interviews from `from_date` to `to_date` (at most MAX_CALENDAR_DAYS), oldest
@@ -145,9 +157,10 @@ def get_events(from_date: str, to_date: str) -> dict:
 	past_feedback = _feedback_counts(rows)
 	reminded = _reminded_today(names, people)
 	# The candidate's address goes only to users who may email candidates, as the
-	# Candidate page gives it. The role's permission, checked once: a check per record
-	# would load up to MAX_EVENTS applicants, and the send checks the record anyway.
-	can_email = bool(frappe.has_permission(JOB_APPLICANT, "email"))
+	# Candidate page gives it: the role's email permission, and the applicant among the
+	# ones the user may read (user permissions and query conditions, in one list read
+	# rather than a document load per interview). The send checks the record again.
+	emailable = _emailable_applicants({row.job_applicant for row in rows if row.job_applicant})
 
 	return {
 		"truncated": truncated,
@@ -162,7 +175,7 @@ def get_events(from_date: str, to_date: str) -> dict:
 				"name": row.name,
 				"job_applicant": row.job_applicant,
 				"applicant_name": row.applicant_name or row.job_applicant,
-				"email": row.email if can_email else None,
+				"email": row.email if row.job_applicant in emailable else None,
 				"stage": row.stage,
 				"job_opening": row.job_opening,
 				"job_title": row.job_title,

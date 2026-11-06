@@ -22,6 +22,13 @@ export async function setApplicantStatus(
   }
 }
 
+let lastSave: Promise<unknown> = Promise.resolve();
+export function queuedSave<T>(run: () => Promise<T>): Promise<T> {
+  const next = lastSave.then(run, run);
+  lastSave = next.catch(() => undefined);
+  return next;
+}
+
 /** The warning when a move wanted the stage emails but the site cannot send them. */
 export const STAGE_EMAILS_SKIPPED =
   "The stage emails were not sent: no outgoing Email Account is set up.";

@@ -513,6 +513,7 @@ const where = computed(() => {
 					/>
 					<Tooltip
 						v-if="
+							boot.hrStaff &&
 							state === 'past' &&
 							!person.submitted &&
 							!person.reminded &&

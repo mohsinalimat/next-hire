@@ -94,7 +94,7 @@ const allOpen = ref(false);
 
 // Send reminder: the HRMS feedback reminder email, once a day per person. It emails
 // someone, so it asks first (`ConfirmSend`), as Home's Remind does.
-const canRemind = canWrite(DocType.INTERVIEW);
+const canRemind = boot.hrStaff && canWrite(DocType.INTERVIEW);
 const reminded = reactive(new Set<string>());
 const remindOpen = ref(false);
 const remindRow = ref<{ interview: Interview; member: PanelMember } | null>(null);
