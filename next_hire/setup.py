@@ -128,7 +128,7 @@ CUSTOM_FIELDS = {
 		{
 			"fieldname": "custom_nh_pipeline_tab",
 			"fieldtype": "Tab Break",
-			"label": "Interview Pipeline",
+			"label": "Stages",
 			"insert_after": "publish_salary_range",
 		},
 		{
@@ -552,9 +552,10 @@ def store_settings_defaults():
 			frappe.db.set_single_value(NEXT_HIRE_SETTINGS, field.fieldname, field.default)
 
 
+INTERVIEW_TIME_FIELDS = ("scheduled_on", "from_time", "to_time")
+
 # Stock field properties Next Hire changes: (doctype, field, property, value, type).
 PROPERTY_SETTERS = (
-	# Job boards and Google for Jobs read pay per hour, day, week, month or year.
 	(JOB_OPENING, "salary_per", "options", "Hour\nDay\nWeek\nMonth\nYear", "Text"),
 	# HRMS fills the Staffing Plan from the company and designation. The job form lets
 	# HR pick another submitted plan of the company; Next Hire checks it (pipeline.py).
@@ -563,6 +564,10 @@ PROPERTY_SETTERS = (
 	# Employee User Permission applies to all doctypes (the HRMS default) cannot open any
 	# candidate referred by someone else. Access stays with Job Applicant's own permissions.
 	(JOB_APPLICANT, "source_name", "ignore_user_permissions", "1", "Check"),
+	# A stage's Interview is made when the candidate enters the stage, before anyone picks
+	# a time (or while a booking link waits for the candidate). Every save of it, by Next
+	# Hire, Desk, frappe_appointment or an HRMS hook, must work without a date and time.
+	*((INTERVIEW, field, "reqd", "0", "Check") for field in INTERVIEW_TIME_FIELDS),
 )
 
 

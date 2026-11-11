@@ -137,13 +137,15 @@ after_migrate = "next_hire.setup.after_migrate"
 # -----------
 # Permissions evaluated in scripted ways
 
-# A Stage Log follows its Job Applicant: a user reads only the logs of applicants they can read.
+# A Stage Log or Status Log follows its Job Applicant: a user reads only the logs of applicants they can read.
 permission_query_conditions = {
 	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.get_permission_query_conditions",
+	"Status Log": "next_hire.next_hire.doctype.status_log.status_log.get_permission_query_conditions",
 }
 
 has_permission = {
 	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.has_permission",
+	"Status Log": "next_hire.next_hire.doctype.stage_log.stage_log.has_permission",
 }
 
 # Document Events
@@ -184,6 +186,11 @@ doc_events = {
 	# Feedback alerts: tell the candidate's owner, remind the rest of the panel (Next Hire Settings).
 	"Interview Feedback": {
 		"on_submit": "next_hire.feedback.on_feedback_submit",
+	},
+	# HRMS sets the hired applicant to Accepted without saving it: log that status change.
+	"Employee": {
+		"before_insert": "next_hire.pipeline.remember_applicant_status",
+		"after_insert": "next_hire.pipeline.log_hired_status",
 	},
 	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
 	"Event": {

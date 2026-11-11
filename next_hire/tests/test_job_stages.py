@@ -4,8 +4,9 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from next_hire.constants import JOB_APPLICANT, JOB_APPLICANT_CLOSED, JOB_OPENING, JOB_OPENING_STAGE
+from next_hire.constants import JOB_APPLICANT, JOB_OPENING, JOB_OPENING_STAGE
 from next_hire.pipeline import validate_removed_stages
+from next_hire.settings import closed_statuses
 
 
 def without_stage(name: str, stage: str):
@@ -21,7 +22,7 @@ class TestStageRemoval(IntegrationTestCase):
 	def test_a_stage_with_candidates_cannot_be_removed(self):
 		row = frappe.db.get_value(
 			JOB_APPLICANT,
-			{"custom_nh_stage": ["is", "set"], "status": ["not in", JOB_APPLICANT_CLOSED]},
+			{"custom_nh_stage": ["is", "set"], "status": ["not in", closed_statuses()]},
 			["job_title", "custom_nh_stage"],
 			as_dict=True,
 		)
@@ -38,7 +39,7 @@ class TestStageRemoval(IntegrationTestCase):
 			for stage in stages:
 				if not frappe.db.exists(
 					JOB_APPLICANT,
-					{"job_title": name, "custom_nh_stage": stage, "status": ["not in", JOB_APPLICANT_CLOSED]},
+					{"job_title": name, "custom_nh_stage": stage, "status": ["not in", closed_statuses()]},
 				):
 					validate_removed_stages(without_stage(name, stage))
 					return

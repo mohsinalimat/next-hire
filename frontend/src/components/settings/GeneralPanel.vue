@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Select, SettingsRow, Switch, TextInput, TimePicker } from "frappe-ui";
+import { MultiSelect, Select, SettingsRow, Switch, TextInput, TimePicker } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "./SettingsField.vue";
 import SettingsFooter from "./SettingsFooter.vue";
@@ -10,6 +10,7 @@ import {
 	EMAIL_TEMPLATE,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_STAGE,
+	JobApplicantStatus,
 	LinkDocType,
 	StageEmailMode,
 } from "../../constants";
@@ -88,6 +89,15 @@ const statusOptions = computed(() => [
 	...props.settings.applicant_statuses.map((status) => ({ label: status, value: status })),
 ]);
 
+const ALWAYS_CLOSED: string[] = [JobApplicantStatus.ACCEPTED, JobApplicantStatus.REJECTED];
+const closedOptions = computed(() =>
+	props.settings.applicant_statuses.map((status) => ({
+		label: status,
+		value: status,
+		disabled: ALWAYS_CLOSED.includes(status),
+	}))
+);
+
 /** Empty text as null. */
 function textOrNull(text: string | number | null | undefined): string | null {
 	const value = String(text ?? "").trim();
@@ -103,6 +113,17 @@ function reset() {
 	form.value = fromSettings(props.settings);
 }
 watch(() => props.settings, reset);
+const closedStatuses = computed({
+	get: () =>
+		[...new Set([...ALWAYS_CLOSED, ...(form.value.closed_statuses ?? "").split("\n")])].filter(
+			Boolean
+		),
+	set: (statuses: (string | number)[]) =>
+		(form.value.closed_statuses =
+			[...new Set(statuses.map(String))]
+				.filter((status) => !ALWAYS_CLOSED.includes(status))
+				.join("\n") || null),
+});
 
 const saved = computed(() => JSON.stringify(fromSettings(props.settings)));
 const changed = computed(() => JSON.stringify(form.value) !== saved.value);
@@ -145,6 +166,7 @@ async function save() {
 						rejection_email_template: values.rejection_email_template,
 						email_account: values.email_account,
 						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
+						closed_statuses: values.closed_statuses,
 						feedback_alerts: values.feedback_alerts ? 1 : 0,
 						hiring_manager_role: values.hiring_manager_role,
 						default_pipeline_template: values.default_pipeline_template,
@@ -204,6 +226,19 @@ async function save() {
 						@update:model-value="
 							(value) => (form.stage_email_mode = value ? String(value) : null)
 						"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Closed statuses"
+					description="The statuses that end a candidate's process. A candidate with one of them is left out of the active counts and lists, the overdue reminders and match scoring."
+					class="sm:col-span-2"
+				>
+					<MultiSelect
+						v-model="closedStatuses"
+						:options="closedOptions"
+						placeholder="Pick statuses"
+						:disabled="!settings.can_write"
+						class="w-full min-w-0"
 					/>
 				</SettingsField>
 			</div>

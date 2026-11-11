@@ -39,12 +39,12 @@ from next_hire.constants import (
 	SKILL_ASSESSMENT,
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
+	STATUS_LOG,
 	SYSTEM_MANAGER,
 	SYSTEM_USER,
 	TODO,
 	TODO_OPEN,
 	USER,
-	VERSION,
 )
 from next_hire.email import outgoing_accounts, preferred_sender, template_sender
 from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
@@ -71,8 +71,8 @@ RATING_STARS = 5
 MAX_INTERVIEWS = 50
 MAX_DOCUMENTS = 100
 MAX_ACTIVITY = 100
-# Version rows read for the status history. A candidate changes status a few times.
-MAX_VERSIONS = 200
+# Status Log rows read for the status history. A candidate changes status a few times.
+MAX_STATUS_CHANGES = 200
 TEXT_LENGTH = 600
 
 # Campaign fields, filled from the careers site's link (`?utm_source=...`) on apply.
@@ -658,7 +658,9 @@ def _number_format(currency: str | None) -> str:
 
 def _editable_fields(name: str, can_email: bool) -> list[str]:
 	"""EDITABLE_FIELDS the user may change: write on the candidate, and each field's
-	permission level for write, as Desk allows. Contact details only for users who see them."""
+	permission level for write, as Desk allows. Contact details only for users who see them.
+	A Link field also needs select on the doctype it links to, or its picker has nothing
+	to offer (an Interviewer cannot read Job Applicant Source in stock HRMS)."""
 	if not frappe.has_permission(JOB_APPLICANT, "write", doc=name):
 		return []
 	meta = frappe.get_meta(JOB_APPLICANT)
@@ -670,6 +672,7 @@ def _editable_fields(name: str, can_email: bool) -> list[str]:
 		and df.permlevel in levels
 		and not df.read_only
 		and (can_email or fieldname not in CONTACT_FIELDS)
+		and (df.fieldtype != "Link" or frappe.has_permission(df.options, "select"))
 	]
 
 
@@ -745,29 +748,27 @@ def _previous_application(name: str | None) -> dict | None:
 def _status_history(applicant: frappe._dict) -> list[dict]:
 	"""Each status the candidate had, oldest first, with when and by whom it was set.
 
-	Built from the Version rows Frappe keeps when Track Changes is on for Job Applicant.
-	Without them, the history is the current status since the application.
+	Built from the Status Log (`pipeline.log_status_change`). A candidate from before
+	Next Hire has rows only for the changes the backfill found (`patches.fill_status_log`),
+	so their first status is the one their first change started from. Without rows, the
+	history is the current status since the application.
 	"""
-	changes = []
-	if frappe.get_meta(JOB_APPLICANT).track_changes:
-		# Version rows are read without their doctype permissions, the same as the Desk
-		# form timeline (`frappe.desk.form.load.get_versions`). The applicant was checked.
-		for row in frappe.get_all(
-			VERSION,
-			fields=["owner", "creation", "data"],
-			filters={
-				"ref_doctype": JOB_APPLICANT,
-				"docname": applicant.name,
-				"data": ["like", '%"status"%'],
-			},
-			order_by="creation asc",
-			limit=MAX_VERSIONS,
-		):
-			for field, old, new in _changed(row.data):
-				if field == "status" and old != new:
-					changes.append({"from": old, "status": new, "on": row.creation, "by": row.owner})
-
-	first = changes[0]["from"] if changes else applicant.status
+	# Status Log is read without its doctype permissions, the same as the Stage Log of
+	# the journey. The applicant was checked.
+	rows = frappe.get_all(
+		STATUS_LOG,
+		fields=["from_status", "to_status", "changed_by", "changed_on"],
+		filters={"applicant": applicant.name},
+		order_by="changed_on asc, creation asc",
+		limit=MAX_STATUS_CHANGES,
+	)
+	changes = [
+		{"from": row.from_status, "status": row.to_status, "on": row.changed_on, "by": row.changed_by}
+		for row in rows
+		if row.from_status and row.from_status != row.to_status
+	]
+	created = next((row for row in rows if not row.from_status), None)
+	first = created.to_status if created else changes[0]["from"] if changes else applicant.status
 	history = [{"from": None, "status": first, "on": applicant.creation, "by": applicant.owner}]
 	return history + changes
 
@@ -807,14 +808,6 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 		}
 		for index, stage in enumerate(stages)
 	]
-
-
-def _changed(data: str | None) -> list:
-	try:
-		changed = json.loads(data or "{}").get("changed") or []
-	except (ValueError, AttributeError):
-		return []
-	return [row for row in changed if isinstance(row, list) and len(row) == 3]
 
 
 def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:

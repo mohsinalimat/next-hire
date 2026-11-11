@@ -20,11 +20,11 @@ from frappe.utils import flt
 from next_hire.constants import (
 	FILE,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	SKILL,
 )
+from next_hire.settings import closed_statuses
 
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
 MAX_TEXT_LENGTH = 100_000
@@ -142,7 +142,7 @@ def rematch_job(
 	# Newest first: with a daily limit on scoring with AI, recent applicants come first.
 	filters = {"job_title": job}
 	if active_only:
-		filters["status"] = ("not in", JOB_APPLICANT_CLOSED)
+		filters["status"] = ("not in", closed_statuses())
 	if before:
 		filters["creation"] = ("<", before)
 	applicants = frappe.get_all(

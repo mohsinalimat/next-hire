@@ -44,11 +44,11 @@ from frappe.utils import cint, flt, strip_html
 from next_hire.constants import (
 	AI_PROVIDER_ANTHROPIC,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_CLOSED,
 	NEXT_HIRE_SETTINGS,
 )
+from next_hire.settings import closed_statuses
 
 PROVIDER = "ai"
 LABEL = "AI assessment"
@@ -199,7 +199,7 @@ def ai_match(applicant) -> dict | None:
 		# changed since: the reasons to check the answer are worked out again.
 		return _weighted({**stored, "check": check_reasons(applicant, flt(stored.get("score")))}, settings)
 	if (
-		applicant.get("status") in JOB_APPLICANT_CLOSED
+		applicant.get("status") in closed_statuses()
 		or job.status == JOB_OPENING_CLOSED
 		or frappe.cache.get_value(PAUSE_KEY)
 		or not _within_daily_limit()

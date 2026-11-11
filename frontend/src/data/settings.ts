@@ -13,6 +13,7 @@ export type SettingsValues = {
   rejection_email_template: string | null;
   email_account: string | null;
   stage_email_mode: string | null;
+  closed_statuses: string | null;
   feedback_alerts: number | null;
   hiring_manager_role: string | null;
   /** A new job without stages gets the stages of this Interview Pipeline Template. */
@@ -64,7 +65,7 @@ export type Settings = {
     can_delete: boolean;
   } | null;
   funnel: { rows: FunnelStep[]; can_write: boolean } | null;
-  /** The site's Job Applicant statuses, for the Assignment status picker. */
+  /** The site's Job Applicant statuses, for the Assignment status and Closed statuses pickers. */
   applicant_statuses: string[];
 };
 

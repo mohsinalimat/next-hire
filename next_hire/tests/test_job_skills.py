@@ -12,13 +12,13 @@ from next_hire.constants import (
 	DESIGNATION_SKILL,
 	INTERVIEW,
 	INTERVIEW_UNDECIDED,
-	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_STAGE,
 	REQUIRED_SKILLS_FIELD,
 )
 from next_hire.matching import designation_skills, job_skills, skill_match
 from next_hire.pipeline import fill_required_skills
+from next_hire.settings import closed_statuses
 
 
 def _job_with_designation_skills() -> tuple[str, str] | None:
@@ -149,7 +149,7 @@ class TestRematch(IntegrationTestCase):
 			resume.rematch_job("NH Test Job", active_only=True)
 		self.assertEqual(
 			get_all.call_args.kwargs["filters"],
-			{"job_title": "NH Test Job", "status": ("not in", JOB_APPLICANT_CLOSED)},
+			{"job_title": "NH Test Job", "status": ("not in", closed_statuses())},
 		)
 
 	def test_install_scores_only_the_active_candidates_of_open_jobs(self):

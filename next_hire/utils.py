@@ -23,12 +23,12 @@ from next_hire.constants import (
 	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
 	USER,
 )
+from next_hire.settings import closed_statuses
 
 DEFAULT_PERIOD_DAYS = 30
 MAX_PERIOD_DAYS = 366
@@ -255,7 +255,7 @@ def applicant_status_options() -> list[str]:
 
 def active_statuses() -> list[str]:
 	"""Statuses of a candidate still in the process: every status except Accepted and Rejected."""
-	return [status for status in applicant_status_options() if status not in JOB_APPLICANT_CLOSED]
+	return [status for status in applicant_status_options() if status not in closed_statuses()]
 
 
 def user_info(users) -> dict[str, dict]:
@@ -625,6 +625,9 @@ def filter_conditions(fieldtype: str, options: str | None) -> tuple[str, ...]:
 	return conditions
 
 
+UNFILTERABLE_FIELDS = ("_comments",)
+
+
 def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 	"""The fields of `doctype` the Filter menu offers, as Desk's list filter does: the
 	standard fields, every field with a value (hidden ones too, as in Desk) on a
@@ -636,12 +639,21 @@ def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 	own, tables = [], []
 	for std in std_fields:
 		fieldname = std["fieldname"]
-		if fieldname in skip or (fieldname == "docstatus" and not meta.is_submittable):
+		if (
+			fieldname in skip
+			or fieldname in UNFILTERABLE_FIELDS
+			or (fieldname == "docstatus" and not meta.is_submittable)
+		):
 			continue
 		options = doctype if fieldname == "name" else std.get("options")
 		own.append(_filter_field(fieldname, std["fieldtype"], _(std["label"]), options))
 	for df in meta.fields:
-		if df.is_virtual or df.fieldname in skip or df.permlevel not in readable:
+		if (
+			df.is_virtual
+			or df.fieldname in skip
+			or df.fieldname in UNFILTERABLE_FIELDS
+			or df.permlevel not in readable
+		):
 			continue
 		if df.fieldtype in table_fields:
 			tables.append(df)

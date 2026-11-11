@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 next_hire.patches.move_hiring_managers
 next_hire.patches.fill_required_skills
+next_hire.patches.fill_status_log

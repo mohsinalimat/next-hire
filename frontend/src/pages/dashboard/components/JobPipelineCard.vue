@@ -51,16 +51,16 @@ const stageOptions = computed(() =>
 );
 
 const columns = computed<DataTableColumn[]>(() => [
-	{ key: "title", label: "Job Title", width: "minmax(15rem,2fr)" },
-	{ key: "applied", label: "Applied", width: "6rem", align: "right" },
-	{ key: "active", label: "Active", width: "6rem", align: "right" },
+	{ key: "title", label: "Job Title", width: "minmax(14rem,2fr)" },
+	{ key: "applied", label: "Applied", width: "5rem", align: "right" },
+	{ key: "active", label: "Active", width: "5rem", align: "right" },
 	...shownStages.value.map((stage) => ({
 		key: `stage:${stage}`,
 		label: stage,
-		width: "8rem",
+		width: "6rem",
 		align: "right" as const,
 	})),
-	{ key: "hired", label: "Hired", width: "6rem", align: "right" },
+	{ key: "hired", label: "Hired", width: "5rem", align: "right" },
 ]);
 
 function value(row: Row, key: string): string | number {

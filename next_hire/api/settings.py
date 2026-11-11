@@ -27,6 +27,7 @@ SETTINGS_FIELDS = (
 	"rejection_email_template",
 	"email_account",
 	"stage_email_mode",
+	"closed_statuses",
 	"hiring_manager_role",
 	"default_pipeline_template",
 	"interview_day_start",
@@ -63,7 +64,7 @@ def get_settings() -> dict:
 		"reminders": None,
 		"stages": None,
 		"funnel": None,
-		# The Assignment Status picker: the site's Job Applicant statuses.
+		# The Assignment Status and Closed Statuses pickers: the site's Job Applicant statuses.
 		"applicant_statuses": applicant_status_options(),
 	}
 	if frappe.has_permission(HR_SETTINGS, "read"):

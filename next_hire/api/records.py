@@ -376,12 +376,16 @@ def _form_value(field: dict, value):
 
 
 def _form_fields(meta, doc) -> list[dict]:
-	"""The fields Desk shows, in its order, without layout-only fields and groups left empty."""
+	"""The fields Desk shows, in its order, without layout-only fields and groups left empty.
+	A field shows once: a site's Custom Field that repeats a field's name (Email Template's
+	`reference_doctype`) puts it in the meta twice."""
 	fields = []
+	seen = set()
 	for df in meta.fields:
 		# A Button runs Desk form code, which Next Hire does not have.
-		if df.hidden or df.fieldtype in ("Column Break", "Button"):
+		if df.hidden or df.fieldtype in ("Column Break", "Button") or df.fieldname in seen:
 			continue
+		seen.add(df.fieldname)
 		if df.fieldtype in GROUP_TYPES:
 			# A group starts at its break; drop the previous one if nothing followed it.
 			if fields and fields[-1]["fieldtype"] in GROUP_TYPES:

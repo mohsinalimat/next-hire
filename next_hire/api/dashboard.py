@@ -16,7 +16,6 @@ from frappe.utils import cint, getdate, now_datetime
 from next_hire.constants import (
 	EMPLOYEE,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_APPLICANT_HIRED,
 	JOB_OFFER,
 	JOB_OFFER_ACCEPTED,
@@ -29,6 +28,7 @@ from next_hire.constants import (
 )
 from next_hire.next_hire.doctype.recruitment_funnel.recruitment_funnel import funnel_steps
 from next_hire.pipeline import ordered_stages
+from next_hire.settings import closed_statuses
 from next_hire.utils import (
 	COUNT,
 	SUBMITTED,
@@ -292,6 +292,7 @@ def get_job_pipeline(
 	in_stage = _current_stages(names)
 
 	rows = []
+	closed = closed_statuses()
 	for job in jobs:
 		counts = statuses.get(job.name, Counter())
 		rows.append(
@@ -303,7 +304,7 @@ def get_job_pipeline(
 				"work_mode": job.custom_nh_work_mode or None,
 				"vacancies": cint(job.vacancies),
 				"applied": sum(counts.values()),
-				"active": sum(n for status, n in counts.items() if status not in JOB_APPLICANT_CLOSED),
+				"active": sum(n for status, n in counts.items() if status not in closed),
 				"hired": counts.get(JOB_APPLICANT_HIRED, 0),
 				"stages": dict(in_stage.get(job.name, {})),
 			}
@@ -538,7 +539,7 @@ def _current_stages(job_names: list[str]) -> dict[str, Counter]:
 		filters=[
 			["job_title", "in", job_names],
 			["custom_nh_stage", "is", "set"],
-			["status", "not in", JOB_APPLICANT_CLOSED],
+			["status", "not in", closed_statuses()],
 		],
 		group_by="job_title, custom_nh_stage",
 		order_by=None,

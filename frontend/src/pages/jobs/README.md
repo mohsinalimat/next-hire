@@ -16,7 +16,7 @@ The subtitle has two parts. `get_summary` reads Job Opening only and loads at on
 |---|---|
 | Openings | `vacancies` |
 | Filled | Applicants of the job with status Accepted |
-| Applicant status | Applicants per status, for every status except Accepted and Rejected, in the order of the status options. A status that a site adds gets its own segment |
+| Applicant status | Applicants per status, for every status except the Closed statuses of Next Hire Settings, in the order of the status options. A status that a site adds gets its own segment |
 | New | Applicants of the job created within the New window: `fresh_days` working days (Monday to Friday) of Next Hire Settings. With 1, Friday's applicants stay new until Monday |
 | Hiring team | the hiring managers (`custom_nh_hiring_managers`, role manager), then the addresses in each stage's `team` (`custom_nh_stages`, in stage order), each once (role panel), with their User name and image. An address without a User shows as the address. The stage teams are on permission level 1 and are left out for a user who cannot read it. Read for the jobs on the page only |
 | Priority | `custom_nh_priority`, a badge per level (Urgent red, High amber, Medium blue, Low gray); — when empty |

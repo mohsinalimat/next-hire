@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { NumberCard } from "frappe-ui/charts";
-import { useDashboardCall, type Metric, type Period, type Summary } from "../utils/api";
+import { useDashboardCall, type Metric, type Summary } from "../utils/api";
 import { formatDays, percentChange } from "../utils/format";
 
-const props = defineProps<{ period: Period; compareLabel: string }>();
-
-const summary = useDashboardCall<Summary>("get_summary", () => ({ ...props.period }));
+const props = defineProps<{
+	summary: ReturnType<typeof useDashboardCall<Summary>>;
+	compareLabel: string;
+}>();
 
 type Tile = {
 	key: keyof Summary;
@@ -38,9 +39,12 @@ const tiles: Tile[] = [
 // A tile is null when the user cannot read its doctype, so it is left out. Until
 // the first answer comes, every tile shows its loading (or error) state.
 const shown = computed(() =>
-	summary.data
+	props.summary.data
 		? tiles
-				.map((tile) => ({ ...tile, metric: summary.data?.[tile.key] as Metric | null }))
+				.map((tile) => ({
+					...tile,
+					metric: props.summary.data?.[tile.key] as Metric | null,
+				}))
 				.filter((tile) => tile.metric)
 		: tiles.map((tile) => ({ ...tile, metric: null as Metric | null }))
 );
@@ -71,6 +75,11 @@ function change(tile: Tile, metric: Metric | null): number | null {
 			:negative-is-better="tile.negativeIsBetter"
 			:loading="summary.pending"
 			:error="summary.error?.message"
-		/>
+		>
+			<template #error="{ error }">
+				<div class="text-sm-medium text-ink-red-7">Could not load this number</div>
+				<div class="truncate text-p-sm text-ink-gray-5">{{ error }}</div>
+			</template>
+		</NumberCard>
 	</div>
 </template>

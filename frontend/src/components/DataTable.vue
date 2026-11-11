@@ -137,6 +137,7 @@ const tracks = computed(() => {
 
 const COLUMN_GAP_PX = 16;
 const ROW_PADDING_PX = 24;
+const CHECKBOX_PX = 32;
 const REM_PX = 16;
 
 function minimumPx(track: string): number {
@@ -148,7 +149,10 @@ function minimumPx(track: string): number {
 
 const tableMinWidth = computed(() => {
 	const columns = tracks.value.reduce((sum, track) => sum + minimumPx(track), 0);
-	const gaps = COLUMN_GAP_PX * Math.max(tracks.value.length - 1, 0) + ROW_PADDING_PX;
+	const gaps =
+		COLUMN_GAP_PX * Math.max(tracks.value.length - 1, 0) +
+		ROW_PADDING_PX +
+		(props.selectable ? CHECKBOX_PX : 0);
 	return `max(100%, ${props.minTableWidth}, ${Math.ceil(columns + gaps)}px)`;
 });
 
@@ -243,6 +247,7 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 				<ListHeaderCell
 					v-for="column in columns"
 					:key="column.key"
+					:title="column.label || undefined"
 					class="group/cell relative overflow-visible"
 					:class="JUSTIFY[column.align ?? 'left']"
 				>

@@ -77,6 +77,7 @@ JOB_HIRING_MANAGER = "Job Hiring Manager"
 HIRING_MANAGERS_FIELD = "custom_nh_hiring_managers"
 APPLICATION_FORM_FIELD = "Application Form Field"
 STAGE_LOG = "Stage Log"
+STATUS_LOG = "Status Log"
 RECRUITMENT_FUNNEL = "Recruitment Funnel"
 INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
 INTERVIEW_QUESTION = "Interview Question"
@@ -162,7 +163,9 @@ JOB_APPLICANT_OPEN = "Open"
 JOB_APPLICANT_HIRED = "Accepted"
 JOB_APPLICANT_REJECTED = "Rejected"
 JOB_APPLICANT_HOLD = "Hold"
-JOB_APPLICANT_CLOSED = ("Accepted", "Rejected")
+# Always closed statuses: HRMS sets them on hiring and on a rejected offer, so Next Hire
+# Settings shows them ticked and keeps them in `closed_statuses`.
+ALWAYS_CLOSED_STATUSES = (JOB_APPLICANT_HIRED, JOB_APPLICANT_REJECTED)
 TODO_OPEN = "Open"
 LEAVE_APPROVED = "Approved"
 DOCSTATUS_SUBMITTED = 1

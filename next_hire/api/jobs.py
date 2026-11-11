@@ -16,6 +16,7 @@ from frappe.utils.html_utils import sanitize_html
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
+	COMMENT,
 	DESIGNATION,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
@@ -27,7 +28,6 @@ from next_hire.constants import (
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_APPLICANT_HIRED,
 	JOB_HIRING_MANAGER,
 	JOB_OFFER,
@@ -41,7 +41,7 @@ from next_hire.constants import (
 )
 from next_hire.matching import designation_skills, job_skills
 from next_hire.pipeline import STAGE_COLUMNS, split_emails
-from next_hire.settings import careers_job_url, fresh_since, get_settings
+from next_hire.settings import careers_job_url, closed_statuses, fresh_since, get_settings
 from next_hire.utils import (
 	COUNT,
 	MAX_LIST_ROWS,
@@ -65,7 +65,8 @@ from next_hire.utils import (
 	user_info,
 )
 
-# Filters for each state.
+MAX_RENAMES = 5
+
 STATES = {
 	"open": [["status", "=", JOB_OPENING_OPEN]],
 	"closed": [["status", "=", JOB_OPENING_CLOSED]],
@@ -263,7 +264,10 @@ def get_job(name: str) -> dict:
 	"""One job for the Job page: its fields and the numbers of its summary strip.
 
 	The candidate numbers are None when the user cannot read the doctype they count.
+	A renamed job is found under its new name (see `_renamed_job`); its `name` then
+	differs from the one asked for, and the page moves to the new address.
 	"""
+	name = _renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
 	job = frappe.db.get_value(JOB_OPENING, name, DETAIL_FIELDS, as_dict=True)
 	if not job:
@@ -532,6 +536,32 @@ def update_job(name: str, values: str | dict) -> str:
 	return _current_name(doc)
 
 
+def _renamed_job(name: str) -> str:
+	"""`name`, or the job's newer name when it was renamed. Another app may rename a job
+	by its title after a save, in a background job, so neither the save nor an old link
+	knows the new name. Frappe notes each rename on the job as an Edit comment with both
+	names in bold ("renamed from <b>old</b> to <b>new</b>"), and moves the job's
+	comments with it. A few renames in a row are followed."""
+	seen = {name}
+	while not frappe.db.exists(JOB_OPENING, name):
+		newer = frappe.db.get_value(
+			COMMENT,
+			{
+				"reference_doctype": JOB_OPENING,
+				"reference_name": ["!=", name],
+				"comment_type": "Edit",
+				"content": ["like", like_pattern(f"<strong>{name}</strong>")],
+			},
+			"reference_name",
+			order_by="creation desc",
+		)
+		if not newer or newer in seen or len(seen) > MAX_RENAMES:
+			break
+		seen.add(newer)
+		name = newer
+	return name
+
+
 def _current_name(doc) -> str:
 	"""The job's name after the save. Another app's save hook may rename the job by its
 	title (`frappe.rename_doc` leaves `doc.name` as it was): then the job is found again
@@ -698,7 +728,7 @@ def _stage_counts(job: str, rows) -> tuple[dict, dict]:
 	read candidates."""
 	if not frappe.has_permission(JOB_APPLICANT, "read"):
 		return {}, {}
-	filters = [["job_title", "=", job], ["status", "not in", JOB_APPLICANT_CLOSED]]
+	filters = [["job_title", "=", job], ["status", "not in", closed_statuses()]]
 	counts = {
 		row.custom_nh_stage: row.count
 		for row in frappe.get_list(
@@ -877,6 +907,7 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 	offered = _offered(names) if frappe.has_permission(JOB_OFFER, "read") else None
 	managers = hiring_managers(names)
 	teams = _hiring_teams(jobs, managers)
+	closed = closed_statuses()
 
 	rows = []
 	for job in jobs:
@@ -897,9 +928,7 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 				"applied": sum(counts.values()) if can_read_applicants else None,
 				"active": _active(counts) if can_read_applicants else None,
 				"filled": counts.get(JOB_APPLICANT_HIRED, 0) if can_read_applicants else None,
-				"status_counts": {
-					status: n for status, n in counts.items() if status not in JOB_APPLICANT_CLOSED
-				}
+				"status_counts": {status: n for status, n in counts.items() if status not in closed}
 				if can_read_applicants
 				else None,
 				"new": new.get(job.name, 0) if can_read_applicants else None,
@@ -1067,7 +1096,8 @@ def _days_open(job: frappe._dict, current) -> int:
 
 
 def _active(counts: Counter) -> int:
-	return sum(n for status, n in counts.items() if status not in JOB_APPLICANT_CLOSED)
+	closed = closed_statuses()
+	return sum(n for status, n in counts.items() if status not in closed)
 
 
 def _new_applicants(job_names: list[str], current=None) -> dict[str, int]:

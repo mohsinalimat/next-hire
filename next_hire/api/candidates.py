@@ -22,7 +22,6 @@ from next_hire.constants import (
 	INTERVIEW,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_APPLICANT_REJECTED,
 	JOB_OFFER,
 	JOB_OFFER_AWAITING,
@@ -33,7 +32,7 @@ from next_hire.constants import (
 )
 from next_hire.email import send_template
 from next_hire.pipeline import email_context, job_stages, stage_interview
-from next_hire.settings import get_settings
+from next_hire.settings import closed_statuses, get_settings
 from next_hire.utils import (
 	COUNT,
 	MAX_LIST_ROWS,
@@ -213,13 +212,14 @@ def get_stages(
 			order_by=None,
 		)
 	}
+	closed = closed_statuses()
 	# Rejected candidates are out of the process, so their tab comes last.
 	options = applicant_status_options()
 	ordered = [status for status in options if status != JOB_APPLICANT_REJECTED]
 	ordered += [JOB_APPLICANT_REJECTED] if JOB_APPLICANT_REJECTED in options else []
 	return {
 		"stages": [{"status": status, "count": counts.get(status, 0)} for status in ordered],
-		"active": sum(n for status, n in counts.items() if status not in JOB_APPLICANT_CLOSED),
+		"active": sum(n for status, n in counts.items() if status not in closed),
 	}
 
 
@@ -389,7 +389,7 @@ def _list_filters(
 	elif not _filters_status(conditions) and not _searching(search):
 		# Without a status, the candidates still in the process. A search finds hired
 		# and rejected candidates too.
-		filters.append(["status", "not in", JOB_APPLICANT_CLOSED])
+		filters.append(["status", "not in", closed_statuses()])
 	if sbool(overdue):
 		filters.append(_overdue_filter(job))
 	return filters
@@ -766,11 +766,17 @@ def search_candidates(txt: str = "", limit: int = SEARCH_LIMIT) -> list[dict]:
 	A search matches the start of the name, email or ID, through their indexes. When
 	that finds too few, it also matches inside the name and email of the newest
 	SEARCH_RECENT candidates, so a surname finds recent candidates without reading
-	every row."""
+	every row.
+
+	The email goes only to users who may email candidates, as on the Candidate page and
+	the Calendar. For the others the search does not match on it either, so a typed
+	address cannot tell whether a candidate has it."""
 	frappe.has_permission(JOB_APPLICANT, "read", throw=True)
+	can_email = bool(frappe.has_permission(JOB_APPLICANT, "email"))
 	limit = min(max(cint(limit), 1), SEARCH_LIMIT)
-	filters = [["status", "not in", JOB_APPLICANT_CLOSED]]
+	filters = [["status", "not in", closed_statuses()]]
 	fields = ["name", "applicant_name", "email_id", "job_title"]
+	searched = ["applicant_name", "email_id"] if can_email else ["applicant_name"]
 	txt = (txt or "").strip()
 	if not txt:
 		rows = frappe.get_list(
@@ -783,15 +789,16 @@ def search_candidates(txt: str = "", limit: int = SEARCH_LIMIT) -> list[dict]:
 			fields=fields,
 			filters=filters,
 			or_filters=[
-				["applicant_name", "like", start],
-				["email_id", "like", start],
+				*([field, "like", start] for field in searched),
 				["name", "like", start],
 			],
 			order_by="creation desc",
 			limit=limit,
 		)
 		if len(rows) < limit:
-			rows += _search_recent(txt, filters, fields, limit - len(rows), [row.name for row in rows])
+			rows += _search_recent(
+				txt, filters, fields, searched, limit - len(rows), [row.name for row in rows]
+			)
 	titles = dict(
 		frappe.get_all(
 			JOB_OPENING,
@@ -804,15 +811,17 @@ def search_candidates(txt: str = "", limit: int = SEARCH_LIMIT) -> list[dict]:
 		{
 			"name": row.name,
 			"applicant_name": row.applicant_name or row.name,
-			"email": row.email_id,
+			"email": row.email_id if can_email else None,
 			"job_title": titles.get(row.job_title) or row.job_title,
 		}
 		for row in rows
 	]
 
 
-def _search_recent(txt: str, filters: list, fields: list, limit: int, skip: list[str]) -> list:
-	"""Candidates among the newest SEARCH_RECENT whose name or email has `txt` inside."""
+def _search_recent(
+	txt: str, filters: list, fields: list, searched: list[str], limit: int, skip: list[str]
+) -> list:
+	"""Candidates among the newest SEARCH_RECENT with `txt` inside one of the `searched` fields."""
 	oldest = frappe.db.get_all(
 		JOB_APPLICANT, fields=["creation"], order_by="creation desc", start=SEARCH_RECENT - 1, limit=1
 	)
@@ -825,7 +834,7 @@ def _search_recent(txt: str, filters: list, fields: list, limit: int, skip: list
 			["name", "not in", skip or [""]],
 			*([["creation", ">=", oldest[0].creation]] if oldest else []),
 		],
-		or_filters=[["applicant_name", "like", inside], ["email_id", "like", inside]],
+		or_filters=[[field, "like", inside] for field in searched],
 		order_by="creation desc",
 		limit=limit,
 	)
@@ -861,7 +870,7 @@ def get_top_matches(job: str | None = None, limit: int = TOP_MATCHES) -> dict:
 
 	filters = [
 		["job_title", "=", job],
-		["status", "not in", JOB_APPLICANT_CLOSED],
+		["status", "not in", closed_statuses()],
 		["custom_nh_match_details", "is", "set"],
 		["custom_nh_match_score", ">", 0],
 	]
@@ -926,7 +935,7 @@ def _newest_scored_job() -> str | None:
 		frappe.qb.from_(applicant)
 		.select(applicant.job_title)
 		.where(applicant.job_title.isin(readable))
-		.where(applicant.status.notin(JOB_APPLICANT_CLOSED))
+		.where(applicant.status.notin(closed_statuses()))
 		.where(applicant.custom_nh_match_details.isnotnull())
 		.where(applicant.custom_nh_match_score > 0)
 		.orderby(applicant.modified, order=Order.desc)

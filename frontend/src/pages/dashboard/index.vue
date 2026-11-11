@@ -13,7 +13,7 @@ import KpiTiles from "./components/KpiTiles.vue";
 import TimeToHireCard from "./components/TimeToHireCard.vue";
 import { DocType } from "../../constants";
 import { canReadAll } from "../../data/boot";
-import { fetchedAt, periodFromDays } from "./utils/api";
+import { fetchedAt, periodFromDays, useDashboardCall, type Summary } from "./utils/api";
 import { useQueryState } from "../../data/query";
 
 const rangeOptions = [
@@ -49,6 +49,7 @@ const reportCount = computed(
 		[show.funnel, show.hires, show.hires, show.hires, show.hireSources].filter(Boolean).length
 );
 
+const summary = useDashboardCall<Summary>("get_summary", () => ({ ...period.value }));
 const loadedAt = computed(() => fetchedAt("get_summary", { ...period.value }));
 const now = ref(Date.now());
 
@@ -57,7 +58,7 @@ onMounted(() => (timer = window.setInterval(() => (now.value = Date.now()), 60_0
 onUnmounted(() => window.clearInterval(timer));
 
 const updated = computed(() => {
-	if (loadedAt.value == null) return "updating";
+	if (loadedAt.value == null) return summary.error ? "could not update" : "updating";
 	const minutes = Math.floor((Math.max(now.value, loadedAt.value) - loadedAt.value) / 60_000);
 	if (minutes < 1) return "updated just now";
 	return `updated ${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
@@ -93,7 +94,7 @@ const updated = computed(() => {
 			</Dropdown>
 		</div>
 
-		<KpiTiles :period="period" :compare-label="selected.compare" />
+		<KpiTiles :summary="summary" :compare-label="selected.compare" />
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
 			<ApplicationsCard :period="period" :compare-label="selected.compare" />

@@ -9,6 +9,7 @@ from frappe.utils import flt, get_time, validate_url
 from next_hire.constants import (
 	AI_PROVIDER_ANTHROPIC,
 	AI_PROVIDER_OPENAI,
+	ALWAYS_CLOSED_STATUSES,
 	EMAIL_ACCOUNT,
 	JOB_APPLICANT,
 	SYSTEM_MANAGER,
@@ -30,6 +31,7 @@ AI_MATCH_FIELDS = (
 class NextHireSettings(Document):
 	def validate(self):
 		self.validate_assignment_status()
+		self.validate_closed_statuses()
 		self.validate_careers_site()
 		self.validate_email_account()
 		self.validate_scheduling_hours()
@@ -114,6 +116,30 @@ class NextHireSettings(Document):
 					frappe.bold(self.assignment_status), ", ".join(option for option in options if option)
 				)
 			)
+
+	def validate_closed_statuses(self):
+		"""The closed statuses are Job Applicant statuses, each once, in the order of the
+		status options. The always closed ones (`ALWAYS_CLOSED_STATUSES`) are not stored:
+		`settings.closed_statuses` adds them."""
+		options = [
+			option
+			for option in (frappe.get_meta(JOB_APPLICANT).get_options("status") or "").split("\n")
+			if option
+		]
+		picked = {line.strip() for line in (self.closed_statuses or "").splitlines() if line.strip()}
+		if unknown := sorted(picked - set(options)):
+			frappe.throw(
+				_("These are not Job Applicant statuses: {0}. Pick from: {1}").format(
+					", ".join(unknown), ", ".join(options)
+				),
+				title=_("Invalid closed status"),
+			)
+		self.closed_statuses = (
+			"\n".join(
+				option for option in options if option in picked and option not in ALWAYS_CLOSED_STATUSES
+			)
+			or None
+		)
 
 	def validate_scheduling_hours(self):
 		"""The scheduling day ends after it starts, with room for one start time."""

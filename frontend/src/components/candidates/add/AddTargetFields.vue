@@ -156,7 +156,9 @@ const OPEN_JOBS = JSON.stringify([["status", "=", "Open"]]);
 				@update:model-value="(value) => set('sendEmails', Boolean(value))"
 			/>
 			<span class="flex flex-col">
-				<span>Send the {{ stage?.stage ?? "stage" }} stage emails</span>
+				<span>{{
+					stage ? `Send the ${stage.stage} stage emails` : "Send the stage emails"
+				}}</span>
 				<span class="text-p-sm text-ink-gray-5">
 					{{
 						emails

@@ -36,7 +36,6 @@ from next_hire.constants import (
 	INTERVIEW_TYPE_PANEL,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
@@ -45,9 +44,10 @@ from next_hire.constants import (
 	STAFFING_PLAN_DETAIL,
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
+	STATUS_LOG,
 )
 from next_hire.email import can_send_email, send_template, template_sender
-from next_hire.settings import get_settings
+from next_hire.settings import closed_statuses, get_settings
 
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
 # Functions called with (applicant, stage_row, context) that return extra template values.
@@ -175,7 +175,7 @@ def validate_removed_stages(doc) -> None:
 		filters={
 			"job_title": doc.name,
 			"custom_nh_stage": ["in", removed],
-			"status": ["not in", JOB_APPLICANT_CLOSED],
+			"status": ["not in", closed_statuses()],
 		},
 		fields=["custom_nh_stage", {"COUNT": "*", "as": "count"}],
 		group_by="custom_nh_stage",
@@ -420,15 +420,17 @@ def start_assignment(doc) -> None:
 
 
 def on_applicant_trash(doc, method=None) -> None:
-	"""Delete the applicant's Stage Logs with them. The log is the applicant's own
-	history, and its link would otherwise stop the delete (also a personal data
-	deletion request). Runs before Frappe checks the links."""
+	"""Delete the applicant's Stage Logs and Status Logs with them. The logs are the
+	applicant's own history, and their link would otherwise stop the delete (also a
+	personal data deletion request). Runs before Frappe checks the links."""
 	frappe.db.delete(STAGE_LOG, {"applicant": doc.name})
+	frappe.db.delete(STATUS_LOG, {"applicant": doc.name})
 
 
 def on_applicant_update(doc, method=None) -> None:
-	"""Log the stage change and run its follow-ups. Runs after insert too, where
-	`has_value_changed` is always true."""
+	"""Log the status and stage changes, and run the stage change's follow-ups. Runs
+	after insert too, where `has_value_changed` is always true."""
+	_log_status_on_change(doc)
 	if not doc.has_value_changed("custom_nh_stage"):
 		return
 	before = doc.get_doc_before_save()
@@ -453,8 +455,9 @@ def create_stage_interview(doc, stage: str) -> str | None:
 
 	The Interview is stock HRMS: the stage's type, the candidate, the job, the
 	candidate's designation and the type's interviewers as the panel. It has no date
-	yet; scheduling it sets the date and time, so the required check is skipped for this
-	insert only. No Interview is made when the candidate already has an undecided or a
+	yet; scheduling it sets the date and time. The date and times are optional (setup.py),
+	so later saves work too, and this insert skips the mandatory check, so a field a site
+	makes mandatory cannot stop the move. No Interview is made when the candidate already has an undecided or a
 	submitted one of that type for the job: HRMS allows one submitted Interview per type.
 	"""
 	row = next((row for row in job_stages(doc.job_title) if row.stage == stage), None)
@@ -492,7 +495,8 @@ def create_stage_interview(doc, stage: str) -> str | None:
 		}
 	)
 	# A follow-up of a stage move the caller was allowed to make, which includes a
-	# candidate on the careers site (Guest) entering the job's first stages.
+	# candidate on the careers site (Guest) entering the job's first stages. A field a
+	# site makes mandatory on Interview must not stop the move or an application.
 	interview.flags.ignore_mandatory = True
 	interview.insert(ignore_permissions=True)
 	if frappe.request:
@@ -621,9 +625,56 @@ def send_stage_emails_now(applicant: str, stage: str) -> None:
 	_queue_stage_emails(doc, row)
 
 
+def _log_status_on_change(doc) -> None:
+	"""A Status Log row when the status changes, and a first row (no from_status) when
+	the applicant is created."""
+	if not doc.has_value_changed("status"):
+		return
+	before = doc.get_doc_before_save()
+	from_status = before.get("status") if before else None
+	if from_status == doc.status:
+		return
+	log_status_change(doc.name, from_status, doc.status, None if before else doc.creation)
+
+
+def log_status_change(
+	applicant: str, from_status: str | None, to_status: str | None, changed_on=None
+) -> None:
+	"""Add a Status Log row. The Job Applicant hooks call it on a save; call it after a
+	status write that skips the save (`frappe.db.set_value`), so the history keeps it."""
+	# A system record, as the Stage Log: the user changed the status, which they may do,
+	# but they cannot create Status Log rows by hand.
+	frappe.get_doc(
+		{
+			"doctype": STATUS_LOG,
+			"applicant": applicant,
+			"from_status": from_status,
+			"to_status": to_status,
+			"changed_by": frappe.session.user,
+			"changed_on": changed_on or now_datetime(),
+		}
+	).insert(ignore_permissions=True)
+
+
+def remember_applicant_status(doc, method=None) -> None:
+	"""Employee before insert: the status of the applicant hired, for `log_hired_status`."""
+	if doc.get("job_applicant"):
+		doc.flags.applicant_status = frappe.db.get_value(JOB_APPLICANT, doc.job_applicant, "status")
+
+
+def log_hired_status(doc, method=None) -> None:
+	"""Employee after insert: HRMS sets the hired applicant to Accepted with
+	`frappe.db.set_value` (`update_job_applicant_and_offer`), which skips the Job
+	Applicant hooks, so the change is logged here. Runs after HRMS's hook."""
+	before = doc.flags.applicant_status
+	if not before:
+		return
+	after = frappe.db.get_value(JOB_APPLICANT, doc.job_applicant, "status")
+	if after and after != before:
+		log_status_change(doc.job_applicant, before, after)
+
+
 def log_stage_change(doc, from_stage: str | None, to_stage: str | None) -> None:
-	# The log is a system record: the user moved the candidate, which they may do,
-	# but they cannot create Stage Log rows by hand.
 	frappe.get_doc(
 		{
 			"doctype": STAGE_LOG,
@@ -743,7 +794,7 @@ def send_overdue_reminders() -> None:
 					"job_title": job,
 					"custom_nh_stage": stage,
 					"custom_nh_stage_since": ["<", now - timedelta(days=days)],
-					"status": ["not in", JOB_APPLICANT_CLOSED],
+					"status": ["not in", closed_statuses()],
 				},
 				fields=["name", "custom_nh_stage_since"],
 				as_list=True,

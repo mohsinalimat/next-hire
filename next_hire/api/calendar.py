@@ -467,7 +467,7 @@ def get_schedule_options(applicant: str) -> dict:
 			if doc.job_title
 			else None,
 			"stage": doc.get("custom_nh_stage"),
-			"email": doc.email_id,
+			"email": doc.email_id if frappe.has_permission(JOB_APPLICANT, "email", doc=doc) else None,
 		},
 		"stages": stages,
 		"default_stage": _default_stage(

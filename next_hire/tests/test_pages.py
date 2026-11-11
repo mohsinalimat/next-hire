@@ -11,6 +11,7 @@ from next_hire import pipeline
 from next_hire.api import calendar, candidate, candidates, home, jobs
 from next_hire.constants import JOB_APPLICANT, JOB_OPENING
 from next_hire.matching import calculate_match
+from next_hire.patches import fill_status_log
 from next_hire.resume import find_skills
 from next_hire.settings import fresh_since
 from next_hire.tests.test_boot import make_user
@@ -337,7 +338,7 @@ class TestCandidateHelpers(IntegrationTestCase):
 		self.assertFalse(candidates._filters_status('[["status", "=", ""]]'))
 		self.assertFalse(candidates._filters_status(None))
 		filters = candidates._list_filters("nh-any-job", None, '[["status", "=", "Rejected"]]')
-		self.assertNotIn(["status", "not in", candidates.JOB_APPLICANT_CLOSED], filters)
+		self.assertNotIn(["status", "not in", candidates.closed_statuses()], filters)
 
 	def test_overdue_days_past_the_stage_limit(self):
 		now = datetime(2026, 10, 23, 12, 0)
@@ -355,11 +356,12 @@ class TestCandidateHelpers(IntegrationTestCase):
 		field = frappe.get_meta(JOB_APPLICANT).get_field("source_name")
 		self.assertTrue(field.ignore_user_permissions)
 
-	def test_version_changes_are_parsed(self):
-		data = '{"changed": [["status", "Open", "Hold"], ["notes", "", "x"], ["bad"]]}'
-		self.assertEqual(candidate._changed(data), [["status", "Open", "Hold"], ["notes", "", "x"]])
-		self.assertEqual(candidate._changed("not json"), [])
-		self.assertEqual(candidate._changed(None), [])
+	def test_version_status_changes_are_parsed(self):
+		# The Status Log backfill reads only real status changes from a Version row.
+		data = '{"changed": [["status", "Open", "Hold"], ["notes", "", "x"], ["status", "Hold", "Hold"], ["bad"]]}'
+		self.assertEqual(fill_status_log._status_changes(data), [("Open", "Hold")])
+		self.assertEqual(fill_status_log._status_changes("not json"), [])
+		self.assertEqual(fill_status_log._status_changes(None), [])
 
 	def test_ratings_are_stars_out_of_five(self):
 		self.assertEqual(candidate._stars(0.8), 4.0)

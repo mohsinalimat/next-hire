@@ -8,6 +8,7 @@
   "fresh_days",
   "candidates_column",
   "stage_email_mode",
+  "closed_statuses",
   "offers_section",
   "offer_expiry_days",
   "offers_column",
@@ -74,6 +75,12 @@
    "options": "Ask before sending\nSend automatically",
    "default": "Ask before sending",
    "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
+  },
+  {
+   "fieldname": "closed_statuses",
+   "fieldtype": "Small Text",
+   "label": "Closed Statuses",
+   "description": "Job Applicant statuses that also end a candidate's process, one per line. A candidate with a closed status is left out of the active counts and lists, the overdue reminders and match scoring. The statuses HRMS sets on hiring and rejection are always closed and are not listed here."
   },
   {
    "fieldname": "offers_section",
@@ -340,7 +347,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-05 12:00:00.000000",
+ "modified": "2026-11-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

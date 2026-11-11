@@ -85,11 +85,22 @@ watch(
 );
 const canAddCandidate = canCreate(DocType.JOB_APPLICANT);
 
+function moveTo(jobName: string) {
+	if (jobName !== name.value)
+		router.replace({ name: "Job", params: { name: jobName }, query: route.query });
+}
+
 function saved(savedName: string) {
-	if (savedName !== name.value)
-		router.replace({ name: "Job", params: { name: savedName }, query: route.query });
+	moveTo(savedName);
 	refreshAll();
 }
+
+// Another app may rename the job by its title a moment after a save. `get_job` then
+// answers for the new name, and the page follows, as it does for an old link.
+watch(
+	() => job.data?.name,
+	(jobName) => jobName && moveTo(jobName)
+);
 
 const title = computed(() => job.data?.title ?? name.value);
 const meta = computed(() => {

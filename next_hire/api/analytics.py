@@ -31,7 +31,6 @@ from next_hire.constants import (
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
 	JOB_APPLICANT,
-	JOB_APPLICANT_CLOSED,
 	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OFFER_ACCEPTED,
@@ -47,6 +46,7 @@ from next_hire.constants import (
 )
 from next_hire.next_hire.doctype.recruitment_funnel.recruitment_funnel import funnel_steps
 from next_hire.pipeline import ordered_stages
+from next_hire.settings import closed_statuses
 from next_hire.utils import COUNT, SUBMITTED, Period, as_list, check_read, opened_on, user_info
 
 # Names per `in` filter, so a large cohort stays a reasonable query.
@@ -488,12 +488,13 @@ def _stage_times(cohort, logs, pipelines, order, now) -> list[dict]:
 	or to now for the stage they are in. Against the stage's time limit (the average of
 	the jobs' limits for it)."""
 	spent = defaultdict(list)
+	closed = closed_statuses()
 	for row in cohort:
 		moves = logs.get(row.name, [])
 		for index, move in enumerate(moves):
 			if index + 1 < len(moves):
 				end = moves[index + 1].changed_on
-			elif row.status not in JOB_APPLICANT_CLOSED and move.to_stage == row.custom_nh_stage:
+			elif row.status not in closed and move.to_stage == row.custom_nh_stage:
 				end = now
 			else:
 				continue
@@ -526,7 +527,7 @@ def _overdue_by_job(job_names: list[str], now) -> Counter:
 	query = frappe.qb.get_query(
 		JOB_APPLICANT,
 		fields=["job_title", COUNT],
-		filters=[["status", "not in", JOB_APPLICANT_CLOSED]],
+		filters=[["status", "not in", closed_statuses()]],
 		ignore_permissions=False,
 	)
 	return Counter(
@@ -543,7 +544,7 @@ def _active_by_job(job_names: list[str]) -> Counter:
 		for row in frappe.get_list(
 			JOB_APPLICANT,
 			fields=["job_title", COUNT],
-			filters=[["job_title", "in", names], ["status", "not in", JOB_APPLICANT_CLOSED]],
+			filters=[["job_title", "in", names], ["status", "not in", closed_statuses()]],
 			group_by="job_title",
 			order_by=None,
 		):
@@ -776,7 +777,7 @@ def _slowest_roles(jobs: list[frappe._dict], current) -> list[dict]:
 			fields=["job_title", "custom_nh_stage", COUNT],
 			filters=[
 				["job_title", "in", chunk],
-				["status", "not in", JOB_APPLICANT_CLOSED],
+				["status", "not in", closed_statuses()],
 				["custom_nh_stage", "is", "set"],
 			],
 			group_by="job_title, custom_nh_stage",

@@ -6,7 +6,7 @@ from urllib.parse import quote
 import frappe
 from frappe.utils import cint, now_datetime
 
-from next_hire.constants import NEXT_HIRE_SETTINGS
+from next_hire.constants import ALWAYS_CLOSED_STATUSES, NEXT_HIRE_SETTINGS
 
 # Monday is 0. Saturday and Sunday do not count as working days.
 WEEKEND = (5, 6)
@@ -14,6 +14,16 @@ WEEKEND = (5, 6)
 
 def get_settings():
 	return frappe.get_cached_doc(NEXT_HIRE_SETTINGS)
+
+
+def closed_statuses() -> tuple[str, ...]:
+	"""The Job Applicant statuses that end a candidate's process: the always closed ones,
+	which are not stored, and those picked in Next Hire Settings (`closed_statuses`).
+	Every other status is active."""
+	picked = (get_settings().closed_statuses or "").splitlines()
+	return ALWAYS_CLOSED_STATUSES + tuple(
+		status for status in picked if status and status not in ALWAYS_CLOSED_STATUSES
+	)
 
 
 def fresh_since(now: datetime | None = None) -> datetime | None:
