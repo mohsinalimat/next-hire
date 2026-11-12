@@ -134,7 +134,7 @@ def get_people_by_email(emails: str | list) -> dict[str, dict]:
 
 def people_by_email(emails) -> dict[str, dict]:
 	"""The name and photo behind each Team address: a User (by ID or email), else an
-	Employee (by company email), for users who may read Employee. An
+	Employee (by company email) the user may read, user permissions included. An
 	address that is neither is left out. Users: only names and photos, read without
 	permissions, as Desk shows them. Personal and preferred emails are not matched: they
 	would tell whether a private address belongs to an employee."""
@@ -157,7 +157,7 @@ def people_by_email(emails) -> dict[str, dict]:
 			}
 	missing = list(emails - set(found))
 	if missing and frappe.has_permission(EMPLOYEE, "read"):
-		for row in frappe.get_all(
+		for row in frappe.get_list(
 			EMPLOYEE,
 			fields=["employee_name", "image", "designation", "company_email"],
 			filters={"company_email": ["in", missing]},

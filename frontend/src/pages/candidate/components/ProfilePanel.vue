@@ -170,6 +170,8 @@ const owner = computed<Row>(() => ({
 				doctype: LinkDocType.USER,
 				valueLabel: candidate.value.assignee?.full_name,
 				valueImage: candidate.value.assignee?.image,
+				// Desk users only (`search_users`), the hiring team first.
+				hiringFirst: true,
 				save: (user) =>
 					call("next_hire.api.candidate.set_owner", {
 						name: candidate.value.name,
