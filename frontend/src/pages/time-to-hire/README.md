@@ -10,7 +10,7 @@ The numbers come from `next_hire/api/analytics.py`, one endpoint per page, read 
 
 ## Page
 
-`analytics.get_time_to_hire(from_date, to_date, department, hiring_manager)`. Time to hire is the days from the application to joining; time to fill, from the job's posted date to joining.
+`analytics.get_time_to_hire(from_date, to_date, department, hiring_manager)`. The server keeps the result for 10 minutes per user and filters, so a change can take that long to show. Time to hire is the days from the application to joining; time to fill, from the job's posted date to joining.
 
 - Tiles: Avg. and Median time to hire, Avg. time to fill (each against the period before; fewer days is green), Offer acceptance (accepted of the offers answered in the period) and Hires in period.
 - Time to hire trend: the average and the median per week over the last 13 weeks, and the target as a flat line.

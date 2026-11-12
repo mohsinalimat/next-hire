@@ -59,11 +59,15 @@ PROMPT_VERSION = 3
 TIMEOUT = 120
 ATTEMPTS = 3
 MAX_WAIT = 30
-# Room for Claude's thinking and the answer. Thinking is always on in the newest models.
-MAX_TOKENS = 16000
-# Claude models that accept `fallbacks: "default"`: when a safety classifier declines the
-# request, the API runs it again on Anthropic's recommended fallback model.
-FALLBACK_MODELS = ("claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
+# Room for Claude's thinking and the answer (`ai_max_tokens` in Next Hire Settings; this
+# when it is empty). Thinking is always on in the newest models and counts toward it; only
+# the tokens used are billed. The request streams, which the SDK needs above about 16000.
+DEFAULT_MAX_TOKENS = 64000
+MAX_TOKENS_LIMIT = 128000
+# The Claude models that accept `fallbacks: "default"`. It is not a cheaper model: only
+# when a safety classifier declines a request does the API run it again, on the model
+# Anthropic picks for that kind of refusal. Cost follows the Model in Settings.
+REFUSAL_FALLBACK_MODELS = ("claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # The longest text sent for one field. A resume is a few pages.
 MAX_VALUE_LENGTH = 20_000
@@ -358,9 +362,15 @@ def ai_settings() -> frappe._dict | None:
 		model=settings.ai_model.strip(),
 		api_key=settings.get_password("ai_api_key", raise_exception=False) or None,
 		weight=flt(settings.ai_match_weight),
+		max_tokens=max_tokens(settings.ai_max_tokens),
 		job_fields=field_list(settings.ai_job_fields),
 		candidate_fields=field_list(settings.ai_candidate_fields),
 	)
+
+
+def max_tokens(value: int | None) -> int:
+	"""The output cap of a Claude request: the setting, within the API's limit, or the default."""
+	return min(cint(value), MAX_TOKENS_LIMIT) if cint(value) > 0 else DEFAULT_MAX_TOKENS
 
 
 def field_list(text: str | None) -> list[str]:
@@ -462,17 +472,19 @@ def _complete_anthropic(settings, system: str, prompt: str, schema: dict, attemp
 	client = anthropic.Anthropic(api_key=settings.api_key, timeout=TIMEOUT, max_retries=attempts - 1)
 	request = {
 		"model": settings.model,
-		"max_tokens": MAX_TOKENS,
+		"max_tokens": settings.get("max_tokens") or DEFAULT_MAX_TOKENS,
 		"messages": [{"role": "user", "content": prompt}],
 		"output_config": {"format": {"type": "json_schema", "schema": schema}},
 	}
 	if system:
 		request["system"] = system
 	try:
-		if settings.model in FALLBACK_MODELS:
-			response = client.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **request)
+		if settings.model in REFUSAL_FALLBACK_MODELS:
+			stream = client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **request)
 		else:
-			response = client.messages.create(**request)
+			stream = client.messages.stream(**request)
+		with stream as events:
+			response = events.get_final_message()
 	except anthropic.APIStatusError as error:
 		raise AIMatchError(_("Claude answered {0}: {1}").format(error.status_code, error.message)) from error
 	except anthropic.APIConnectionError as error:
@@ -482,7 +494,10 @@ def _complete_anthropic(settings, system: str, prompt: str, schema: dict, attemp
 		category = getattr(getattr(response, "stop_details", None), "category", None)
 		raise ValueError(f"Claude declined to score this candidate ({category or 'no category'})")
 	if response.stop_reason == "max_tokens":
-		raise ValueError("Claude stopped before its answer was complete")
+		raise ValueError(
+			f"Claude stopped at {settings.get('max_tokens') or DEFAULT_MAX_TOKENS} tokens, before its "
+			"answer was complete: raise Max Tokens in Settings, Match scoring"
+		)
 	return "".join(block.text for block in response.content if block.type == "text")
 
 

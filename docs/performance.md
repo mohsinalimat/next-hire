@@ -79,6 +79,7 @@ Add an index only for a query that runs on every page load, and check with `EXPL
 ### Cache and refresh
 
 - `useCachedCall` (`src/data/call.ts`) shows the last answer for the same params at once and refreshes it in the background (stale while revalidate). The cache is in memory, at most 50 answers.
+- The Analytics endpoints (`api/analytics.py`) keep their result in Redis for 10 minutes per user and filters (Frappe's `redis_cache`). The read check (`requires_read`) runs before the cache on every call.
 - A watcher that sends a request watches a string or another plain value, never a new array or object. Those count as a change on every run, so every URL change would send the request again.
 - Search inputs wait 250 to 300 ms after typing before they send a request.
 - URL writes in the same tick are merged into one `router.replace` (`src/data/query.ts`).
