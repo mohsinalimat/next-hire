@@ -22,8 +22,14 @@ def make_user(email: str, roles: list[str]) -> str:
 	return email
 
 
-def permitted(user: str, ptype: str) -> list[str]:
-	return [doctype for doctype in APP_DOCTYPES if frappe.has_permission(doctype, ptype, user=user)]
+def permitted(user: str, ptype: str) -> set[str]:
+	# Frappe's boot lists leave Single doctypes out of can_create: a Single is never created.
+	return {
+		doctype
+		for doctype in APP_DOCTYPES
+		if frappe.has_permission(doctype, ptype, user=user)
+		and not (ptype == "create" and frappe.get_meta(doctype).issingle)
+	}
 
 
 class TestBoot(IntegrationTestCase):
@@ -47,9 +53,10 @@ class TestBoot(IntegrationTestCase):
 			user = make_user(email, roles)
 			with set_user(user):
 				boot = get_boot()
-			self.assertEqual(boot["can_read"], permitted(user, "read"), email)
-			self.assertEqual(boot["can_write"], permitted(user, "write"), email)
-			self.assertEqual(boot["can_create"], permitted(user, "create"), email)
+			for ptype in ("read", "write", "create", "delete"):
+				self.assertEqual(
+					set(boot[f"can_{ptype}"]) & set(APP_DOCTYPES), permitted(user, ptype), f"{email} {ptype}"
+				)
 
 	def test_interviewer_has_app_access(self):
 		user = make_user("nh-interviewer@example.com", ["Interviewer"])

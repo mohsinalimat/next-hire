@@ -51,6 +51,7 @@ function valuesOf(data: ScoringState | null): ScoringValues {
 		weight: data?.weight || 1,
 		api_key: "",
 		daily_limit: data?.daily_limit ?? null,
+		max_tokens: data?.max_tokens ?? null,
 		job_fields: [...(data?.job_fields ?? [])],
 		candidate_fields: [...(data?.candidate_fields ?? [])],
 	};
@@ -287,6 +288,23 @@ async function save() {
 							@update:model-value="
 								(text: string) =>
 									(form.daily_limit = text === '' ? null : Math.max(0, Math.floor(Number(text))) || null)
+							"
+						/>
+					</SettingsField>
+					<SettingsField
+						v-if="isClaude"
+						label="Max tokens"
+						description="The most tokens Claude may use per candidate, its thinking included, up to 128000. Only the tokens used are billed."
+					>
+						<TextInput
+							:model-value="form.max_tokens ?? ''"
+							type="number"
+							min="1"
+							max="128000"
+							:disabled="!canWrite"
+							@update:model-value="
+								(text: string) =>
+									(form.max_tokens = text === '' ? null : Math.min(128000, Math.max(0, Math.floor(Number(text)))) || null)
 							"
 						/>
 					</SettingsField>

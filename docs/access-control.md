@@ -13,10 +13,11 @@ Next Hire uses the standard Frappe doctype permissions. It has no role map of it
 | `can_read` | The doctypes in `APP_DOCTYPES` (in `next_hire/constants.py`) that the user can read |
 | `can_write` | The doctypes in `APP_DOCTYPES` that the user can change |
 | `can_create` | The doctypes in `APP_DOCTYPES` that the user can create |
-| `frappe_appointment` | True when frappe_appointment is installed. With it, `can_read`, `can_write` and `can_create` also list its Appointment Group and User Appointment Availability, by its own permissions: Appointment Manager or System Manager for appointment groups, anyone for their own availability. Next Hire adds no permissions for them; the Administrator gives HR the Appointment Manager role |
+| `can_delete`, `can_submit`, `can_cancel` | The doctypes in `APP_DOCTYPES` that the user can delete, submit or cancel (Setup's record dialog and bulk actions) |
+| `frappe_appointment` | True when frappe_appointment is installed. With it, the `can_*` lists also list its Appointment Group and User Appointment Availability, by its own permissions: Appointment Manager or System Manager for appointment groups, anyone for their own availability. Next Hire adds no permissions for them; the Administrator gives HR the Appointment Manager role |
 | `time_zone` | The site's time zone (System Settings). Interview dates and times are in it, so the frontend reads "now" on that clock (`siteNow` in `data/format.ts`) |
 
-`frappe.has_permission` builds the lists, so they follow the role permissions, user permissions and permission hooks on each doctype.
+The lists are Frappe's own boot lists (`frappe.get_user()`, the ones Desk's boot sends), cut down to the app's doctypes. They follow the role permissions and shared documents. Frappe leaves Single doctypes out of `can_create`, and Next Hire Settings is never created from the app. Its `can_submit` and `can_cancel` can list a doctype that is not submittable; the frontend offers Submit and Cancel only on submittable doctypes.
 
 The dev server serves the page without Frappe. `main.ts` gets the same data from `get_context_for_dev`. It works only in developer mode, and it applies the same app access check as the page. A guest gets the guest boot data, so the app can send them to login. A user without app access gets a PermissionError: `main.ts` marks the app as denied (`denyAppAccess` in `data/boot.ts`), and `App.vue` shows "No-Access"
 
