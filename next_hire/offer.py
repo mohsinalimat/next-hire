@@ -61,8 +61,7 @@ def existing_offer(
 	}
 	if exclude:
 		filters["name"] = ["!=", exclude]
-	rows = frappe.get_all(JOB_OFFER, filters=filters, fields=OFFER_FIELDS, order_by="creation desc", limit=1)
-	return rows[0] if rows else None
+	return frappe.db.get_value(JOB_OFFER, filters, OFFER_FIELDS, as_dict=True, order_by="creation desc")
 
 
 def validate_job_offer(doc, method=None) -> None:
