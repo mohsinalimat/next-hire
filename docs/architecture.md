@@ -44,7 +44,8 @@ Put an endpoint's queries and calculations in its own API file, below the endpoi
 | `next_hire/api/account.py` | The Account panels of Settings, for the signed-in user only: `get_profile` and `save_profile` (first and last name, phone, photo on their User), `get_notifications` and `save_notifications` (their Notification Settings) |
 | `next_hire/api/settings.py` | Settings dialog: `get_settings` (with the stage count, not the stages, and the readable record types), `get_stages` (a page of Interview Stages, 20 by default, searched by name), `save_settings` (Next Hire Settings, and the HRMS interview and feedback reminders in HR Settings) and `save_funnel` |
 | `next_hire/next_hire/doctype/` | Next Hire's own doctypes. See [Doctypes and custom fields](#doctypes-and-custom-fields) |
-| `next_hire/setup.py` | The custom fields on HRMS doctypes. `after_install` and `after_migrate` create or update them |
+| `next_hire/custom_fields.json` | The custom fields on Frappe and HRMS doctypes |
+| `next_hire/setup.py` | Reads `custom_fields.json` and adds its rules. `after_install` and `after_migrate` create or update the fields |
 | `next_hire/referrals.py` | A Job Applicant created with Source Employee Referral and a referrer (Source Name, as a referral link sets it) gets an HRMS Employee Referral, filled from the application and linked as `employee_referral` (an earlier one for the same email is linked again). It stays a draft: anyone can name any employee in a link, so HR confirms the referral and submits it before the bonus counts. A referral that cannot be made is logged, never stopping the application |
 | `next_hire/pipeline.py` | Stages: validation, the Stage Log, the stage's Interview, stage emails, the `next_hire_stage_changed` hook, the Desk stage filter (`stage_query`) and the daily overdue reminder |
 | `next_hire/resume.py` | Reads the resume, finds skills, and stores the match. Runs in the background. `resume_fields` reads the contact details and the name for Add candidate; apps add parsers through the `next_hire_resume_parsers` hook |
@@ -169,7 +170,7 @@ Next Hire's own doctypes, in the module Next Hire:
 
 A property setter makes the stock Job Opening `staffing_plan` editable. HRMS still fills it from the company and designation when it is empty; a plan HR picks must be a submitted plan of the job's company with a row for its designation, and its planned openings come from that row (`pipeline.validate_staffing_plan`).
 
-Custom fields (`next_hire/setup.py`). All are editable after submit, for sites that make these doctypes submittable. Sites often give Guest read on Job Opening for a job board, so the job's pipeline (with each stage's team), reminder template and hiring manager are on permission level 1. `setup.py` adds level-1 rules on Job Opening for System Manager, HR Manager and HR User (read and write) and Interviewer (read), when the role has none yet.
+Custom fields (`next_hire/custom_fields.json`, created by `setup.py`). All are editable after submit, for sites that make these doctypes submittable. Sites often give Guest read on Job Opening for a job board, so the job's pipeline (with each stage's team), reminder template and hiring manager are on permission level 1. `setup.py` adds level-1 rules on Job Opening for System Manager, HR Manager and HR User (read and write) and Interviewer (read), when the role has none yet.
 
 | Doctype | Fields |
 |---|---|
