@@ -38,6 +38,7 @@ from next_hire.constants import (
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
 	SYSTEM_MANAGER,
+	SYSTEM_USER,
 	TODO,
 	TODO_OPEN,
 	USER,
@@ -216,8 +217,11 @@ def set_owner(name: str, user: str | None = None) -> dict | None:
 	# A user ID only: a filter list here would match users by pattern.
 	if user is not None and not isinstance(user, str):
 		frappe.throw(_("Pick one user"), frappe.ValidationError)
-	if user and not frappe.db.exists(USER, {"name": user, "enabled": 1}):
-		frappe.throw(_("User {0} does not exist or is disabled").format(user))
+	if user and not frappe.db.exists(USER, {"name": user, "enabled": 1, "user_type": SYSTEM_USER}):
+		frappe.throw(_("User {0} does not exist, is disabled or is not a desk user").format(user))
+	# Frappe's assign_to shares the candidate with an assignee who cannot read it so we will refuse instead.
+	if user and not frappe.has_permission(JOB_APPLICANT, "read", doc=name, user=user):
+		frappe.throw(_("{0} cannot see this candidate").format(user), frappe.PermissionError)
 	from frappe.desk.form.assign_to import add, remove
 
 	current = frappe.get_all(
@@ -708,7 +712,7 @@ def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:
 				"reference_name": name,
 				"communication_type": "Communication",
 			},
-			order_by="communication_date desc, name desc",
+			order_by="communication_date desc",
 			limit=limit,
 			start=offset,
 		)
