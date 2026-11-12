@@ -11,15 +11,18 @@ from datetime import date, timedelta
 
 import frappe
 from frappe import _
+from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, getdate, now_datetime, strip_html, today
 
 from next_hire.constants import (
+	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
 	HIRING_DOCTYPES,
 	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
+	INTERVIEW_DETAIL,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
@@ -64,9 +67,11 @@ INTERVIEW_RANGES = ("today", "week", "past", "day")
 MAX_INTERVIEW_ROWS = 20
 # Evaluations and pending feedback look at interviews held in the last this many days.
 REVIEW_WINDOW_DAYS = 30
-# Interviews read for those two cards. Far more than a team holds in the window.
+# Interviews read for Pending feedback. Far more than a team holds in the window.
 MAX_REVIEW_INTERVIEWS = 500
-MAX_EVALUATION_ROWS = 30
+# Evaluations the Home card loads at a time, and its tabs.
+EVALUATION_PAGE = 5
+EVALUATION_TABS = ("all", "waiting", "ready")
 OFFER_HISTORY_DAYS = 90
 FEEDBACK_HISTORY_DAYS = 90
 MAX_OUT_OF_OFFICE_PEOPLE = 5
@@ -440,30 +445,87 @@ def get_pending_feedback(limit: int = 5) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def get_evaluations() -> dict:
-	"""Interviews that took place and wait for a decision, with how much of the panel
-	has submitted feedback. The newest first."""
+def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int = 0) -> dict:
+	"""One page of the interviews that took place and wait for a decision, with how much
+	of the panel has submitted feedback. The newest first. `tab` is "all", "waiting"
+	(feedback still due) or "ready" (the whole panel is in). The tab and the page are
+	applied in the query, so only the rows of the page are read."""
 	check_read(INTERVIEW)
-	interviews = _held_interviews()
-	names = [row.name for row in interviews]
+	if tab not in EVALUATION_TABS:
+		frappe.throw(_("Unknown evaluations tab: {0}").format(tab))
+	size = page_size(limit)
+	now = now_datetime()
+	current = now.date()
+	window = Period(current - timedelta(days=REVIEW_WINDOW_DAYS - 1), current)
+	interview = frappe.qb.DocType(INTERVIEW)
+	ended = (interview.scheduled_on < current) | (
+		(interview.scheduled_on == current) & (interview.to_time <= now.strftime("%H:%M:%S"))
+	)
+	tab_filter = []
+	if tab == "ready":
+		tab_filter = [interview.name.isin(_ready_interviews(window))]
+	elif tab == "waiting":
+		tab_filter = [interview.name.notin(_ready_interviews(window))]
+	interviews = frappe.get_list(
+		INTERVIEW,
+		fields=_INTERVIEW_FIELDS,
+		filters=[
+			window.date_filter("scheduled_on"),
+			["status", "in", INTERVIEW_UNDECIDED],
+			NOT_CANCELLED,
+			ended,
+			*_interview_scope(),
+			*tab_filter,
+		],
+		order_by="scheduled_on desc, to_time desc, name desc",
+		limit_start=max(cint(offset), 0),
+		# One more than the page, to know whether another page follows.
+		limit_page_length=size + 1,
+	)
+	page = interviews[:size]
+	names = [row.name for row in page]
 	submitted = submitted_feedback(names)
 	panels = interview_panels(names)
-
-	rows = []
-	for row in reversed(interviews):
-		panel = panels.get(row.name, [])
-		rows.append(
+	return {
+		"rows": [
 			{
 				**_interview_row(row),
-				"panel": len(panel),
-				"submitted": sum(1 for interviewer in panel if (row.name, interviewer) in submitted),
+				"panel": len(panels.get(row.name, [])),
+				"submitted": sum(
+					1 for interviewer in panels.get(row.name, []) if (row.name, interviewer) in submitted
+				),
 			}
-		)
-	ready = [row for row in rows if row["panel"] and row["submitted"] >= row["panel"]]
-	return {
-		"counts": {"all": len(rows), "waiting": len(rows) - len(ready), "ready": len(ready)},
-		"rows": rows[:MAX_EVALUATION_ROWS],
+			for row in page
+		],
+		"has_more": len(interviews) > size,
 	}
+
+
+def _ready_interviews(window: Period):
+	"""A subquery of the interviews in the window whose whole panel has submitted feedback.
+	Read without permissions: it only narrows the permitted list of `get_evaluations`."""
+	detail = frappe.qb.DocType(INTERVIEW_DETAIL)
+	feedback = frappe.qb.DocType(INTERVIEW_FEEDBACK)
+	held = frappe.qb.DocType(INTERVIEW).as_("held")
+	return (
+		frappe.qb.from_(detail)
+		.join(held)
+		.on(held.name == detail.parent)
+		.left_join(feedback)
+		.on(
+			(feedback.interview == detail.parent)
+			& (feedback.interviewer == detail.interviewer)
+			& (feedback.docstatus == DOCSTATUS_SUBMITTED)
+		)
+		.select(detail.parent)
+		.where(
+			(detail.parenttype == INTERVIEW)
+			& detail.interviewer.isnotnull()
+			& held.scheduled_on.between(window.start, window.end)
+		)
+		.groupby(detail.parent)
+		.having(Count(feedback.interviewer).distinct() == Count(detail.interviewer).distinct())
+	)
 
 
 @frappe.whitelist(methods=["GET"])

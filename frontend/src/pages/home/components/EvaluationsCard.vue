@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Badge, Button, TabButtons } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type Evaluations } from "../utils/api";
+import { type Evaluations } from "../utils/api";
+import { usePagedCall } from "../../../data/paged";
 import { evaluationRoute } from "../utils/routes";
 import { useQueryState } from "../../../data/query";
 
 type Row = Evaluations["rows"][number];
-
-const evaluations = useHomeCall<Evaluations>("get_evaluations");
 
 const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all", [
 	"all",
@@ -24,15 +23,17 @@ const tabs = [
 	{ label: "Ready to decide", value: "ready" },
 ];
 
+const PAGE = 5;
+const evaluations = usePagedCall<Evaluations>(
+	"next_hire.api.home.get_evaluations",
+	() => ({ tab: filter.value }),
+	ref(PAGE)
+);
+const rows = computed(() => evaluations.data?.rows ?? []);
+
 function isReady(row: Row): boolean {
 	return row.panel > 0 && row.submitted >= row.panel;
 }
-
-const rows = computed(() =>
-	(evaluations.data?.rows ?? []).filter(
-		(row) => filter.value === "all" || (filter.value === "ready") === isReady(row)
-	)
-);
 
 const emptyText = computed(() =>
 	filter.value === "ready"
@@ -62,7 +63,7 @@ const emptyText = computed(() =>
 			:description="emptyText.description"
 		>
 			<template #skeleton><SkeletonList :rows="5" lead="avatar" /></template>
-			<div class="flex flex-col">
+			<div class="flex max-h-80 flex-col overflow-y-auto">
 				<div
 					v-for="row in rows"
 					:key="row.name"
@@ -95,6 +96,14 @@ const emptyText = computed(() =>
 					<Badge v-else-if="!row.panel" label="No panel" />
 					<Badge v-else theme="amber" label="Waiting for panel" />
 				</div>
+				<Button
+					v-if="evaluations.hasMore"
+					variant="ghost"
+					label="Load more"
+					class="m-2 self-start"
+					:loading="evaluations.loadingMore"
+					@click="evaluations.loadMore()"
+				/>
 			</div>
 		</DataState>
 	</SectionCard>

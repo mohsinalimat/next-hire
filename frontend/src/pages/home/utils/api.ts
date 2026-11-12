@@ -112,8 +112,8 @@ export type PendingFeedback = {
 };
 
 export type Evaluations = {
-  counts: { all: number; waiting: number; ready: number };
   rows: (InterviewRow & { panel: number; submitted: number })[];
+  has_more: boolean;
 };
 
 export type TimeOff = {
