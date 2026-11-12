@@ -10,7 +10,7 @@ The numbers come from `next_hire/api/analytics.py`, one endpoint per page, read 
 
 ## Page
 
-`analytics.get_candidate_sources(from_date, to_date, department, hiring_manager)`. A candidate's source is their Source, else their UTM source (as on the Dashboard), else "Not set". The 5 largest sources show by name, the rest as Other; each source keeps one color on the page (Other and Not set in gray).
+`analytics.get_candidate_sources(from_date, to_date, department, hiring_manager)`. The server keeps the result for 10 minutes per user and filters, so a change can take that long to show. A candidate's source is their Source, else their UTM source (as on the Dashboard), else "Not set". The 5 largest sources show by name, the rest as Other; each source keeps one color on the page (Other and Not set in gray).
 
 - Tiles: Applicants and Hires (with the change against the period before), Best hire rate (the source with the highest share of its applicants hired, among sources with 5 applicants or more), Avg. match (the resume match of the applicants) and Fastest source (the lowest average time to hire). The board's cost tiles and column are left out: Next Hire records no cost per source.
 - Applicants and hires by source: two bars of 100%, each source's share of applicants and of hires, then a row per source with both shares and the gap in points (green when a source brings more hires than applicants), and a note on the source that does best.
