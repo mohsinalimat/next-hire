@@ -45,6 +45,7 @@
   "ai_column",
   "ai_match_weight",
   "ai_daily_limit",
+  "ai_max_tokens",
   "ai_data_section",
   "ai_job_fields",
   "ai_data_column",
@@ -321,6 +322,15 @@
    "description": "The most calls to the model in a day, over every job. Reused answers and retries of a failed call do not count. Empty or 0 means no limit."
   },
   {
+   "fieldname": "ai_max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens",
+   "default": "64000",
+   "non_negative": 1,
+   "depends_on": "eval:doc.ai_match && doc.ai_provider == 'Anthropic'",
+   "description": "The most tokens Claude may use for its thinking and its answer, per candidate, up to 128000. Only the tokens used are billed. Raise it when a score fails with \"Claude stopped\"."
+  },
+  {
    "fieldname": "ai_data_section",
    "fieldtype": "Section Break",
    "label": "Data Sent",
@@ -347,7 +357,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-11 12:00:00.000000",
+ "modified": "2026-11-12 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

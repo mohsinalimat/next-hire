@@ -944,7 +944,7 @@ def _rows(jobs: list[frappe._dict], current) -> list[dict]:
 
 
 def hiring_managers(job_names: list[str]) -> dict[str, list[dict]]:
-	"""Each job's hiring managers in order, with their name, photo and designation.
+	"""Each job's hiring managers, with their name, photo and designation.
 	They are on permission level 1, so a user who cannot read it gets none."""
 	meta = frappe.get_meta(JOB_OPENING)
 	field = meta.get_field(HIRING_MANAGERS_FIELD)
@@ -958,14 +958,12 @@ def hiring_managers(job_names: list[str]) -> dict[str, list[dict]]:
 			"parenttype": JOB_OPENING,
 			"parentfield": HIRING_MANAGERS_FIELD,
 		},
-		order_by="idx asc",
 	)
 	people = user_info(row.user for row in rows)
 	managers = defaultdict(list)
 	for row in rows:
-		managers[row.parent].append(
-			people.get(row.user) or {"user": row.user, "full_name": row.user, "image": None}
-		)
+		if person := people.get(row.user):
+			managers[row.parent].append(person)
 	return managers
 
 

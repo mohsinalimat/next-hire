@@ -10,7 +10,7 @@ The numbers come from `next_hire/api/analytics.py`, one endpoint per page, read 
 
 ## Page
 
-`analytics.get_job_pipeline(from_date, to_date, department, hiring_manager)`.
+`analytics.get_job_pipeline(from_date, to_date, department, hiring_manager)`. The server keeps the result for 10 minutes per user and filters, so a change can take that long to show.
 
 - Tiles: Open jobs (and how many were posted in the last 30 days), Active candidates (in the process now, and how many applied in the period), Avg. days open (against the target), Overdue candidates (past their stage's time limit) and Offers out (offers of the period, and how many wait for an answer; a dash with "Not available to you" when the user cannot read Job Offer). Job Offer links only the candidate, so offers are matched to jobs through their candidates.
 - Pipeline by stage: Applied, every stage the open jobs use (in the Interview Stage order) and Hired, each with its bar and the conversion from the step before; across jobs a candidate counts for every stage up to the furthest one they reached, so it only goes down. Under it, the biggest drop.

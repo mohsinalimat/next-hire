@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt, get_time, validate_url
+from frappe.utils import cint, flt, get_time, validate_url
 
 from next_hire.constants import (
 	AI_PROVIDER_ANTHROPIC,
@@ -43,9 +43,10 @@ class NextHireSettings(Document):
 	def validate_ai_match(self):
 		"""An OpenAI-compatible API has an http or https address, kept without a trailing
 		slash. A model (and, for Anthropic, an API key) is set while scoring with AI is on.
-		The weight is above 0 (`calculate_match` reads 0 as 1). Each field sent is one that
+		The weight is above 0 (`calculate_match` reads 0 as 1). Max Tokens is within the
+		API's limit (empty or 0 uses `ai.DEFAULT_MAX_TOKENS`). Each field sent is one that
 		may be sent (`ai.sendable_fields`)."""
-		from next_hire.ai import SETTINGS_FIELDS, field_list, sendable_fields
+		from next_hire.ai import MAX_TOKENS_LIMIT, SETTINGS_FIELDS, field_list, sendable_fields
 
 		self.ai_provider = self.ai_provider or AI_PROVIDER_ANTHROPIC
 		url = (self.ai_base_url or "").strip().rstrip("/")
@@ -62,6 +63,8 @@ class NextHireSettings(Document):
 				frappe.throw(_("Set the API Key of your Anthropic account before turning on scoring with AI"))
 		if flt(self.ai_match_weight) <= 0:
 			self.ai_match_weight = 1
+		if cint(self.ai_max_tokens) > MAX_TOKENS_LIMIT:
+			frappe.throw(_("Max Tokens can be at most {0}").format(MAX_TOKENS_LIMIT))
 		for doctype, settings_field in SETTINGS_FIELDS.items():
 			# A field the site no longer has is dropped; one that may not be sent is refused.
 			meta = frappe.get_meta(doctype)

@@ -422,6 +422,8 @@ export type FieldEdit = {
   valueLabel?: string | null;
   /** For a person link: the photo of the current value. */
   valueImage?: string | null;
+  /** For a user link: holders of an HRMS hiring role first. */
+  hiringFirst?: boolean;
   /** Saves the value itself, for a value that is not a field (the owner). */
   save?: (value: string | number | null) => Promise<unknown>;
 };

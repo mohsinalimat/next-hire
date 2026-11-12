@@ -31,6 +31,8 @@ export type ScoringState = {
   /** Model calls made today, and the day's limit (`ai_daily_limit`; null for none). */
   calls_today: number;
   daily_limit: number | null;
+  /** The most tokens Claude may use per candidate (`ai_max_tokens`), thinking included. */
+  max_tokens: number;
   can_write: boolean;
   /** May use Test connection (System Manager): the server calls the address typed. */
   can_test: boolean;
@@ -46,6 +48,8 @@ export type ScoringValues = {
   api_key: string;
   /** The most model calls a day; null for no limit. */
   daily_limit: number | null;
+  /** Claude's output cap, thinking included; null for the default. */
+  max_tokens: number | null;
   job_fields: string[];
   candidate_fields: string[];
 };

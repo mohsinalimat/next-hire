@@ -2,6 +2,7 @@ import html
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from functools import wraps
 
 import frappe
 from frappe import _
@@ -200,6 +201,21 @@ def on_my_panel(user: str | None = None):
 def check_read(*doctypes: str) -> None:
 	for doctype in doctypes:
 		frappe.has_permission(doctype, "read", throw=True)
+
+
+def requires_read(*doctypes: str):
+	"""Decorator: `check_read` before the function runs. Put it above a cache decorator,
+	so the check runs on every call, also when the result comes from the cache."""
+
+	def decorator(fn):
+		@wraps(fn)
+		def wrapper(*args, **kwargs):
+			check_read(*doctypes)
+			return fn(*args, **kwargs)
+
+		return wrapper
+
+	return decorator
 
 
 def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:

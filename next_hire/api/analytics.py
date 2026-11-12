@@ -10,6 +10,8 @@ user's permissions apply, as on the Dashboard: a row the user cannot read is not
   before it too, so a candidate moved past a stage still counts for it.
 - A hire is a candidate who joined: an Employee links to their application (HRMS), on its
   date of joining, as on the Dashboard.
+- A page's result is cached for `CACHE_SECONDS` per user and filters, so a change shows
+  within ten minutes. The read check runs on every call, before the cache.
 """
 
 from collections import Counter, defaultdict
@@ -21,6 +23,7 @@ from frappe import _
 from frappe.query_builder import Criterion
 from frappe.query_builder.functions import Max
 from frappe.utils import cint, flt, getdate, now_datetime, today
+from frappe.utils.caching import redis_cache
 
 from next_hire.api.dashboard import _source_key
 from next_hire.api.jobs import hiring_managers
@@ -47,8 +50,9 @@ from next_hire.constants import (
 from next_hire.next_hire.doctype.recruitment_funnel.recruitment_funnel import funnel_steps
 from next_hire.pipeline import ordered_stages
 from next_hire.settings import closed_statuses
-from next_hire.utils import COUNT, SUBMITTED, Period, as_list, check_read, opened_on, user_info
+from next_hire.utils import COUNT, SUBMITTED, Period, as_list, opened_on, requires_read, user_info
 
+CACHE_SECONDS = 10 * 60
 # Names per `in` filter, so a large cohort stays a reasonable query.
 CHUNK = 1000
 # A job whose candidates have not moved for this many days is Stalled.
@@ -86,6 +90,8 @@ APPLICANT_FIELDS = [
 
 
 @frappe.whitelist(methods=["GET"])
+@requires_read(JOB_OPENING, JOB_APPLICANT)
+@redis_cache(ttl=CACHE_SECONDS, user=True)
 def get_job_pipeline(
 	from_date: str | None = None,
 	to_date: str | None = None,
@@ -94,7 +100,6 @@ def get_job_pipeline(
 ) -> dict:
 	"""How candidates move through every open job: the summary, the funnel by stage, the
 	days spent in each stage against its time limit, and the funnel per job."""
-	check_read(JOB_OPENING, JOB_APPLICANT)
 	period = Period.from_args(from_date, to_date)
 	jobs = _jobs(department, hiring_manager, open_only=True)
 	names = [job.name for job in jobs]
@@ -177,6 +182,8 @@ def get_job_pipeline(
 
 
 @frappe.whitelist(methods=["GET"])
+@requires_read(JOB_OPENING, JOB_APPLICANT)
+@redis_cache(ttl=CACHE_SECONDS, user=True)
 def get_candidate_sources(
 	from_date: str | None = None,
 	to_date: str | None = None,
@@ -186,7 +193,6 @@ def get_candidate_sources(
 	"""Which channels bring applicants and which bring hires: each source's share of
 	applicants and of hires, applicants per week, and how far each source's candidates
 	get. A candidate's source is their Source, else their UTM source (`_source_key`)."""
-	check_read(JOB_OPENING, JOB_APPLICANT)
 	period = Period.from_args(from_date, to_date)
 	jobs = _jobs(department, hiring_manager, open_only=False)
 	names = [job.name for job in jobs]
@@ -276,6 +282,8 @@ def get_candidate_sources(
 
 
 @frappe.whitelist(methods=["GET"])
+@requires_read(JOB_OPENING, JOB_APPLICANT, EMPLOYEE)
+@redis_cache(ttl=CACHE_SECONDS, user=True)
 def get_time_to_hire(
 	from_date: str | None = None,
 	to_date: str | None = None,
@@ -285,7 +293,6 @@ def get_time_to_hire(
 	"""How long it takes to go from application to hire: the summary, the weekly trend,
 	where the time goes (the Recruitment Funnel steps), per department, and the open
 	roles open longest."""
-	check_read(JOB_OPENING, JOB_APPLICANT, EMPLOYEE)
 	period = Period.from_args(from_date, to_date)
 	jobs = _jobs(department, hiring_manager, open_only=False)
 	by_name = {job.name: job for job in jobs}

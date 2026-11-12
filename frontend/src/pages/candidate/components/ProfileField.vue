@@ -163,6 +163,7 @@ function enterBlurs(event: KeyboardEvent) {
 			:doctype="edit.doctype"
 			:value-label="edit.valueLabel"
 			:value-image="edit.valueImage"
+			:hiring-first="edit.hiringFirst"
 			:disabled="saving"
 			placeholder="Not set"
 			:aria-label="label"

@@ -1,0 +1,384 @@
+{
+	"Event": [
+		{
+			"fieldname": "custom_nh_meeting_type",
+			"fieldtype": "Select",
+			"label": "Meeting Type",
+			"options": "\ngoogle_meet\nzoom\nlink",
+			"insert_after": "location",
+			"read_only": 1,
+			"hidden": 1,
+			"description": "Where an interview happens, as picked in Next Hire's Calendar."
+		}
+	],
+	"Job Opening": [
+		{
+			"fieldname": "custom_nh_work_mode",
+			"fieldtype": "Select",
+			"label": "Work Mode",
+			"options": "\nIn-Office\nHybrid\nRemote",
+			"insert_after": "location",
+			"in_standard_filter": 1,
+			"description": "Where the work happens. With a Location (Branch) it reads \"Pune, India · Hybrid\"."
+		},
+		{
+			"fieldname": "custom_nh_job_type",
+			"fieldtype": "Select",
+			"label": "Job Type",
+			"options": "Public\nPrivate",
+			"default": "Public",
+			"insert_after": "employment_type",
+			"in_standard_filter": 1
+		},
+		{
+			"fieldname": "custom_nh_summary",
+			"fieldtype": "Small Text",
+			"label": "Summary",
+			"insert_after": "description",
+			"description": "One or two lines for job cards and listings. Optional."
+		},
+		{
+			"fieldname": "custom_nh_benefits",
+			"fieldtype": "Text Editor",
+			"label": "Benefits",
+			"insert_after": "custom_nh_summary",
+			"description": "What the job offers on top of pay, shown on the job post. Optional."
+		},
+		{
+			"fieldname": "custom_nh_priority",
+			"fieldtype": "Select",
+			"label": "Priority",
+			"options": "\nLow\nMedium\nHigh\nUrgent",
+			"insert_after": "status",
+			"in_standard_filter": 1
+		},
+		{
+			"fieldname": "custom_nh_opened_on",
+			"fieldtype": "Date",
+			"label": "Opened On",
+			"insert_after": "custom_nh_priority",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "When the job last opened: created, or set back to Open. Days open count from here."
+		},
+		{
+			"fieldname": "custom_nh_hiring_managers",
+			"fieldtype": "Table MultiSelect",
+			"label": "Hiring Managers",
+			"options": "Job Hiring Manager",
+			"insert_after": "custom_nh_priority",
+			"description": "The people who own this hire. A job can have more than one."
+		},
+		{
+			"fieldname": "custom_nh_required_skills",
+			"fieldtype": "Table MultiSelect",
+			"label": "Required Skills",
+			"options": "Designation Skill",
+			"insert_after": "custom_nh_hiring_managers",
+			"description": "What the job asks for. Filled from the designation; add or remove skills for this job only. Candidates are matched against these."
+		},
+		{
+			"fieldname": "custom_nh_pipeline_tab",
+			"fieldtype": "Tab Break",
+			"label": "Stages",
+			"insert_after": "publish_salary_range"
+		},
+		{
+			"fieldname": "custom_nh_pipeline_template",
+			"fieldtype": "Link",
+			"label": "Pipeline Template",
+			"options": "Interview Pipeline Template",
+			"insert_after": "custom_nh_pipeline_tab",
+			"description": "Picking a template fills the stages from it. The job's stages can be changed after that."
+		},
+		{
+			"fieldname": "custom_nh_stages",
+			"fieldtype": "Table",
+			"label": "Stages",
+			"options": "Job Opening Stage",
+			"insert_after": "custom_nh_pipeline_template",
+			"description": "The stages of this job, in order. A candidate of this job can only be in one of these stages."
+		},
+		{
+			"fieldname": "custom_nh_reminder_email_template",
+			"fieldtype": "Link",
+			"label": "Reminder Email Template",
+			"options": "Email Template",
+			"insert_after": "custom_nh_stages",
+			"description": "Sent once a day to a stage's team for each candidate past the stage's time limit."
+		},
+		{
+			"fieldname": "custom_nh_application_tab",
+			"fieldtype": "Tab Break",
+			"label": "Application Form",
+			"insert_after": "custom_nh_reminder_email_template"
+		},
+		{
+			"fieldname": "custom_nh_application_form",
+			"fieldtype": "Table",
+			"label": "Application Form",
+			"options": "Application Form Field",
+			"insert_after": "custom_nh_application_tab",
+			"description": "The questions candidates answer when they apply, in order, on top of the standard ones."
+		},
+		{
+			"fieldname": "custom_nh_assignment_tab",
+			"fieldtype": "Tab Break",
+			"label": "Assignment",
+			"insert_after": "custom_nh_application_form"
+		},
+		{
+			"fieldname": "custom_nh_assignment_required",
+			"fieldtype": "Check",
+			"label": "Assignment Required",
+			"insert_after": "custom_nh_assignment_tab",
+			"description": "Candidates of this job do a take-home assignment."
+		},
+		{
+			"fieldname": "custom_nh_assignment_instructions",
+			"fieldtype": "Text Editor",
+			"label": "Assignment Instructions",
+			"insert_after": "custom_nh_assignment_required",
+			"depends_on": "custom_nh_assignment_required"
+		},
+		{
+			"fieldname": "custom_nh_assignment_link",
+			"fieldtype": "Data",
+			"options": "URL",
+			"label": "Assignment Link",
+			"insert_after": "custom_nh_assignment_instructions",
+			"depends_on": "custom_nh_assignment_required",
+			"description": "Where candidates find or submit the assignment."
+		},
+		{
+			"fieldname": "custom_nh_assignment_days",
+			"fieldtype": "Int",
+			"label": "Days to Complete",
+			"non_negative": 1,
+			"insert_after": "custom_nh_assignment_link",
+			"depends_on": "custom_nh_assignment_required",
+			"description": "Days a candidate has to send the assignment."
+		}
+	],
+	"Interview Type": [
+		{
+			"fieldname": "custom_nh_scheduler_link",
+			"fieldtype": "Data",
+			"options": "URL",
+			"label": "Scheduler Link",
+			"insert_after": "designation",
+			"description": "The page where candidates book this interview.Stage emails can use {{ interview_type.custom_nh_scheduler_link }}."
+		},
+		{
+			"fieldname": "custom_nh_questions",
+			"fieldtype": "Table",
+			"label": "Questions",
+			"options": "Interview Type Question",
+			"insert_after": "expected_skill_set",
+			"description": "The questions interviewers of this type ask, in order. Each brings its skill."
+		}
+	],
+	"Interview Feedback": [
+		{
+			"fieldname": "custom_nh_recommendation",
+			"fieldtype": "Select",
+			"label": "Recommendation",
+			"options": "\nStrong yes\nYes\nNo\nStrong no",
+			"insert_after": "result",
+			"description": "Would the interviewer hire the candidate. Sets the Result: a yes is Cleared, a no is Rejected."
+		},
+		{
+			"fieldname": "custom_nh_answers",
+			"fieldtype": "Table",
+			"label": "Answers",
+			"options": "Interview Feedback Answer",
+			"insert_after": "skill_assessment",
+			"description": "The verdict and note per question of the evaluation form. The skill ratings are their averages."
+		}
+	],
+	"Job Applicant": [
+		{
+			"fieldname": "custom_nh_stage",
+			"fieldtype": "Link",
+			"label": "Stage",
+			"options": "Interview Stage",
+			"insert_after": "status",
+			"in_standard_filter": 1,
+			"search_index": 1
+		},
+		{
+			"fieldname": "custom_nh_current_title",
+			"fieldtype": "Data",
+			"label": "Current Title",
+			"insert_after": "country",
+			"description": "The candidate's job title now, such as Product Manager."
+		},
+		{
+			"fieldname": "custom_nh_current_company",
+			"fieldtype": "Data",
+			"label": "Current Company",
+			"insert_after": "custom_nh_current_title"
+		},
+		{
+			"fieldname": "custom_nh_previous_application",
+			"fieldtype": "Link",
+			"label": "Previous Application",
+			"options": "Job Applicant",
+			"insert_after": "custom_nh_current_company",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "The application this candidate was added again from, through Add from talent pool."
+		},
+		{
+			"fieldname": "custom_nh_rejection_reason",
+			"fieldtype": "Link",
+			"label": "Rejection Reason",
+			"options": "Rejection Reason",
+			"insert_after": "status",
+			"depends_on": "eval:doc.status == 'Rejected'",
+			"description": "Why the candidate was rejected. Only the hiring team sees it.",
+			"search_index": 1
+		},
+		{
+			"fieldname": "custom_nh_stage_since",
+			"fieldtype": "Datetime",
+			"label": "In Stage Since",
+			"insert_after": "custom_nh_stage",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_section",
+			"fieldtype": "Section Break",
+			"label": "Campaign",
+			"insert_after": "employee_referral",
+			"collapsible": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_source",
+			"fieldtype": "Data",
+			"label": "UTM Source",
+			"insert_after": "custom_nh_utm_section",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_medium",
+			"fieldtype": "Data",
+			"label": "UTM Medium",
+			"insert_after": "custom_nh_utm_source",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_campaign",
+			"fieldtype": "Data",
+			"label": "UTM Campaign",
+			"insert_after": "custom_nh_utm_medium",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_term",
+			"fieldtype": "Data",
+			"label": "UTM Term",
+			"insert_after": "custom_nh_utm_campaign",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_utm_content",
+			"fieldtype": "Data",
+			"label": "UTM Content",
+			"insert_after": "custom_nh_utm_term",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_resume_tab",
+			"fieldtype": "Tab Break",
+			"label": "Resume Information",
+			"insert_after": "upper_range"
+		},
+		{
+			"fieldname": "custom_nh_match_score",
+			"fieldtype": "Percent",
+			"label": "Match Score",
+			"insert_after": "custom_nh_resume_tab",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_skills",
+			"fieldtype": "Small Text",
+			"label": "Skills",
+			"insert_after": "custom_nh_match_score",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Skills found in the resume, one per line."
+		},
+		{
+			"fieldname": "custom_nh_match_details",
+			"fieldtype": "JSON",
+			"label": "Match Details",
+			"insert_after": "custom_nh_skills",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_resume_text",
+			"fieldtype": "Long Text",
+			"label": "Resume Text",
+			"insert_after": "custom_nh_match_details",
+			"read_only": 1,
+			"no_copy": 1
+		},
+		{
+			"fieldname": "custom_nh_resume_flags",
+			"fieldtype": "JSON",
+			"label": "Resume Flags",
+			"insert_after": "custom_nh_resume_text",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "Hidden text, invisible characters or instructions aimed at an AI found in the resume or the cover letter. See next_hire/resume_check.py."
+		},
+		{
+			"fieldname": "custom_nh_assignment_tab",
+			"fieldtype": "Tab Break",
+			"label": "Assignment",
+			"insert_after": "custom_nh_resume_flags"
+		},
+		{
+			"fieldname": "custom_nh_assignment_deadline",
+			"fieldtype": "Datetime",
+			"label": "Assignment Deadline",
+			"insert_after": "custom_nh_assignment_tab",
+			"no_copy": 1,
+			"description": "Set when the candidate enters the assignment stage of Next Hire Settings: that time plus the job's Days to Complete."
+		},
+		{
+			"fieldname": "custom_nh_assignment_link",
+			"fieldtype": "Small Text",
+			"options": "",
+			"label": "Assignment Links",
+			"insert_after": "custom_nh_assignment_deadline",
+			"no_copy": 1,
+			"description": "The candidate's work, one per line, as the candidate sent them: a repository, a document, a video or a file."
+		},
+		{
+			"fieldname": "custom_nh_application_tab",
+			"fieldtype": "Tab Break",
+			"label": "Application",
+			"insert_after": "custom_nh_assignment_link"
+		},
+		{
+			"fieldname": "custom_nh_application_answers",
+			"fieldtype": "JSON",
+			"label": "Application Answers",
+			"insert_after": "custom_nh_application_tab",
+			"read_only": 1,
+			"no_copy": 1,
+			"description": "What the candidate answered on the application form, in order, as a list of question and answer. Only the questions not saved to a Job Applicant field (Application Form Field, applicant_field)."
+		}
+	]
+}

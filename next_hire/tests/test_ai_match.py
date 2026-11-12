@@ -79,6 +79,11 @@ def _claude(text: str, stop_reason: str = "end_turn"):
 	return MagicMock(stop_reason=stop_reason, content=[MagicMock(type="text", text=text)])
 
 
+def _stream(method, message) -> None:
+	"""Make the mocked `messages.stream` (or `beta.messages.stream`) end with `message`."""
+	method.stream.return_value.__enter__.return_value.get_final_message.return_value = message
+
+
 class TestAIAnswer(IntegrationTestCase):
 	def test_the_answer_is_checked_and_trimmed(self):
 		answer = ai.parse_answer(
@@ -202,26 +207,36 @@ class TestClaude(IntegrationTestCase):
 	@patch("anthropic.Anthropic")
 	def test_claude_answers_to_the_schema_with_fallbacks(self, client_class):
 		client = client_class.return_value
-		client.beta.messages.create.return_value = _claude(json.dumps(ANSWER))
+		_stream(client.beta.messages, _claude(json.dumps(ANSWER)))
 		self.assertEqual(json.loads(ai.complete(CLAUDE, "system", "prompt", ai.ANSWER_SCHEMA)), ANSWER)
-		request = client.beta.messages.create.call_args.kwargs
+		request = client.beta.messages.stream.call_args.kwargs
 		self.assertEqual(request["model"], "claude-opus-5-5")
 		self.assertEqual(request["fallbacks"], "default")
 		self.assertEqual(request["betas"], [ai.FALLBACK_BETA])
 		self.assertEqual(request["output_config"]["format"]["schema"], ai.ANSWER_SCHEMA)
 		self.assertEqual(request["system"], "system")
-		client.messages.create.assert_not_called()
+		self.assertEqual(request["max_tokens"], ai.DEFAULT_MAX_TOKENS)
+		client.messages.stream.assert_not_called()
 
 	@patch("anthropic.Anthropic")
 	def test_other_claude_models_go_without_fallbacks(self, client_class):
 		client = client_class.return_value
-		client.messages.create.return_value = _claude("{}")
+		_stream(client.messages, _claude("{}"))
 		ai.complete(frappe._dict(CLAUDE, model="claude-haiku-4-5"), "system", "prompt", ai.ANSWER_SCHEMA)
-		self.assertNotIn("fallbacks", client.messages.create.call_args.kwargs)
+		self.assertNotIn("fallbacks", client.messages.stream.call_args.kwargs)
+
+	@patch("anthropic.Anthropic")
+	def test_the_max_tokens_setting_reaches_the_request(self, client_class):
+		client = client_class.return_value
+		_stream(client.beta.messages, _claude("{}"))
+		ai.complete(frappe._dict(CLAUDE, max_tokens=100_000), "system", "prompt", ai.ANSWER_SCHEMA)
+		self.assertEqual(client.beta.messages.stream.call_args.kwargs["max_tokens"], 100_000)
+		self.assertEqual(ai.max_tokens(None), ai.DEFAULT_MAX_TOKENS)
+		self.assertEqual(ai.max_tokens(500_000), ai.MAX_TOKENS_LIMIT)
 
 	@patch("anthropic.Anthropic")
 	def test_a_declined_request_fails_for_that_candidate_only(self, client_class):
-		client_class.return_value.beta.messages.create.return_value = _claude("", stop_reason="refusal")
+		_stream(client_class.return_value.beta.messages, _claude("", stop_reason="refusal"))
 		with self.assertRaises(ValueError):
 			ai.complete(CLAUDE, "system", "prompt", ai.ANSWER_SCHEMA)
 
