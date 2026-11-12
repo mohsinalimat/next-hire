@@ -530,9 +530,9 @@ def _preview_context(context: dict, doc) -> dict:
 @frappe.whitelist(methods=["GET"])
 def search_email_addresses(name: str, txt: str = "", limit: int = 10) -> list[dict]:
 	"""Addresses for Send email's To, Cc and Bcc pickers, as Desk suggests them: the
-	candidate, then enabled desk users and Contacts (when the user may read them) whose
-	name or address matches `txt`. Each row: `email`, `label`, `image`. Only users who may
-	email the candidate."""
+	candidate, then enabled desk users (Desk's `search_link`, when the user may select User)
+	and Contacts (when the user may read them) whose name or address matches `txt`. Each
+	row: `email`, `label`, `image`. Only users who may email the candidate."""
 	_check_applicant(name)
 	if not _can_email(name):
 		frappe.throw(_("Not permitted to email {0}").format(name), frappe.PermissionError)
@@ -548,16 +548,26 @@ def search_email_addresses(name: str, txt: str = "", limit: int = 10) -> list[di
 	applicant = frappe.db.get_value(JOB_APPLICANT, name, ["applicant_name", "email_id"], as_dict=True)
 	if applicant and (not txt or txt.lower() in f"{applicant.applicant_name} {applicant.email_id}".lower()):
 		add(applicant.email_id, applicant.applicant_name)
-	like = f"%{txt}%"
-	for user in frappe.get_all(
-		USER,
-		filters={"enabled": 1, "user_type": SYSTEM_USER, "email": ["is", "set"]},
-		or_filters=[["full_name", "like", like], ["email", "like", like]] if txt else None,
-		fields=["full_name", "email", "user_image"],
-		order_by="full_name asc",
-		limit=limit,
-	):
-		add(user.email, user.full_name, user.user_image)
+	if frappe.has_permission(USER, "select"):
+		from frappe.desk.search import search_link
+
+		users = [
+			user["value"]
+			for user in search_link(
+				USER, txt, filters={"enabled": 1, "user_type": SYSTEM_USER}, page_length=limit
+			)
+		]
+		# One query for the found users' email, name and photo. A user's ID is the email they
+		# were created with, so send to their email now.
+		people = {}
+		if users:
+			for row in frappe.get_all(
+				USER, filters={"name": ["in", users]}, fields=["name", "email", "full_name", "user_image"]
+			):
+				people[row.name] = row
+		for user in users:
+			if person := people.get(user):
+				add(person.email, person.full_name, person.user_image)
 	if txt and len(rows) < limit and frappe.has_permission(CONTACT, "read"):
 		from frappe.email import get_contact_list
 
