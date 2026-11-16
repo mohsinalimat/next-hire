@@ -15,7 +15,7 @@ required_apps = ["frappe/erpnext", "frappe/hrms"]
 add_to_apps_screen = [
 	{
 		"name": "next_hire",
-		"logo": f"/assets/{app_name}/frontend/images/favicon-32x32.png",
+		"logo": f"/assets/{app_name}/frontend/images/logo.svg",
 		"title": "Next Hire",
 		"route": APP_ROUTE,
 	}
