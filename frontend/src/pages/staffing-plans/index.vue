@@ -179,6 +179,7 @@ const hasFilters = computed(
 			:columns="COLUMNS"
 			:rows="plans.data?.rows ?? []"
 			:row-route="rowRoute"
+			:row-label="(row: PlanRow) => row.name"
 			storage-key="staffing-plans"
 			min-table-width="60rem"
 			:loading="plans.pending"

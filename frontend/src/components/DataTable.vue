@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends Record<string, unknown>">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type Directive } from "vue";
 import { Spinner } from "frappe-ui";
 import { List, ListCell, ListHeader, ListHeaderCell, ListRow, ListRows } from "frappe-ui/list";
 import EmptyState from "./state/EmptyState.vue";
@@ -39,7 +39,10 @@ const props = withDefaults(
 		/** Where a row leads: a route object for an app page, or a URL string (Desk), which
 		 * opens in a new tab. Gets the row's place in `rows` too. */
 		rowRoute?: (row: T, index: number) => string | object;
-		/** The accessible name of the row link. Default: the first column's value. */
+		/**
+		 * The accessible name of the row link and checkbox. Default: the first column's
+		 * value, else the `rowKey` value.
+		 */
 		rowLabel?: (row: T) => string;
 		/** Remembers resized widths in this browser, under this key. */
 		storageKey?: string;
@@ -191,12 +194,22 @@ function resetWidth(key: string) {
 	saveWidths();
 }
 
-function linkLabel(row: T): string {
+function rowName(row: T): string {
 	if (props.rowLabel) return props.rowLabel(row);
-	return String((row as Record<string, unknown>)[props.columns[0].key] ?? "");
+	return String(row[props.columns[0].key] || row[props.rowKey] || "");
 }
 
-// Each row's link, worked out once per change of the rows, with the row's place.
+const vCheckboxLabel: Directive<HTMLElement, string> = {
+	mounted: setCheckboxLabel,
+	updated: setCheckboxLabel,
+};
+function setCheckboxLabel(el: HTMLElement, { value }: { value: string }) {
+	el.querySelector(":scope > [data-slot='list-row-checkbox']")?.setAttribute(
+		"aria-label",
+		value
+	);
+}
+
 const routes = computed(() =>
 	props.rowRoute
 		? new Map(
@@ -280,9 +293,8 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 				:row-key="rowKey"
 				:virtual="Boolean(rowHeight)"
 			>
-				<!-- The row value turns on its checkbox. The links stop their click, so
-				     opening a row does not also check it. -->
 				<ListRow
+					v-checkbox-label="`Select ${rowName(item as T)}`"
 					:value="selectable ? value : undefined"
 					class="rounded-4 text-ink-gray-7 transition-opacity"
 					:class="[
@@ -298,14 +310,14 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 							target="_blank"
 							rel="noopener"
 							class="absolute inset-0 rounded-4"
-							:aria-label="linkLabel(item as T)"
+							:aria-label="rowName(item as T)"
 							@click.stop
 						/>
 						<RouterLink
 							v-else
 							:to="routeOf(item as T)"
 							class="absolute inset-0 rounded-4"
-							:aria-label="linkLabel(item as T)"
+							:aria-label="rowName(item as T)"
 							@click.stop
 						/>
 					</template>
