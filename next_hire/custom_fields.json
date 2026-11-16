@@ -167,7 +167,7 @@
 			"options": "URL",
 			"label": "Scheduler Link",
 			"insert_after": "designation",
-			"description": "The page where candidates book this interview.Stage emails can use {{ interview_type.custom_nh_scheduler_link }}."
+			"description": "The page where candidates book this interview. Stage emails link to it with {{ interview_type.custom_nh_scheduler_link }}. To tie the booking to the candidate's interview, add what your booking app needs to the link, such as its interview token."
 		},
 		{
 			"fieldname": "custom_nh_questions",
