@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { placeLabel } from "../../data/jobs";
-import { computed, watch } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
 	Badge,
@@ -43,6 +43,7 @@ const router = useRouter();
 const name = computed(() => String(route.params.name));
 
 const job = useCachedCall<Job>("next_hire.api.jobs.get_job", () => ({ name: name.value }));
+const jobName = computed(() => job.data?.name ?? name.value);
 const tab = useQueryState<JobTab>("tab", "candidates", JOB_TABS);
 
 const canEdit = canWrite(DocType.JOB_OPENING);
@@ -85,24 +86,38 @@ watch(
 );
 const canAddCandidate = canCreate(DocType.JOB_APPLICANT);
 
-function moveTo(jobName: string) {
-	if (jobName !== name.value)
-		router.replace({ name: "Job", params: { name: jobName }, query: route.query });
+function moveTo(newName: string) {
+	if (newName !== name.value)
+		router.replace({ name: "Job", params: { name: newName }, query: route.query });
+}
+
+const RENAME_CHECK_DELAYS_MS = [2000, 5000, 10000];
+let renameChecks: number[] = [];
+function stopRenameChecks() {
+	renameChecks.forEach((timer) => window.clearTimeout(timer));
+	renameChecks = [];
 }
 
 function saved(savedName: string) {
 	moveTo(savedName);
 	refreshAll();
+	stopRenameChecks();
+	if (savedName !== name.value) return;
+	renameChecks = RENAME_CHECK_DELAYS_MS.map((delay) =>
+		window.setTimeout(() => {
+			if (name.value === savedName) job.reload();
+		}, delay)
+	);
 }
 
-// Another app may rename the job by its title a moment after a save. `get_job` then
-// answers for the new name, and the page follows, as it does for an old link.
 watch(
 	() => job.data?.name,
-	(jobName) => jobName && moveTo(jobName)
+	(newName) => newName && moveTo(newName)
 );
+watch(name, stopRenameChecks);
+onBeforeUnmount(stopRenameChecks);
 
-const title = computed(() => job.data?.title ?? name.value);
+const title = computed(() => job.data?.title ?? jobName.value);
 const meta = computed(() => {
 	const data = job.data;
 	if (!data) return [];
@@ -119,13 +134,10 @@ const opened = computed(() => {
 	return { date: `Opened ${shortDate(data.opened_on)}`, days };
 });
 
-const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: name.value } }));
+const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: jobName.value } }));
 
-// The careers site links show for an open job, when Next Hire Settings has a careers site.
 const careers = computed(() => (job.data?.state === JobState.OPEN ? job.data.careers : null));
 
-// Anyone who can open the job may refer someone, not only users who add candidates:
-// the link is the user's own (their Employee ID on the careers post).
 async function copyReferralLink() {
 	const data = careers.value;
 	if (!data?.referral_parameter) return;
@@ -154,7 +166,7 @@ const moreActions = computed(() => [
 	{
 		label: "Open in Desk",
 		icon: "lucide-external-link",
-		onClick: () => window.open(deskUrl(DocType.JOB_OPENING, name.value), "_blank"),
+		onClick: () => window.open(deskUrl(DocType.JOB_OPENING, jobName.value), "_blank"),
 	},
 ]);
 </script>
@@ -164,7 +176,7 @@ const moreActions = computed(() => [
 		<Breadcrumbs
 			:items="[
 				{ label: 'Jobs', route: { name: 'Jobs' } },
-				{ label: title, route: { name: 'Job', params: { name } } },
+				{ label: title, route: { name: 'Job', params: { name: jobName } } },
 			]"
 		/>
 		<div v-if="job.data" class="flex items-center gap-2">
@@ -175,9 +187,7 @@ const moreActions = computed(() => [
 				:href="careers.url"
 			/>
 			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
-			<!-- New candidates reach every list on screen (the tab, the counts). -->
-			<AddCandidateMenu v-if="canAddCandidate" :job="name" @added="refreshAll()" />
-			<!-- The More menu is the header's last item, with the subtle background. -->
+			<AddCandidateMenu v-if="canAddCandidate" :job="jobName" @added="refreshAll()" />
 			<Dropdown :options="moreActions" align="end">
 				<Button icon="lucide-ellipsis" aria-label="More actions" />
 			</Dropdown>
@@ -247,7 +257,7 @@ const moreActions = computed(() => [
 				<div class="shrink-0 px-5 pt-4">
 					<JobSummary :job="job.data" />
 				</div>
-				<CandidatesTab :job="name" :refresh-job="job.reload" />
+				<CandidatesTab :job="jobName" :refresh-job="job.reload" />
 			</TabPanel>
 			<TabPanel value="plan" :class="[PANEL, 'overflow-y-auto']">
 				<PlanTab :job="job.data" :can-edit="canEdit" />
@@ -261,7 +271,7 @@ const moreActions = computed(() => [
 	<JobFormDialog
 		v-if="canEdit && editLoaded"
 		v-model:open="editing"
-		:job="name"
+		:job="jobName"
 		:initial-tab="editTab"
 		:title="title"
 		@saved="saved"

@@ -49,7 +49,7 @@ JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True
 # applicants. Fields HRMS indexes already (Job Applicant job_title) are not repeated.
 INDEXES = {
 	# Candidates per job and status: the Jobs table, the stage counts and the subtitles.
-	# New and last application per job: the Jobs table.
+	# New and last application per job: the Jobs table and its Last updated sort.
 	# The candidate picker matches the start of a name.
 	# The talent pool leaves out referrals that already have an application.
 	JOB_APPLICANT: [

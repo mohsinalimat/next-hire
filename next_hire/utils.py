@@ -11,6 +11,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
 
 from next_hire.constants import (
+	COMMENT,
 	COMMUNICATION,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
@@ -124,6 +125,38 @@ def like_pattern(text: str, inside: bool = True) -> str:
 	wildcards. With `inside`, it matches anywhere; without, at the start."""
 	escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 	return f"%{escaped}%" if inside else f"{escaped}%"
+
+
+# How many renames in a row `renamed_job` follows.
+MAX_RENAMES = 5
+
+
+def renamed_job(name: str) -> str:
+	"""`name`, or the job's newer name when it was renamed. Another app may rename a job
+	by its title after a save, in a background job, so neither the save nor an old link
+	knows the new name. Frappe notes each rename on the job as an Edit comment with both
+	names in bold ("renamed from <b>old</b> to <b>new</b>"), and moves the job's
+	comments with it. A few renames in a row are followed. Every endpoint that takes a
+	job's name runs it, as a page may still hold the old name for a moment. It costs one
+	`exists` check when the job was not renamed."""
+	seen = {name}
+	while not frappe.db.exists(JOB_OPENING, name):
+		newer = frappe.db.get_value(
+			COMMENT,
+			{
+				"reference_doctype": JOB_OPENING,
+				"reference_name": ["!=", name],
+				"comment_type": "Edit",
+				"content": ["like", like_pattern(f"<strong>{name}</strong>")],
+			},
+			"reference_name",
+			order_by="creation desc",
+		)
+		if not newer or newer in seen or len(seen) > MAX_RENAMES:
+			break
+		seen.add(newer)
+		name = newer
+	return name
 
 
 def plain_text(value):

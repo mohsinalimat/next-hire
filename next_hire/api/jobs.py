@@ -16,7 +16,6 @@ from frappe.utils.html_utils import sanitize_html
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
-	COMMENT,
 	DESIGNATION,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
@@ -62,10 +61,9 @@ from next_hire.utils import (
 	paged,
 	plain_text,
 	posted_on,
+	renamed_job,
 	user_info,
 )
-
-MAX_RENAMES = 5
 
 STATES = {
 	"open": [["status", "=", JOB_OPENING_OPEN]],
@@ -264,10 +262,10 @@ def get_job(name: str) -> dict:
 	"""One job for the Job page: its fields and the numbers of its summary strip.
 
 	The candidate numbers are None when the user cannot read the doctype they count.
-	A renamed job is found under its new name (see `_renamed_job`); its `name` then
+	A renamed job is found under its new name (see `utils.renamed_job`); its `name` then
 	differs from the one asked for, and the page moves to the new address.
 	"""
-	name = _renamed_job(name)
+	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
 	job = frappe.db.get_value(JOB_OPENING, name, DETAIL_FIELDS, as_dict=True)
 	if not job:
@@ -431,6 +429,7 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 	A copy comes with every table of its source, so it misses none.
 	"""
 	if name:
+		name = renamed_job(name)
 		frappe.has_permission(JOB_OPENING, "write", doc=name, throw=True)
 		doc = source = frappe.get_doc(JOB_OPENING, name)
 	else:
@@ -529,37 +528,12 @@ def update_job(name: str, values: str | dict) -> str:
 	"""Save the job form and return the job's name. The job is saved as a document, so
 	write permission, permission levels, validation and the hooks of other apps apply.
 	The name comes back because a hook may rename the job (see `_current_name`)."""
+	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "write", doc=name, throw=True)
 	doc = frappe.get_doc(JOB_OPENING, name)
 	_set_values(doc, frappe.parse_json(values))
 	doc.save()
 	return _current_name(doc)
-
-
-def _renamed_job(name: str) -> str:
-	"""`name`, or the job's newer name when it was renamed. Another app may rename a job
-	by its title after a save, in a background job, so neither the save nor an old link
-	knows the new name. Frappe notes each rename on the job as an Edit comment with both
-	names in bold ("renamed from <b>old</b> to <b>new</b>"), and moves the job's
-	comments with it. A few renames in a row are followed."""
-	seen = {name}
-	while not frappe.db.exists(JOB_OPENING, name):
-		newer = frappe.db.get_value(
-			COMMENT,
-			{
-				"reference_doctype": JOB_OPENING,
-				"reference_name": ["!=", name],
-				"comment_type": "Edit",
-				"content": ["like", like_pattern(f"<strong>{name}</strong>")],
-			},
-			"reference_name",
-			order_by="creation desc",
-		)
-		if not newer or newer in seen or len(seen) > MAX_RENAMES:
-			break
-		seen.add(newer)
-		name = newer
-	return name
 
 
 def _current_name(doc) -> str:
@@ -580,6 +554,7 @@ def get_job_stages(name: str) -> dict:
 	the candidates in it now (active ones: not Accepted or Rejected), and how many of
 	those are past the limit. The stages are on permission level 1, so a user who
 	cannot read that level gets none. `can_edit` is write on the job at that level."""
+	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
 	doc = frappe.get_doc(JOB_OPENING, name)
 	if not doc.has_permlevel_access_to(STAGES_FIELD, permission_type="read"):
@@ -614,6 +589,7 @@ def get_job_team(name: str) -> list[dict]:
 	they are in, and their pending feedback: interviews of this job, undecided and due,
 	where they are on the panel and have not submitted theirs. The team is on permission
 	level 1; a user who cannot read it gets none."""
+	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
 	doc = frappe.get_doc(JOB_OPENING, name)
 	if not doc.has_permlevel_access_to(STAGES_FIELD, permission_type="read"):
@@ -712,6 +688,7 @@ def update_job_stage(
 ) -> None:
 	"""Change one stage of the job: its time limit (days, none when empty or 0) and its
 	interview type. The job is saved as a document, so permissions and validation apply."""
+	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "write", doc=name, throw=True)
 	doc = frappe.get_doc(JOB_OPENING, name)
 	row = next((row for row in doc.get(STAGES_FIELD) if row.stage == stage), None)
@@ -1035,7 +1012,11 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 	"""One page of jobs, sorted and paged by the database, in `order` (Order.asc or desc).
 
 	The sort keys are `posted_on()`, `opened_on()` and `_days_open()` written in SQL, so the order
-	matches the days shown in each row. `current` is the site's date, passed in
+	matches the days shown in each row. Last updated sorts by the row's Last activity: the
+	later of the job's `modified` and its newest application (`_rows`), the application
+	only for a user who can read Job Applicant. That subquery does not apply the user's
+	permissions on Job Applicant, so a user limited to some applicants may see a job
+	placed by an application they cannot see. `current` is the site's date, passed in
 	instead of CURDATE(), which is the database server's date. Every sort ends on
 	the name, so the order is total and pages never repeat or skip a job.
 
@@ -1069,6 +1050,14 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 		for priority, value in PRIORITY_RANK.items():
 			rank = rank.when(job.custom_nh_priority == priority, value)
 		key = rank.else_(0)
+	elif frappe.has_permission(JOB_APPLICANT, "read"):
+		applicant = frappe.qb.DocType(JOB_APPLICANT)
+		last = (
+			frappe.qb.from_(applicant)
+			.select(fn.Max(applicant.creation))
+			.where(applicant.job_title == job.name)
+		)
+		key = Greatest(job.modified, fn.Coalesce(last, job.modified))
 	else:
 		key = job.modified
 	query = query.orderby(key, order=order).orderby(job.name, order=order)

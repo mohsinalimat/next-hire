@@ -48,6 +48,7 @@ from next_hire.utils import (
 	list_count,
 	page_size,
 	paged,
+	renamed_job,
 	user_info,
 )
 
@@ -317,9 +318,10 @@ def _job_titles(job_names: set) -> dict[str, str]:
 
 def _filters(job: str | None, conditions: str | list | None, search: str | None = None) -> list:
 	"""The job and the Filter menu rows. Without a job, the candidates of open jobs; a
-	search looks through every job, so a candidate of a closed job can be found."""
+	search looks through every job, so a candidate of a closed job can be found. An old
+	name of a renamed job finds its candidates (`renamed_job`)."""
 	if job:
-		filters = [["job_title", "=", job]]
+		filters = [["job_title", "=", renamed_job(job)]]
 	else:
 		filters = [] if _searching(search) else [in_open_jobs(JOB_APPLICANT)]
 	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions or []
@@ -450,7 +452,7 @@ def _overdue_filter(job: str | None):
 	in the stage since before now minus the limit. One condition per job and stage with a
 	limit, for the selected job or the open jobs the user can read."""
 	jobs = (
-		[job]
+		[renamed_job(job)]
 		if job
 		else frappe.get_list(
 			JOB_OPENING, filters=[["status", "=", JOB_OPENING_OPEN]], pluck="name", order_by=None

@@ -40,7 +40,7 @@ from next_hire.matching import job_skills
 from next_hire.pipeline import job_stages
 from next_hire.resume import find_skills, read_resume, resume_fields
 from next_hire.settings import careers_job_url, get_settings
-from next_hire.utils import NOT_CANCELLED, page_size
+from next_hire.utils import NOT_CANCELLED, page_size, renamed_job
 
 # The Job Applicant Source of an applicant from a marketing campaign (a stock HRMS record).
 CAMPAIGN_SOURCE = "Campaign"
@@ -90,6 +90,7 @@ def get_add_context(job: str) -> dict:
 	"""What the Add candidate dialogs need about a job: its title, whether it takes
 	candidates (Open), its stages in order, its careers post for the application and
 	referral links, and its required skills."""
+	job = renamed_job(job)
 	frappe.has_permission(JOB_OPENING, "read", doc=job, throw=True)
 	row = frappe.db.get_value(
 		JOB_OPENING, job, ["name", "job_title", "status", "route", "designation"], as_dict=True

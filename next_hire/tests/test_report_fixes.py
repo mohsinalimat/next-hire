@@ -9,9 +9,9 @@ from frappe.model import std_fields
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_years, today
 
-from next_hire.api import candidate, candidates, jobs, records
+from next_hire.api import candidate, candidates, jobs, records, sourcing
 from next_hire.constants import COMMENT, EMPLOYEE, JOB_APPLICANT, JOB_OPENING, STATUS_LOG
-from next_hire.utils import filter_fields
+from next_hire.utils import filter_fields, renamed_job
 
 SOURCE_DOCTYPE = "Job Applicant Source"
 
@@ -47,26 +47,56 @@ def without(ptype: str | None = None, doctype: str | None = None):
 	return patch("frappe.has_permission", side_effect=check)
 
 
+def note_rename(job: str, old_name: str) -> None:
+	"""The Edit comment Frappe adds on a rename, with both names in bold."""
+	frappe.get_doc(
+		{
+			"doctype": COMMENT,
+			"comment_type": "Edit",
+			"reference_doctype": JOB_OPENING,
+			"reference_name": job,
+			"content": f"renamed from <strong>{old_name}</strong> to <strong>{job}</strong>",
+		}
+	).insert(ignore_permissions=True)
+
+
 class TestRenamedJob(IntegrationTestCase):
 	def test_an_old_name_finds_the_renamed_job(self):
-		# Frappe notes a rename on the job as an Edit comment with both names in bold.
 		job = open_job()
-		frappe.get_doc(
-			{
-				"doctype": COMMENT,
-				"comment_type": "Edit",
-				"reference_doctype": JOB_OPENING,
-				"reference_name": job,
-				"content": f"renamed from <strong>nh-test-old-name</strong> to <strong>{job}</strong>",
-			}
-		).insert(ignore_permissions=True)
+		note_rename(job, "nh-test-old-name")
 
-		self.assertEqual(jobs._renamed_job("nh-test-old-name"), job)
+		self.assertEqual(renamed_job("nh-test-old-name"), job)
 		self.assertEqual(jobs.get_job("nh-test-old-name")["name"], job)
 
+	def test_every_job_endpoint_follows_a_rename(self):
+		# The Job page sends the old name until it moves to the new address.
+		job = open_job()
+		note_rename(job, "nh-test-old-name")
+
+		self.assertEqual(jobs.get_job_stages("nh-test-old-name"), jobs.get_job_stages(job))
+		self.assertEqual(jobs.get_job_team("nh-test-old-name"), jobs.get_job_team(job))
+		self.assertEqual(jobs.get_job_form("nh-test-old-name")["values"], jobs.get_job_form(job)["values"])
+		self.assertEqual(sourcing.get_add_context("nh-test-old-name")["job"], job)
+		self.assertEqual(candidates.get_stages(job="nh-test-old-name"), candidates.get_stages(job=job))
+
 	def test_a_missing_job_stays_missing(self):
-		self.assertEqual(jobs._renamed_job("nh-test-never-existed"), "nh-test-never-existed")
+		self.assertEqual(renamed_job("nh-test-never-existed"), "nh-test-never-existed")
 		self.assertRaises(frappe.DoesNotExistError, jobs.get_job, "nh-test-never-existed")
+
+
+class TestJobsSortByLastActivity(IntegrationTestCase):
+	def test_a_new_application_moves_the_job_up(self):
+		# Last updated sorts by the Last activity column: the later of the job's
+		# `modified` and its newest application.
+		job = open_job()
+		frappe.db.set_value(JOB_OPENING, job, "modified", "2000-01-01 00:00:00", update_modified=False)
+		make_applicant("nh-report-fix-sort@example.com", job_title=job)
+		if str(frappe.db.get_value(JOB_OPENING, job, "modified")) != "2000-01-01 00:00:00":
+			raise SkipTest("A hook on this site updates the job when a candidate applies")
+
+		rows = jobs.get_jobs(sort="last_updated", order="desc", limit=1)["rows"]
+
+		self.assertEqual(rows[0]["name"], job)
 
 
 class TestCandidateEmailHidden(IntegrationTestCase):
