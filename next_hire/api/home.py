@@ -77,6 +77,7 @@ OFFER_HISTORY_DAYS = 90
 FEEDBACK_HISTORY_DAYS = 90
 MAX_OUT_OF_OFFICE_PEOPLE = 5
 TASK_TITLE_LENGTH = 140
+MAX_TASKS = 50
 
 
 @frappe.whitelist(methods=["GET"])
@@ -325,7 +326,7 @@ def get_tasks(limit: int = 5) -> dict:
 	the ones the card's Add creates. ToDos from CRM, Helpdesk or Projects are left out.
 	"""
 	check_read(TODO)
-	size = page_size(limit, 20)
+	size = page_size(limit, MAX_TASKS)
 	base = _my_open_tasks()
 	fields = ["name", "description", "date", "priority", "reference_type", "reference_name"]
 	rows = frappe.get_list(

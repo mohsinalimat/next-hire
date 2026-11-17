@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Badge, Button, call, Checkbox, DatePicker, Dialog, Spinner, Textarea } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type Tasks } from "../utils/api";
-import { DocType, TodoStatus } from "../../../constants";
+import { MAX_TASKS, TASKS_PAGE, useHomeCall, type Tasks } from "../utils/api";
+import { DESK_ROUTE, DocType, TodoStatus } from "../../../constants";
 import { boot, canCreate } from "../../../data/boot";
 import { openRecord } from "../../../data/recordDialog";
 import { daysAgo, shortDate } from "../../../data/format";
@@ -13,7 +13,21 @@ import { showError } from "../../../data/notify";
 
 type Task = Tasks["rows"][number];
 
-const tasks = useHomeCall<Tasks>("get_tasks", () => ({ limit: 5 }));
+const limit = ref(TASKS_PAGE);
+const tasks = useHomeCall<Tasks>("get_tasks", () => ({ limit: limit.value }));
+const shown = computed(() => tasks.data?.rows.length ?? 0);
+const canLoadMore = computed(
+	() => shown.value < (tasks.data?.total ?? 0) && limit.value < MAX_TASKS
+);
+const loadingMore = computed(() => tasks.fetching && limit.value > shown.value);
+function loadMore() {
+	limit.value = Math.min(limit.value + TASKS_PAGE, MAX_TASKS);
+}
+
+const deskList = `${DESK_ROUTE}/todo?${new URLSearchParams({
+	allocated_to: boot.user ?? "",
+	status: TodoStatus.OPEN,
+})}`;
 const canAdd = canCreate(DocType.TODO);
 const closing = ref<string | null>(null);
 
@@ -81,8 +95,21 @@ async function addTask() {
 		<template v-if="tasks.data?.overdue" #badge>
 			<Badge theme="red" :label="`${tasks.data.overdue} overdue`" />
 		</template>
-		<template v-if="canAdd" #actions>
-			<Button variant="ghost" icon-left="lucide-plus" label="Add" @click="adding = true" />
+		<template #actions>
+			<Button
+				v-if="tasks.data?.total"
+				variant="ghost"
+				label="Show all"
+				icon-right="lucide-arrow-up-right"
+				:href="deskList"
+			/>
+			<Button
+				v-if="canAdd"
+				variant="ghost"
+				icon-left="lucide-plus"
+				label="Add"
+				@click="adding = true"
+			/>
 		</template>
 		<DataState
 			:loading="tasks.pending"
@@ -114,7 +141,15 @@ async function addTask() {
 					<button
 						type="button"
 						class="flex min-w-0 grow flex-col gap-1 text-left"
-						@click="openRecord(DocType.TODO, task.name, tasks.reload)"
+						@click="
+							openRecord(
+								DocType.TODO,
+								task.name,
+								tasks.reload,
+								undefined,
+								'description'
+							)
+						"
 					>
 						<span class="text-base text-ink-gray-8">{{
 							task.title || "Untitled task"
@@ -127,6 +162,14 @@ async function addTask() {
 						due(task).label
 					}}</span>
 				</div>
+				<Button
+					v-if="canLoadMore"
+					variant="ghost"
+					label="Load more"
+					class="mt-1 self-start"
+					:loading="loadingMore"
+					@click="loadMore"
+				/>
 			</div>
 		</DataState>
 

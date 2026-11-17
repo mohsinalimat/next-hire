@@ -26,6 +26,7 @@ const props = defineProps<{
 	/** The line under the title of a new record. */
 	description?: string;
 	defaults?: Record<string, unknown>;
+	titleField?: string;
 }>();
 const emit = defineEmits<{ changed: [name: string]; deleted: [] }>();
 const open = defineModel<boolean>("open", { default: false });
@@ -76,6 +77,19 @@ const state = computed<RecordState>(() =>
 	form.data?.docstatus === 1 ? "submitted" : form.data?.docstatus === 2 ? "cancelled" : "draft"
 );
 const isNew = computed(() => current.value === null);
+const TITLE_LENGTH = 140;
+const heading = computed(() => {
+	const value = props.titleField ? values.value[props.titleField] : null;
+	const text =
+		typeof value === "string"
+			? (new DOMParser().parseFromString(value, "text/html").body.textContent ?? "")
+					.split(/\s+/)
+					.join(" ")
+					.trim()
+			: "";
+	if (!text) return current.value ?? "";
+	return text.length <= TITLE_LENGTH ? text : `${text.slice(0, TITLE_LENGTH - 1)}…`;
+});
 
 const busy = ref<"save" | "submit" | "cancel" | "delete" | null>(null);
 async function run(action: NonNullable<typeof busy.value>, work: () => Promise<void>) {
@@ -147,7 +161,7 @@ function remove() {
 <template>
 	<Dialog
 		v-model:open="open"
-		:title="isNew ? `New ${label}` : current ?? ''"
+		:title="isNew ? `New ${label}` : heading"
 		size="4xl"
 		:dismissible="!busy"
 	>

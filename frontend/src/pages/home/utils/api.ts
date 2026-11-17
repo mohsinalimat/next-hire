@@ -69,6 +69,8 @@ export type ApplicantsToReview = {
     creation: string;
   }[];
 };
+export const TASKS_PAGE = 5;
+export const MAX_TASKS = 50;
 
 export type Tasks = {
   total: number;
