@@ -220,8 +220,8 @@ def get_candidate_sources(
 		stages = pipelines.get(row.job_title, [])
 		if len(_reached(row, logs.get(row.name, []), stages)) > 1:
 			stats[source]["screened"] += 1
-		stats[source]["interviewed"] += row.name in interviewed
-		stats[source]["offered"] += row.name in offered
+		stats[source]["interviewed"] += interviewed is not None and row.name in interviewed
+		stats[source]["offered"] += offered is not None and row.name in offered
 		if row.name in hired:
 			stats[source]["hired"] += 1
 			days_to_hire[source].append(max((hired[row.name] - getdate(row.creation)).days, 0))
@@ -236,8 +236,8 @@ def get_candidate_sources(
 				"source": source,
 				"applied": applied,
 				"screened": stats[source]["screened"],
-				"interviewed": stats[source]["interviewed"],
-				"offered": stats[source]["offered"],
+				"interviewed": stats[source]["interviewed"] if interviewed is not None else None,
+				"offered": stats[source]["offered"] if offered is not None else None,
 				"hired": hires,
 				"hire_rate": round(100 * hires / applied, 1) if applied else None,
 				"avg_match": _average(matches[source]),
@@ -269,8 +269,8 @@ def get_candidate_sources(
 		"totals": {
 			"applied": len(cohort),
 			"screened": sum(row["screened"] for row in rows),
-			"interviewed": sum(row["interviewed"] for row in rows),
-			"offered": sum(row["offered"] for row in rows),
+			"interviewed": sum(row["interviewed"] for row in rows) if interviewed is not None else None,
+			"offered": sum(row["offered"] for row in rows) if offered is not None else None,
 			"hired": len(hired),
 			"hire_rate": round(100 * len(hired) / len(cohort), 1) if cohort else None,
 			"avg_match": _average(all_matches),
@@ -648,9 +648,12 @@ def _of_jobs(doctype: str, job_names: list[str]):
 	return frappe.qb.DocType(doctype).job_applicant.isin(applicants)
 
 
-def _with_any(doctype: str, applicants, filters: list) -> set[str]:
-	"""The applicants with at least one record of `doctype` (an Interview, a Job Offer)."""
-	if not applicants or not frappe.has_permission(doctype, "read"):
+def _with_any(doctype: str, applicants, filters: list) -> set[str] | None:
+	"""The applicants with at least one record of `doctype` (an Interview, a Job Offer).
+	None when the user cannot read `doctype`, so the page shows "—", not 0."""
+	if not frappe.has_permission(doctype, "read"):
+		return None
+	if not applicants:
 		return set()
 	found = set()
 	for scope in _of_applicants(doctype, "job_applicant", applicants):

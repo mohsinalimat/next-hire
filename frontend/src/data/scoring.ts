@@ -58,14 +58,18 @@ export function useScoring() {
   return useCachedCall<ScoringState>(API + "get_scoring", () => ({}));
 }
 
-// A save matches every candidate again in the background; `refreshAll` shows the new
-// setting on every open page now, and the scores as they come in on the next reload.
-export async function saveScoring(values: ScoringValues): Promise<void> {
-  await call(API + "save_scoring", {
+// A change to what is scored matches every candidate again in the background (`rescored`);
+// `refreshAll` shows the new setting on every open page now, and the scores as they come
+// in on the next reload.
+export async function saveScoring(
+  values: ScoringValues
+): Promise<{ rescored: boolean }> {
+  const result = await call<{ rescored: boolean }>(API + "save_scoring", {
     ...values,
     enabled: values.enabled ? 1 : 0,
   });
   refreshAll();
+  return result;
 }
 
 export async function testScoring(

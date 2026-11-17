@@ -14,7 +14,7 @@ import frappe
 from frappe import _
 from frappe.query_builder import Criterion, Order
 from frappe.query_builder import functions as fn
-from frappe.utils import cint, flt, getdate, now_datetime, sbool, today
+from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, sbool, today
 from frappe.utils.html_utils import sanitize_html
 
 from next_hire.constants import (
@@ -221,6 +221,7 @@ def get_stages(
 	return {
 		"stages": [{"status": status, "count": counts.get(status, 0)} for status in ordered],
 		"active": sum(n for status, n in counts.items() if status not in closed),
+		"closed": [status for status in ordered if status in closed],
 	}
 
 
@@ -627,6 +628,9 @@ def bulk_schedule(
 		frappe.throw(_("Pick the date and the times"))
 	if from_time >= to_time:
 		frappe.throw(_("The interview must end after it starts"))
+	# A past interview would owe feedback at once and set off the panel's reminders.
+	if get_datetime(f"{scheduled_on} {from_time}") <= now_datetime():
+		frappe.throw(_("Pick a date and time that has not passed"))
 	frappe.has_permission(INTERVIEW, "write", throw=True)
 	scheduled, failed = [], []
 	for name in _bulk_names(names):

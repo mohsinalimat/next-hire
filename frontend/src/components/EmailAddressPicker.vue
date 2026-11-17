@@ -140,7 +140,7 @@ const hidden = computed(() => value.value.length - shown.value.length);
 				>
 					+{{ hidden }} more
 				</button>
-				<span v-if="!value.length" class="text-ink-gray-4">{{ placeholder }}</span>
+				<span v-if="!value.length" class="text-ink-gray-6">{{ placeholder }}</span>
 			</div>
 		</template>
 	</MultiSelect>

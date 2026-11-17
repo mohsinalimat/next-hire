@@ -5,12 +5,12 @@ import { Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import ConfirmSend from "../../../components/ConfirmSend.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
-import CopyButton from "../../../components/CopyButton.vue";
 import AvatarRow from "./AvatarRow.vue";
 import FeedbackCard from "./FeedbackCard.vue";
 import FormSetupDialog from "../../../components/evaluation/FormSetupDialog.vue";
 import { DocType, INTERVIEW_UNDECIDED, VERDICTS, type Verdict } from "../../../constants";
 import { boot, canWrite } from "../../../data/boot";
+import { copyText } from "../../../data/clipboard";
 import { daysAgo, plural, shortDate } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import type { Person } from "../../../data/people";
@@ -270,6 +270,11 @@ function scorecardLink(interview: string): string {
 		window.location.origin
 	).href;
 }
+async function copyScorecardLink(interview: string) {
+	const url = scorecardLink(interview);
+	if (await copyText(url)) toast.success("Scorecard link copied");
+	else showError(`Could not copy. The link is ${url}`, "Could not copy");
+}
 </script>
 
 <template>
@@ -408,11 +413,14 @@ function scorecardLink(interview: string): string {
 								: "Send reminder"
 						}}
 					</Button>
-					<CopyButton
-						:text="scorecardLink(row.interview.name)"
-						aria-label="Copy scorecard link"
-						variant="subtle"
-					/>
+					<Tooltip text="Copy scorecard link" :hover-delay="300">
+						<Button
+							variant="subtle"
+							icon="lucide-copy"
+							aria-label="Copy scorecard link"
+							@click="copyScorecardLink(row.interview.name)"
+						/>
+					</Tooltip>
 				</div>
 			</section>
 
@@ -482,7 +490,7 @@ function scorecardLink(interview: string): string {
 						/>
 						<span class="text-p-sm text-ink-gray-6">{{ recommended.text }}</span>
 					</template>
-					<span v-else class="text-ink-gray-4">No verdict yet</span>
+					<span v-else class="text-ink-gray-6">No verdict yet</span>
 				</div>
 				<div class="flex flex-col gap-1.5 px-4 py-3.5">
 					<span class="text-sm text-ink-gray-6">Agreement</span>
@@ -494,7 +502,7 @@ function scorecardLink(interview: string): string {
 						/>
 						<span class="text-p-sm text-ink-gray-6">{{ agreement.text }}</span>
 					</template>
-					<span v-else class="text-ink-gray-4">No verdict yet</span>
+					<span v-else class="text-ink-gray-6">No verdict yet</span>
 				</div>
 				<div class="flex flex-col gap-1.5 px-4 py-3.5">
 					<span class="text-sm text-ink-gray-6">Who gave feedback</span>

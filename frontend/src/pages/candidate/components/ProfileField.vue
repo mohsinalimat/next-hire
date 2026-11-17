@@ -173,7 +173,7 @@ function enterBlurs(event: KeyboardEvent) {
 			v-else-if="edit && pair && !editingRange"
 			type="button"
 			class="flex min-h-7 w-full items-center rounded-3 bg-surface-gray-2 px-2 py-1 text-left hover:bg-surface-gray-3 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
-			:class="display ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+			:class="display ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 			:aria-label="`${label}: ${display || 'Not set'}. Edit`"
 			@click="openRange"
 		>
@@ -247,7 +247,7 @@ function enterBlurs(event: KeyboardEvent) {
 		<span
 			v-else
 			class="flex min-h-7 items-center break-words"
-			:class="display ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+			:class="display ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 			>{{ display || "Not set" }}</span
 		>
 	</dd>

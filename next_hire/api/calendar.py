@@ -52,12 +52,15 @@ from next_hire.utils import (
 	accepted_invites,
 	as_time,
 	candidate_replies,
+	check_interview_change,
+	check_on_panel,
 	check_once_a_day,
 	check_read,
 	clock_time,
 	interview_ended,
 	interview_panels,
 	interview_rounds,
+	interview_scope,
 	round_of,
 	submitted_feedback,
 	user_info,
@@ -141,6 +144,7 @@ def get_events(from_date: str, to_date: str) -> dict:
 			period.date_filter("scheduled_on"),
 			["status", "!=", INTERVIEW_CANCELLED],
 			NOT_CANCELLED,
+			*interview_scope(),
 		],
 		order_by="scheduled_on asc, from_time asc",
 		limit=MAX_EVENTS + 1,
@@ -815,7 +819,7 @@ def reschedule_interview(
 	if not (reason or "").strip():
 		frappe.throw(_("Pick a reason"))
 	doc = frappe.get_doc(INTERVIEW, interview)
-	doc.check_permission("write")
+	check_interview_change(doc)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be rescheduled"))
 	users = _checked_panel(scheduled_on, from_time, to_time, interviewers)
@@ -844,7 +848,7 @@ def cancel_interview(interview: str, reason: str) -> None:
 	if not (reason or "").strip():
 		frappe.throw(_("Give a reason"))
 	doc = frappe.get_doc(INTERVIEW, interview)
-	doc.check_permission("write")
+	check_interview_change(doc)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be cancelled"))
 	doc.status = INTERVIEW_CANCELLED
@@ -868,7 +872,7 @@ def restore_interview(
 	if status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("{0} is not a status that waits for a decision").format(status))
 	doc = frappe.get_doc(INTERVIEW, interview)
-	doc.check_permission("write")
+	check_interview_change(doc)
 	if doc.status != INTERVIEW_CANCELLED or doc.docstatus != 0:
 		frappe.throw(_("Only a cancelled interview can be restored"))
 	if get_datetime(doc.modified) < now_datetime() - timedelta(minutes=UNDO_MINUTES):
@@ -1099,6 +1103,7 @@ def remind_panel(interview: str) -> dict:
 	if not template:
 		frappe.throw(_("Set the Interview Reminder template in HR Settings first"))
 	doc = frappe.get_doc(INTERVIEW, interview)
+	check_on_panel(doc)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be reminded"))
 	others = [row.interviewer for row in doc.interview_details if row.interviewer != frappe.session.user]

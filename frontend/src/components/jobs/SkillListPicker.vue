@@ -45,6 +45,6 @@ function remove(skill: string) {
 			:doctype="DocType.SKILL"
 			placeholder="Add a skill"
 		/>
-		<span v-else-if="!skills.length" class="text-sm text-ink-gray-4">No skills</span>
+		<span v-else-if="!skills.length" class="text-sm text-ink-gray-6">No skills</span>
 	</div>
 </template>

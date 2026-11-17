@@ -134,8 +134,10 @@ export type SourceRow = {
   source: string;
   applied: number;
   screened: number;
-  interviewed: number;
-  offered: number;
+  /** Null when the user cannot read Interview. */
+  interviewed: number | null;
+  /** Null when the user cannot read Job Offer. */
+  offered: number | null;
   hired: number;
   hire_rate: number | null;
   avg_match: number | null;

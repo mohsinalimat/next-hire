@@ -149,7 +149,7 @@ function exportCsv() {
 			...stages.value.map((stage) => row.stages[stage] ?? null),
 			row.hired,
 			row.days_open,
-			row.overdue,
+			row.overdue || null,
 			HEALTH[row.health].label,
 		]),
 	]);
@@ -408,7 +408,7 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 								<td
 									v-for="stage in stages"
 									:key="stage"
-									:class="[NUMBER, stage in row.stages ? '' : 'text-ink-gray-4']"
+									:class="[NUMBER, stage in row.stages ? '' : 'text-ink-gray-6']"
 								>
 									{{ stage in row.stages ? row.stages[stage] : "—" }}
 								</td>
@@ -434,7 +434,7 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 											<span class="lucide-clock size-3" aria-hidden="true" />
 										</template>
 									</Badge>
-									<span v-else class="text-ink-gray-4">—</span>
+									<span v-else class="text-ink-gray-6">—</span>
 								</td>
 								<td class="ps-2 py-2">
 									<Badge

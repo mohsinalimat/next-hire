@@ -426,6 +426,12 @@ def _field(df, doc) -> dict:
 	read_only = bool(df.read_only)
 	if doc is not None and not read_only:
 		read_only = not doc.has_permlevel_access_to(df.fieldname, df, permission_type="write")
+	# The field a saved record is named after (an Interview Question's text) cannot change:
+	# the name stays, and past records link to it.
+	description = _(df.description) if df.description else None
+	if doc is not None and not doc.is_new() and doc.meta.autoname == f"field:{df.fieldname}":
+		read_only = True
+		description = _("A saved record is named after this field, so it cannot change.")
 	return {
 		"fieldname": df.fieldname,
 		"label": _(df.label) if df.label else df.fieldname,
@@ -435,7 +441,7 @@ def _field(df, doc) -> dict:
 		else df.options,
 		"reqd": bool(df.reqd),
 		"read_only": read_only,
-		"description": _(df.description) if df.description else None,
+		"description": description,
 		"depends_on": df.depends_on or None,
 		"mandatory_depends_on": df.mandatory_depends_on or None,
 		"read_only_depends_on": df.read_only_depends_on or None,

@@ -112,17 +112,17 @@ function team(row: JobStage) {
 					<span
 						role="cell"
 						class="truncate"
-						:class="row.interview_type ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+						:class="row.interview_type ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 						>{{ row.interview_type || "No interview" }}</span
 					>
 					<span role="cell" class="flex min-w-0 items-center">
 						<AvatarStack v-if="row.team_people.length" :people="team(row)" :max="4" />
-						<span v-else class="text-ink-gray-4">No team</span>
+						<span v-else class="text-ink-gray-6">No team</span>
 					</span>
 					<span
 						role="cell"
 						class="text-right tabular-nums"
-						:class="row.time_limit ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+						:class="row.time_limit ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 						>{{ row.time_limit ? timeLimitLabel(row.time_limit) : "None" }}</span
 					>
 					<span role="cell" class="flex items-center justify-end gap-1.5 tabular-nums">
@@ -132,7 +132,7 @@ function team(row: JobStage) {
 							size="sm"
 							:label="`${row.overdue} overdue`"
 						/>
-						<span :class="row.candidates ? 'text-ink-gray-8' : 'text-ink-gray-4'">{{
+						<span :class="row.candidates ? 'text-ink-gray-8' : 'text-ink-gray-6'">{{
 							row.candidates ?? 0
 						}}</span>
 					</span>

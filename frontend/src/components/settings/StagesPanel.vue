@@ -102,7 +102,17 @@ async function saveDescription(name: string) {
 	}
 }
 
+// The stage whose x was clicked: its row asks before the stage is deleted.
+const confirming = ref<string | null>(null);
+const keepButton = ref<{ $el: HTMLElement }[]>([]);
+async function askRemove(name: string) {
+	confirming.value = name;
+	await nextTick();
+	keepButton.value[0]?.$el.focus();
+}
+
 async function remove(name: string) {
+	confirming.value = null;
 	busy.value = name;
 	try {
 		const ok = await saveSetting(
@@ -169,8 +179,28 @@ const CELLS =
 						row.name
 					}}</span>
 					<span role="cell" class="min-w-0">
+						<span
+							v-if="confirming === row.name"
+							class="flex flex-wrap items-center gap-2"
+							@keydown.esc.stop="confirming = null"
+						>
+							<span class="text-sm text-ink-gray-7">Delete {{ row.name }}?</span>
+							<Button
+								ref="keepButton"
+								size="sm"
+								label="Keep it"
+								@click="confirming = null"
+							/>
+							<Button
+								size="sm"
+								variant="solid"
+								theme="red"
+								label="Delete"
+								@click="remove(row.name)"
+							/>
+						</span>
 						<TextInput
-							v-if="editing === row.name"
+							v-else-if="editing === row.name"
 							ref="editInput"
 							v-model="draft"
 							placeholder="What happens in this stage"
@@ -183,7 +213,7 @@ const CELLS =
 							v-else-if="stages.can_write"
 							type="button"
 							class="-mx-2 block w-[calc(100%+1rem)] truncate rounded-4 px-2 py-1 text-left text-sm hover:bg-surface-gray-2"
-							:class="row.description ? 'text-ink-gray-7' : 'text-ink-gray-4'"
+							:class="row.description ? 'text-ink-gray-7' : 'text-ink-gray-6'"
 							:aria-label="`Edit the description of ${row.name}`"
 							:disabled="busy !== null"
 							@click="startEditing(row)"
@@ -197,13 +227,13 @@ const CELLS =
 				</span>
 				<span role="cell" class="w-7 shrink-0">
 					<Button
-						v-if="stages.can_delete"
+						v-if="stages.can_delete && confirming !== row.name"
 						variant="ghost"
 						icon="lucide-x"
 						:aria-label="`Delete ${row.name}`"
 						:loading="busy === row.name"
 						:disabled="busy !== null"
-						@click="remove(row.name)"
+						@click="askRemove(row.name)"
 					/>
 				</span>
 			</div>

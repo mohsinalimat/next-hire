@@ -172,7 +172,7 @@ async function readAgain() {
 									</Badge>
 								</Tooltip>
 							</span>
-							<span v-else class="text-sm text-ink-gray-4">None</span>
+							<span v-else class="text-sm text-ink-gray-6">None</span>
 						</div>
 						<div class="flex flex-col gap-2">
 							<span class="text-sm text-ink-gray-6"
@@ -191,7 +191,7 @@ async function readAgain() {
 									</Badge>
 								</Tooltip>
 							</span>
-							<span v-else class="text-sm text-ink-gray-4">Nothing missing</span>
+							<span v-else class="text-sm text-ink-gray-6">Nothing missing</span>
 						</div>
 					</div>
 					<p v-if="result.provider === AI_PROVIDER" class="text-xs text-ink-gray-5">

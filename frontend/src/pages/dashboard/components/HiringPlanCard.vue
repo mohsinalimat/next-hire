@@ -14,18 +14,21 @@ const ACTUAL_COLOR = "var(--chart-categorical-5)";
 
 const plan = useDashboardCall<HiringPlan>("get_hiring_plan", () => ({ ...props.period }));
 
-// A plan is split over its months, so a month can plan part of a hire. Only the
-// shown number is rounded: a plan of 0.1 hires is still a plan, not "No hiring plan".
-const plannedExact = computed(() => plan.data?.planned ?? 0);
-const planned = computed(() => Math.round(plannedExact.value));
+// A plan is split over its months, so a period can plan part of a hire. The
+// number keeps one decimal (4.5), so it is not rounded up to a hire nobody planned.
+const planned = computed(() => plan.data?.planned ?? 0);
 const actual = computed(() => plan.data?.actual ?? 0);
 
 const stats = computed(() => [
-	{ label: "Planned hires", value: planned.value },
+	{ label: "Planned hires", value: hires(planned.value) },
 	{ label: "Actual hires", value: actual.value },
-	{ label: "Remaining", value: Math.max(planned.value - actual.value, 0) },
-	{ label: "Overall", value: `${actual.value}/${planned.value}` },
+	{ label: "Remaining", value: hires(Math.max(planned.value - actual.value, 0)) },
+	{ label: "Overall", value: `${actual.value}/${hires(planned.value)}` },
 ]);
+
+function hires(value: number): string {
+	return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
 
 const ticks = computed(() =>
 	niceTicks(
@@ -39,8 +42,8 @@ const months = computed(() =>
 	(plan.data?.rows ?? []).map((row) => ({
 		key: row.month,
 		label: shortMonthLabel(row.month),
-		title: `${monthLabel(row.month)}: ${row.actual} hired of ${row.planned} planned`,
-		ratio: `${row.actual}/${Math.round(row.planned)}`,
+		title: `${monthLabel(row.month)}: ${row.actual} hired of ${hires(row.planned)} planned`,
+		ratio: `${row.actual}/${hires(row.planned)}`,
 		planHeight: `${(row.planned / top.value) * 100}%`,
 		actualHeight: `${(row.actual / top.value) * 100}%`,
 	}))
@@ -69,7 +72,7 @@ const months = computed(() =>
 			:loading="plan.pending"
 			:refreshing="plan.refreshing"
 			:error="plan.error?.message"
-			:empty="!plannedExact && !actual"
+			:empty="!planned && !actual"
 			title="No hiring plan"
 			description="Add a Staffing Plan for this period to compare planned and actual hires per month."
 		>

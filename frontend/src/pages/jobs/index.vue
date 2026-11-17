@@ -202,17 +202,34 @@ async function bulkSet(state: JobStateName) {
 		const changed = await setJobsState(selection.value, state);
 		if (changed.length) {
 			toast.success(
-				`${plural(changed.length, "job")} ${state === JobState.OPEN ? "opened" : "closed"}`
+				`${plural(changed.length, "job")} ${
+					state === JobState.OPEN ? "opened" : "closed"
+				}`,
+				{ action: { label: "Undo", onClick: () => undoState(changed, state) } }
 			);
 			selection.value = selection.value.filter((name) => !changed.includes(name));
-			jobs.reload();
-			jobsCount.reload();
-			summary.reload();
-			totals.reload();
+			reloadJobs();
 		}
 	} finally {
 		bulkState.value = null;
 	}
+}
+
+/** Puts the jobs of a bulk Open or Close back in the state they had. */
+async function undoState(names: string[], state: JobStateName) {
+	const changed = await setJobsState(
+		names,
+		state === JobState.OPEN ? JobState.CLOSED : JobState.OPEN
+	);
+	if (changed.length) toast.success("Undone");
+	reloadJobs();
+}
+
+function reloadJobs() {
+	jobs.reload();
+	jobsCount.reload();
+	summary.reload();
+	totals.reload();
 }
 
 const subtitle = computed(() => {
@@ -224,7 +241,7 @@ const subtitle = computed(() => {
 });
 
 function daysTone(job: JobRow): string {
-	if (job.state === JobState.CLOSED) return "text-ink-gray-4";
+	if (job.state === JobState.CLOSED) return "text-ink-gray-6";
 	if (job.days_open >= DAYS_OPEN_ALERT) return "font-medium text-ink-red-7";
 	if (job.days_open >= DAYS_OPEN_WARNING) return "font-medium text-ink-amber-8";
 	return "text-ink-gray-7";
@@ -232,6 +249,14 @@ function daysTone(job: JobRow): string {
 
 function rowRoute(job: JobRow) {
 	return jobRoute(job.name);
+}
+
+// The status bar and the avatars sit above the row's link for their hover cards, so a
+// click on them opens the job here; Ctrl or Cmd opens it in a new tab, as the link does.
+function openJob(event: MouseEvent, job: JobRow) {
+	if (event.metaKey || event.ctrlKey)
+		window.open(router.resolve(rowRoute(job)).href, "_blank", "noopener");
+	else router.push(rowRoute(job));
 }
 
 function candidatesRoute(job: JobRow) {
@@ -370,7 +395,7 @@ function actions(job: JobRow) {
 				<span v-if="column.key === 'title'" class="flex min-w-0 flex-col gap-1">
 					<span class="flex min-w-0 items-center gap-1.5">
 						<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
-						<span v-if="job.job_type" class="relative z-[1] shrink-0">
+						<span v-if="job.job_type" class="shrink-0">
 							<JobTypeBadge :type="job.job_type" />
 						</span>
 					</span>
@@ -382,6 +407,7 @@ function actions(job: JobRow) {
 					v-else-if="column.key === 'team'"
 					class="flex min-w-0 items-center"
 					:aria-label="teamLabel(job.team)"
+					@click="openJob($event, job)"
 				>
 					<AvatarStack
 						v-if="job.team.length"
@@ -393,7 +419,7 @@ function actions(job: JobRow) {
 							}))
 						"
 					/>
-					<span v-else class="text-ink-gray-4">—</span>
+					<span v-else class="text-ink-gray-6">—</span>
 				</span>
 				<Badge
 					v-else-if="column.key === 'state'"
@@ -406,7 +432,7 @@ function actions(job: JobRow) {
 						:theme="JOB_PRIORITIES[job.priority] ?? 'gray'"
 						:label="job.priority"
 					/>
-					<span v-else class="text-ink-gray-4">—</span>
+					<span v-else class="text-ink-gray-6">—</span>
 				</template>
 				<span
 					v-else-if="column.key === 'openings'"
@@ -436,15 +462,16 @@ function actions(job: JobRow) {
 				<template v-else-if="column.key === 'statuses'">
 					<StatusBar
 						v-if="job.status_counts"
+						@click="openJob($event, job)"
 						:statuses="jobs.data?.statuses ?? []"
 						:counts="job.status_counts"
 						:title="job.title"
 					/>
-					<span v-else class="text-ink-gray-4">—</span>
+					<span v-else class="text-ink-gray-6">—</span>
 				</template>
 				<template v-else-if="column.key === 'new'">
 					<Badge v-if="job.new" theme="blue" :label="job.new" class="tabular-nums" />
-					<span v-else class="text-ink-gray-4">–</span>
+					<span v-else class="text-ink-gray-6">–</span>
 				</template>
 				<span
 					v-else-if="column.key === 'days_open'"

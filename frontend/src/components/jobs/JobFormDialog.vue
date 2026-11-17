@@ -20,7 +20,7 @@ import {
 } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "../settings/SettingsField.vue";
-import StagesEditor from "./StagesEditor.vue";
+import StagesEditor, { stagesError } from "./StagesEditor.vue";
 import UserListPicker from "../UserListPicker.vue";
 import SkillListPicker from "./SkillListPicker.vue";
 import RichTextField from "../RichTextField.vue";
@@ -154,11 +154,13 @@ const extraMissing = computed(() =>
 		(field) => field.reqd && isEmpty(values.value?.[field.fieldname])
 	)
 );
-// The first application question that cannot be saved, as "Question 3: …".
+// The first application question that cannot be saved, as "Question 3: …", else the
+// first stage, as "Stage 2: …".
 const questionError = computed(() => {
 	const rows = values.value?.custom_nh_application_form ?? [];
 	const index = rows.findIndex((row) => questionProblem(row));
-	return index < 0 ? "" : `Question ${index + 1}: ${questionProblem(rows[index])}`;
+	if (index >= 0) return `Question ${index + 1}: ${questionProblem(rows[index])}`;
+	return stagesError(values.value?.custom_nh_stages ?? []);
 });
 const ready = computed(() => {
 	const data = values.value;
@@ -428,7 +430,7 @@ async function save() {
 			:class="PANEL_HEIGHT"
 		>
 			Pick the job to copy. The new job gets its fields, its stages and everything else it
-			has, with its own title and dates.
+			has, with its own title, dates and assignment link.
 		</p>
 		<div v-else-if="!values" class="flex h-80 items-center justify-center">
 			<Spinner

@@ -6,7 +6,7 @@ import { DocType, INTERVIEW_UNDECIDED } from "../../../constants";
 import { boot, canRead, canWrite } from "../../../data/boot";
 import { copyText } from "../../../data/clipboard";
 import { candidateRoute, evaluateRoute } from "../../../data/candidates";
-import { longDate, timeLabel, timeRange } from "../../../data/format";
+import { longDate, shortDate, siteToday, timeLabel, timeRange } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import { typeColor } from "../../../data/typeColors";
 import { eventState, minutesSince } from "../utils/dates";
@@ -196,7 +196,9 @@ function reminderLine(person: PanelMember): string | null {
 	if (state.value !== "past" || person.submitted) return null;
 	if (person.reminded) return "Reminded today";
 	if (props.feedbackReminder) return "HRMS emails a reminder every day";
-	return `Due since ${endedText.value}`;
+	if (props.event.date === siteToday()) return `Due since ${endedText.value}`;
+	const day = shortDate(props.event.date);
+	return props.event.to_time ? `Due since ${day}, ${endedText.value}` : `Due since ${day}`;
 }
 
 const feedbackIn = computed(() => props.event.panel.filter((person) => person.submitted).length);

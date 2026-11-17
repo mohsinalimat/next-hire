@@ -43,7 +43,7 @@ How each number is calculated:
 | Hire rate (Sources of hire) | Of the applicants from a source created in the period, the share who joined. The hires and share columns count candidates who joined in the period |
 | Job pipeline stage columns | Every Interview Stage, in the order they were added. A cell counts the job's active candidates whose `custom_nh_stage` is that stage now. The first 5 stages show until the user picks columns in Columns (`?pipeline_stages=`); clearing every stage keeps them cleared (`[]`). Hired is always last |
 | Active candidate | Every Job Applicant status except the Closed statuses of Next Hire Settings |
-| Hiring plan | The `vacancies` of each submitted Staffing Plan that overlaps the period (HRMS ignores drafts too), split evenly over the months from its From Date to its To Date. Actual: candidates who joined in the month |
+| Hiring plan | The `vacancies` of each submitted Staffing Plan that overlaps the period (HRMS ignores drafts too), split evenly over the months from its From Date to its To Date, so a period can plan part of a hire. Planned, Remaining and each month's ratio show one decimal (4.5), not a rounded number. Actual: candidates who joined in the month |
 | Open positions | `vacancies` of open jobs whose posted date is not in the future |
 | Job table order | Newest posted date first. A page reads two bounded lists (jobs with and without `posted_on`, each limited to `offset + limit`), merges them and cuts the page. The total comes from two counts |
 | Hires by department | At most 7 rows, ordered by open positions. The rest, and hires with no department, go into a last "Others" row |

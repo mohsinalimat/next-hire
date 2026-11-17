@@ -79,7 +79,7 @@ const rows = computed(() => cells.value.length / 7);
 						cell.day === today
 							? 'bg-surface-red-7 text-ink-base hover:bg-surface-red-7 dark:text-ink-red-9'
 							: cell.muted
-							? 'text-ink-gray-4'
+							? 'text-ink-gray-6'
 							: 'text-ink-gray-8'
 					"
 					:aria-label="`Open ${cell.date.toLocaleDateString(undefined, {

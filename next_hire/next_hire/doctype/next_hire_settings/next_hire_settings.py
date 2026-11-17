@@ -106,6 +106,7 @@ class NextHireSettings(Document):
 		resume_pause()
 		if self.ai_match or before.ai_match:
 			enqueue_rematch_open_jobs()
+			self.flags.rescored = True
 
 	def validate_assignment_status(self):
 		"""The assignment status is one of the site's Job Applicant statuses."""

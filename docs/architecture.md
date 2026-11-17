@@ -259,7 +259,7 @@ Endpoints in `next_hire/api/jobs.py`:
 
 | Endpoint | What it does | Permission |
 |---|---|---|
-| `get_job_form(name?, copy_from?)` | The values of a job, of a copy of `copy_from`, or of a new job (with the stages of the default pipeline template), with each field's label, options and `read_only`. Also `extra` (required fields a site adds, of simple types) and `missing_tables` (required tables the form cannot fill) | Write on the job, or create (and read on `copy_from`) |
+| `get_job_form(name?, copy_from?)` | The values of a job, of a copy of `copy_from` (without its Closes On, assignment link and other dates, so HRMS does not close the copy overnight), or of a new job (with the stages of the default pipeline template), with each field's label, options and `read_only`. Also `extra` (required fields a site adds, of simple types) and `missing_tables` (required tables the form cannot fill) | Write on the job, or create (and read on `copy_from`) |
 | `get_pipeline_template(name)` | The stage rows of an Interview Pipeline Template, for the Stages tab | Read on the template |
 | `update_job(name, values)` (POST) | Sets the form's fields, saves the job and returns its name. A save hook of another app may rename the job by its title; the job is then found again by its title and creation time, so the page can move to the new address. A rename done later, in a background job, is followed by `get_job`, which answers for the job's new name | Write on the job |
 | `create_job(values, company?, copy_from?)` (POST) | Inserts a new job and returns its name: Open unless the form says Closed. With `copy_from` it starts as a copy | Create, and read on `copy_from` |

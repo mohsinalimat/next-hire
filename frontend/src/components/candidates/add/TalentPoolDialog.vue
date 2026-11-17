@@ -33,7 +33,7 @@ const kind = ref<"all" | "silver" | "past" | "referral">("all");
 const search = ref("");
 const selected = ref(new Map<string, PoolRow>());
 const target = ref<AddTarget>(blankTarget());
-const context = useAddContext(() => props.job);
+const context = useAddContext(() => (open.value ? props.job : null));
 function blankTarget(): AddTarget {
 	return newTarget(props.job);
 }

@@ -24,7 +24,7 @@ import {
 	type JobOptions,
 	type Stages,
 } from "../../data/candidates";
-import { DocType, JobApplicantStatus } from "../../constants";
+import { DocType } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
@@ -160,8 +160,12 @@ const scope = computed(() => {
 	const total = jobOptions.value?.total;
 	return total == null ? "All open jobs" : `All open jobs · ${plural(total, "role")}`;
 });
-const rejected = computed(
-	() => stages.data?.stages.find((row) => row.status === JobApplicantStatus.REJECTED)?.count ?? 0
+// Every closed status with candidates, so active and closed add up to the total.
+const closedCounts = computed(() =>
+	(stages.data?.stages ?? [])
+		.filter((row) => row.count && stages.data?.closed.includes(row.status))
+		.map((row) => `${row.count} ${row.status.toLowerCase()}`)
+		.join(", ")
 );
 
 const hasFilters = computed(() => Boolean(search.value || overdue.value || complete.value.length));
@@ -228,8 +232,8 @@ function refresh() {
 			<p class="min-h-4.5 text-sm text-ink-gray-5">
 				{{ scope }} ·
 				<template v-if="stages.data">
-					<span class="text-ink-gray-8">{{ stages.data.active }} active</span>,
-					{{ rejected }} rejected
+					<span class="text-ink-gray-8">{{ stages.data.active }} active</span
+					><template v-if="closedCounts">, {{ closedCounts }}</template>
 				</template>
 				<span
 					v-else-if="!stages.error"

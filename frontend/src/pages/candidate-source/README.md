@@ -15,7 +15,7 @@ The numbers come from `next_hire/api/analytics.py`, one endpoint per page, read 
 - Tiles: Applicants and Hires (with the change against the period before), Best hire rate (the source with the highest share of its applicants hired, among sources with 5 applicants or more), Avg. match (the resume match of the applicants) and Fastest source (the lowest average time to hire). The board's cost tiles and column are left out: Next Hire records no cost per source.
 - Applicants and hires by source: two bars of 100%, each source's share of applicants and of hires, then a row per source with both shares and the gap in points (green when a source brings more hires than applicants), and a note on the source that does best.
 - Applicants per week by source: a line per source over the last 12 weeks of the period (`components/charts/TrendChart.vue`).
-- Source quality: per source the funnel (Applied, Screened: moved past the job's first stage, Interviewed: has an interview, Offered: has a submitted job offer, Hires) and the outcome (Hire rate, Avg. match, Avg. time to hire), "Best" on the best value of each outcome, and a total row. Export downloads this table.
+- Source quality: per source the funnel (Applied, Screened: moved past the job's first stage, Interviewed: has an interview, Offered: has a submitted job offer, Hires; Interviewed and Offered show "—" for a role that cannot read Interview or Job Offer) and the outcome (Hire rate, Avg. match, Avg. time to hire), "Best" on the best value of each outcome (not on a Hire rate or Avg. match of 0), and a total row. Export downloads this table.
 
 ## Explanations
 

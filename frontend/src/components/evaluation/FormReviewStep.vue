@@ -92,8 +92,14 @@ function remove(skill: string, question: string) {
 		</section>
 
 		<p class="text-p-sm text-ink-gray-6">
-			Panelists rate only the questions they asked, at least one, and always add an overall
-			recommendation with a comment.
+			<template v-if="questions">
+				Panelists rate only the questions they asked, at least one, and always add an
+				overall recommendation with a comment.
+			</template>
+			<template v-else>
+				Panelists rate each skill as a whole and always add an overall recommendation with
+				a comment.
+			</template>
 		</p>
 	</div>
 </template>

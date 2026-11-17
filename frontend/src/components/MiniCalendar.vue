@@ -15,10 +15,16 @@ function monthOf(iso: string): Date {
 	const date = iso ? parseDate(iso) : new Date();
 	return new Date(date.getFullYear(), date.getMonth(), 1);
 }
-const month = ref(monthOf(selected.value));
-watch(selected, (iso) => (month.value = monthOf(iso)));
+/** The month the arrows moved to, YYYY-MM, for a page that keeps it in the URL. */
+const shownMonth = defineModel<string>("month");
+const month = ref(monthOf(shownMonth.value ? `${shownMonth.value}-01` : selected.value));
+watch(selected, (iso) => {
+	month.value = monthOf(iso);
+	shownMonth.value = "";
+});
 function moveMonth(step: number) {
 	month.value = new Date(month.value.getFullYear(), month.value.getMonth() + step, 1);
+	shownMonth.value = isoDate(month.value).slice(0, 7);
 }
 
 // A Monday-first grid of whole weeks around the month.
@@ -96,7 +102,7 @@ function cellLabel(cell: { date: Date; iso: string }): string {
 					:variant="dayVariant(cell.iso)"
 					class="size-7 !px-0 tabular-nums"
 					:class="
-						cell.muted && dayVariant(cell.iso) === 'ghost' ? '!text-ink-gray-4' : ''
+						cell.muted && dayVariant(cell.iso) === 'ghost' ? '!text-ink-gray-6' : ''
 					"
 					:aria-label="cellLabel(cell)"
 					:aria-pressed="cell.iso === selected"

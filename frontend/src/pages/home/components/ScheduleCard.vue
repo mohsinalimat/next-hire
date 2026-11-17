@@ -64,6 +64,8 @@ const outOfOffice = showOutOfOffice ? useHomeCall<OutOfOffice>("get_out_of_offic
 const today = isoDate(new Date());
 const title = computed(() => longDate(when.value === "day" ? day.value : today));
 
+// The month the mini calendar moved to, so a shared link shows the same month.
+const shownMonth = useQueryState("month");
 const selectedDay = computed({
 	get: () => (when.value === "day" ? day.value : today),
 	set: (value: string) => {
@@ -97,10 +99,9 @@ const nextName = computed(() => {
 			<DataState
 				:loading="interviews.pending"
 				:refreshing="interviews.refreshing"
-				:error="interviews.error?.message"
-				:empty="!interviews.data?.rows.length"
-				:title="empty[when].title"
-				:description="empty[when].description"
+				:empty="Boolean(interviews.error) || !interviews.data?.rows.length"
+				:title="interviews.error ? 'Could not load the interviews' : empty[when].title"
+				:description="interviews.error?.message ?? empty[when].description"
 			>
 				<template #skeleton><SkeletonList :rows="3" lead="avatar" /></template>
 				<div class="flex min-h-0 flex-1 flex-col overflow-y-auto max-lg:max-h-96">
@@ -196,7 +197,7 @@ const nextName = computed(() => {
 		<div
 			class="flex max-w-full flex-[1_1_18.75rem] flex-col gap-1.5 border-s border-outline-gray-1 px-3.5 py-3 lg:h-full"
 		>
-			<MiniCalendar v-model="selectedDay" />
+			<MiniCalendar v-model="selectedDay" v-model:month="shownMonth" />
 			<div class="min-h-3 grow" />
 			<Button
 				class="w-full"

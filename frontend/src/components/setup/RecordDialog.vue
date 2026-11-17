@@ -126,13 +126,26 @@ function submit() {
 	return run("submit", async () => {
 		await call(SUBMIT_RECORD, { doctype: props.doctype, name });
 		toast.success(`Submitted ${name}`);
+		confirming.value = null;
 		await form.reload();
 		emit("changed", name);
 	});
 }
 
-const confirming = ref<"cancel" | "delete" | null>(null);
+const confirming = ref<"submit" | "cancel" | "delete" | null>(null);
 watch(open, () => (confirming.value = null));
+
+const confirmText = computed(() => ({
+	submit: `Submit ${current.value}? It can then only be cancelled, not changed.`,
+	cancel: `Cancel ${current.value}?`,
+	delete: `Delete ${current.value}?`,
+}));
+const CONFIRM_LABEL = { submit: "Submit", cancel: "Cancel it", delete: "Delete" };
+const confirmAction = {
+	submit: () => submit(),
+	cancel: () => cancelPlan(),
+	delete: () => remove(),
+};
 
 function cancelPlan() {
 	if (!current.value) return;
@@ -203,15 +216,15 @@ function remove() {
 			<div class="flex w-full flex-wrap items-center gap-2">
 				<template v-if="confirming">
 					<span class="text-sm text-ink-gray-7">
-						{{ confirming === "delete" ? `Delete ${current}?` : `Cancel ${current}?` }}
+						{{ confirmText[confirming] }}
 					</span>
 					<Button label="Keep it" :disabled="Boolean(busy)" @click="confirming = null" />
 					<Button
 						variant="solid"
-						theme="red"
-						:label="confirming === 'delete' ? 'Delete' : 'Cancel it'"
+						:theme="confirming === 'submit' ? 'gray' : 'red'"
+						:label="CONFIRM_LABEL[confirming]"
 						:loading="busy === confirming"
-						@click="confirming === 'delete' ? remove() : cancelPlan()"
+						@click="confirmAction[confirming]()"
 					/>
 				</template>
 				<template v-else>
@@ -253,7 +266,7 @@ function remove() {
 						variant="solid"
 						label="Submit"
 						:loading="busy === 'submit'"
-						@click="submit"
+						@click="confirming = 'submit'"
 					/>
 				</template>
 			</div>
