@@ -64,8 +64,9 @@ const menuItems = computed(() => [
 		icon: "lucide-app-window",
 		onClick: () => window.open(DESK_ROUTE, "_blank", "noopener"),
 	},
+	{ label: "Settings", icon: "lucide-settings", onClick: () => openSettings() },
 	{
-		label: resolvedColorScheme.value === "dark" ? "Light mode" : "Dark mode",
+		label: resolvedColorScheme.value === "dark" ? "Light theme" : "Dark theme",
 		icon: resolvedColorScheme.value === "dark" ? "lucide-sun" : "lucide-moon",
 		onClick: toggleColorScheme,
 	},
@@ -212,7 +213,6 @@ async function logout() {
 			</ScrollArea>
 
 			<div class="mt-auto flex flex-col gap-2">
-				<SidebarItem label="Settings" icon="lucide-settings" @click="openSettings()" />
 				<SidebarCollapseToggle />
 			</div>
 		</div>

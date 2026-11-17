@@ -5,10 +5,11 @@ import {
   type RouteLocationNormalizedLoaded,
   type RouteRecordRaw,
 } from "vue-router";
-import { APP_ROUTE, DocType, LOGIN_ROUTE, type DocTypeName } from "./constants";
+import { APP_ROUTE, DocType, type DocTypeName } from "./constants";
 import { SETUP_PAGES, type SetupPage } from "./data/setup";
 import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
 import { showErrorPage } from "./data/error";
+import { goToLogin } from "./data/session";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -180,7 +181,7 @@ const routes: RouteRecordRaw[] = [
     path: "/:path(.*)*",
     name: "NotFound",
     component: () => import("./pages/NotFound.vue"),
-    meta: { layout: "blank" },
+    meta: { title: "Page not found", layout: "blank" },
   },
 ];
 
@@ -245,13 +246,4 @@ router.beforeEach(() => {
 export function canOpen(route: RouteLocationNormalizedLoaded): boolean {
   const doctype = route.meta.doctype;
   return !doctype || canRead(doctype);
-}
-
-function goToLogin() {
-  // Use the browser URL, not the route, so the target is never nested twice.
-  const { pathname, search } = window.location;
-  if (pathname.startsWith(LOGIN_ROUTE)) return;
-  window.location.href = `${LOGIN_ROUTE}?redirect-to=${encodeURIComponent(
-    pathname + search
-  )}`;
 }

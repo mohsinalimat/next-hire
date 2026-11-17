@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, toRaw } from "vue";
-import { Button, Checkbox, Dropdown, Select, TextInput } from "frappe-ui";
+import { computed, nextTick, ref, toRaw } from "vue";
+import { Badge, Button, Checkbox, Dropdown, Select, TextInput } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import StageRowDetails from "./StageRowDetails.vue";
 import { INTERVIEW_STAGE, INTERVIEW_TYPE } from "../../constants";
@@ -14,6 +14,8 @@ const props = defineProps<{
 	disabled?: boolean;
 	/** Candidates in each stage now, by stage name: shows the Now column (the Hiring plan). */
 	counts?: Record<string, number | null> | null;
+	/** Of those, how many are past the time limit, by stage name: a red badge in the Now column. */
+	overdue?: Record<string, number | null> | null;
 }>();
 const rows = defineModel<StageRow[]>({ required: true });
 
@@ -29,6 +31,9 @@ const items = computed(() => rows.value.map((row) => ({ row, key: keyOf(row) }))
 const showCounts = computed(() => Boolean(props.counts));
 function countOf(row: StageRow): number | null {
 	return row.stage ? props.counts?.[row.stage] ?? null : null;
+}
+function overdueOf(row: StageRow): number {
+	return row.stage ? props.overdue?.[row.stage] ?? 0 : 0;
 }
 
 function emptyRow(): StageRow {
@@ -274,25 +279,28 @@ function dropLine(index: number, key: number): "before" | "after" | null {
 	return from === index - 1 ? null : "before";
 }
 
-function onHandleKey(event: KeyboardEvent, index: number) {
+const root = ref<HTMLElement | null>(null);
+async function onHandleKey(event: KeyboardEvent, index: number, key: number) {
 	if (event.key === "ArrowUp" && index > 0) move(index, index - 1);
 	else if (event.key === "ArrowDown" && index < rows.value.length - 1) move(index, index + 1);
 	else return;
 	event.preventDefault();
+	await nextTick();
+	root.value?.querySelector<HTMLElement>(`[data-stage-handle="${key}"]`)?.focus();
 }
 
 // Check, grip, #, Stage, Interview, Time limit, [Now], menu. On a phone the interview
 // and the time limit go under the stage.
 const GRID = computed(() =>
 	showCounts.value
-		? "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_3rem_1.75rem]"
+		? "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_7rem_1.75rem]"
 		: "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_1.75rem]"
 );
 const INDEX = "text-sm tabular-nums text-ink-gray-5";
 </script>
 
 <template>
-	<div class="flex flex-col">
+	<div ref="root" class="flex flex-col">
 		<div
 			v-if="!items.length"
 			class="flex flex-col items-center gap-1 rounded-4 border border-dashed border-outline-gray-2 px-4 py-8 text-center"
@@ -391,13 +399,14 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 						type="button"
 						draggable="true"
 						title="Drag to reorder"
+						:data-stage-handle="key"
 						class="flex size-6 cursor-grab items-center justify-center rounded-2 text-ink-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-outline-gray-4 active:cursor-grabbing"
 						:aria-label="`Move ${row.stage || 'stage'} (stage ${
 							index + 1
 						}). Drag, or press the up and down arrows.`"
 						@dragstart="onDragStart($event, key)"
 						@dragend="endDrag"
-						@keydown="onHandleKey($event, index)"
+						@keydown="onHandleKey($event, index, key)"
 					>
 						<span class="lucide-grip-vertical size-4" aria-hidden="true" />
 					</button>
@@ -460,11 +469,24 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 					<span
 						v-if="showCounts"
 						role="cell"
-						class="text-right tabular-nums max-sm:hidden"
-						:class="countOf(row) ? 'text-ink-gray-8' : 'text-ink-gray-4'"
-						:title="countOf(row) ? `${plural(countOf(row)!, 'candidate')} in this stage now` : undefined"
-						>{{ countOf(row) ?? (row.stage ? 0 : "—") }}</span
+						class="flex items-center justify-end gap-1.5 tabular-nums max-sm:hidden"
 					>
+						<Badge
+							v-if="overdueOf(row)"
+							theme="red"
+							size="sm"
+							:label="`${overdueOf(row)} overdue`"
+						/>
+						<span
+							:class="countOf(row) ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+							:title="
+								countOf(row)
+									? `${plural(countOf(row)!, 'candidate')} in this stage now`
+									: undefined
+							"
+							>{{ countOf(row) ?? (row.stage ? 0 : "—") }}</span
+						>
+					</span>
 				</span>
 
 				<!-- Pinned to the last column: a cell with a set row is placed before the others,

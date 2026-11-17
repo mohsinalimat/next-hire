@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } from "vue";
 import { useRoute, type RouteLocationNormalizedLoaded } from "vue-router";
 import { DesktopShell, FrappeUIProvider } from "frappe-ui";
 import AppSidebar from "./components/AppSidebar.vue";
@@ -22,9 +22,24 @@ router.isReady().then(
 
 const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");
 
-// One component per route and record: opening another candidate or job mounts a
-// fresh page, so no state of the last record stays on screen. The query is left
-// out, so a tab or filter change on the same record keeps the page.
+const MAIN_ID = "main-content";
+const shell = useTemplateRef<ComponentPublicInstance>("shell");
+watch(
+	() => shell.value?.$el as HTMLElement | undefined,
+	(el) => {
+		const main = el?.querySelector<HTMLElement>('[data-slot="desktop-shell-content"]');
+		if (!main) return;
+		main.id = MAIN_ID;
+		main.setAttribute("role", "main");
+		main.tabIndex = -1;
+		main.classList.add("focus:outline-none");
+	}
+);
+
+function skipToContent() {
+	document.getElementById(MAIN_ID)?.focus();
+}
+
 function pageKey(current: RouteLocationNormalizedLoaded): string {
 	return `${String(current.name)}:${JSON.stringify(current.params)}`;
 }
@@ -33,10 +48,18 @@ function pageKey(current: RouteLocationNormalizedLoaded): string {
 <template>
 	<FrappeUIProvider>
 		<div class="h-screen bg-surface-base text-ink-gray-8">
+			<a
+				v-if="!appError && ready && hasAppAccess()"
+				:href="`#${MAIN_ID}`"
+				class="sr-only rounded-4 bg-surface-base text-base-medium text-ink-gray-9 shadow-lg focus:not-sr-only focus:fixed focus:px-3 focus:py-2 focus:left-2 focus:top-2 focus:z-50"
+				@click.prevent="skipToContent"
+			>
+				Skip to content
+			</a>
 			<ErrorPage v-if="appError" :error="appError" />
 			<NoAccess v-else-if="!hasAppAccess()" app />
 			<PageLoading v-else-if="!ready" />
-			<DesktopShell v-else :scroll="!routeLoading && !route.meta.fill">
+			<DesktopShell v-else ref="shell" :scroll="!routeLoading && !route.meta.fill">
 				<template v-if="showSidebar" #sidebar>
 					<AppSidebar />
 				</template>

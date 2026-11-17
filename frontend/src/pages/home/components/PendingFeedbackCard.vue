@@ -79,10 +79,12 @@ function late(days: number): string {
 					<Button
 						v-if="feedback.data?.can_remind && row.interviewer.user !== boot.user"
 						class="relative shrink-0"
-						label="Remind"
 						icon-left="lucide-bell-ring"
+						:aria-label="`Remind ${row.interviewer.full_name} about ${row.applicant_name}`"
 						@click="askRemind(row)"
-					/>
+					>
+						Remind
+					</Button>
 				</div>
 			</div>
 		</DataState>

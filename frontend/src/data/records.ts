@@ -109,6 +109,16 @@ export function ruleHolds(
   }
 }
 
+export function isEmptyHtml(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value !== "string") return false;
+  if (/<(img|video|iframe|hr)\b/i.test(value)) return false;
+  return !value
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|\u00a0/g, "")
+    .trim();
+}
+
 export function isSet(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
   return value !== null && value !== undefined && value !== "" && value !== 0;
@@ -143,7 +153,7 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   function reset() {
     values.value = structuredClone(form.data?.values ?? {});
     newName.value = "";
-    saved.value = JSON.stringify(values.value);
+    saved.value = snapshot(values.value);
     richEdited.value = new Set();
   }
   watch(() => form.data, reset);
@@ -162,18 +172,30 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
       richFields.value.forEach((field, index) => {
         if (!richEdited.value.has(field)) before[field] = next[index];
       });
-      saved.value = JSON.stringify(before);
+      saved.value = snapshot(before);
     }
   );
   function markEdited(field: string) {
     richEdited.value = new Set([...richEdited.value, field]);
   }
 
+  /** The values as JSON, with an emptied editor ("<p></p>", a lone line break) as "". */
+  function snapshot(source: RecordValues) {
+    return JSON.stringify(cleanRich(source));
+  }
+  /** The values to save: an emptied editor saves "", so a cleared text stays cleared. */
+  function cleanRich(source: RecordValues): RecordValues {
+    const clean = { ...source };
+    for (const field of richFields.value)
+      if (isEmptyHtml(clean[field])) clean[field] = "";
+    return clean;
+  }
+  const toSave = () => cleanRich(values.value);
+
   const editable = computed(() => Boolean(form.data?.can_write));
   const changed = computed(
     () =>
-      JSON.stringify(values.value) !== saved.value ||
-      Boolean(newName.value.trim())
+      snapshot(values.value) !== saved.value || Boolean(newName.value.trim())
   );
 
   // Desk hides a read-only field without a value (Amended From on a new record).
@@ -221,12 +243,16 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   const missing = computed(() => {
     const fields = groups.value.flatMap((group) => group.fields);
     return [
-      ...fields.filter(
-        (field) => required(field) && !isSet(values.value[field.fieldname!])
-      ),
+      ...fields.filter((field) => required(field) && !hasValue(field)),
       ...fields.flatMap((field) => missingCells(field)),
     ];
   });
+  function hasValue(field: RecordField) {
+    const value = values.value[field.fieldname!];
+    return field.fieldtype === "Text Editor"
+      ? !isEmptyHtml(value)
+      : isSet(value);
+  }
   /**
    * The required cells left empty in a table's rows, as "Start Time (row 1)". A row with
    * nothing in it is dropped on save, so only rows with a value are checked. Desk's own
@@ -258,6 +284,7 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
 
   return {
     values,
+    toSave,
     newName,
     reset,
     markEdited,

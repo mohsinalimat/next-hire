@@ -57,7 +57,7 @@ Run tests on a separate test site. The tests create users and records, so do not
 
 | Problem | Cause | Fix |
 |---|---|---|
-| The page loops through `/login?redirect-to=...` | Dev server had no API proxy, and the old route guard sent every failed call to login | Fixed in the route guard. Also make sure `frontend/.env` exists. |
+| The page loops through `/login?redirect-to=...` | Dev server had no API proxy, and the old route guard sent every failed call to login | Fixed in the route guard. Also make sure `frontend/.env` exists. A call that fails because the session ended shows one "Log in" toast (see [frontend.md](frontend.md#wait-states-and-errors)). |
 | A guest still sees the app after a change to `www/next_hire.py` | The web server still runs the old Python | Restart the site |
 | The page hook does not run: no guest redirect, no CSRF token | The file was named `www/next-hire.py`. Frappe looks for `next_hire.py`. | Fixed. Keep the underscore. |
 | Dev server: `Could not run 'bench list-app-sites'` with a `FileNotFoundError` traceback on start | frappe-ui's site banner runs `bench list-app-sites` on the host to print the site URLs. When bench runs in a container, the host `bench` cannot start the bench's Python | `vite.config.ts` leaves out the banner plugin (`frappeui-site-banner-plugin`). The URL is `http://<site>:5173/next-hire`. |

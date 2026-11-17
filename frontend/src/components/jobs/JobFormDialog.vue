@@ -52,8 +52,11 @@ import { showError } from "../../data/notify";
 const props = defineProps<{ job?: string; title?: string; initialTab?: JobFormTab }>();
 
 // The candidates in each stage of a saved job: the Stages tab shows them (Now), and a
-// stage that has some cannot be removed until they move, as on the Hiring plan.
-const stageCounts = useCachedCall<{ stages: { stage: string; candidates: number | null }[] }>(
+// stage that has some cannot be removed until they move, as on the Hiring plan. Those
+// past the time limit show a red "N overdue" badge.
+const stageCounts = useCachedCall<{
+	stages: { stage: string; candidates: number | null; overdue: number | null }[];
+}>(
 	"next_hire.api.jobs.get_job_stages",
 	() => ({ name: props.job }),
 	() => Boolean(props.job)
@@ -61,6 +64,11 @@ const stageCounts = useCachedCall<{ stages: { stage: string; candidates: number 
 const counts = computed(() =>
 	props.job && stageCounts.data
 		? Object.fromEntries(stageCounts.data.stages.map((row) => [row.stage, row.candidates]))
+		: null
+);
+const overdue = computed(() =>
+	props.job && stageCounts.data
+		? Object.fromEntries(stageCounts.data.stages.map((row) => [row.stage, row.overdue]))
 		: null
 );
 const emit = defineEmits<{ saved: [name: string] }>();
@@ -790,6 +798,7 @@ async function save() {
 					</SettingsField>
 					<RichTextField
 						v-model="values.description"
+						:label="label('description')"
 						:disabled="locked('description')"
 						placeholder="What the role is, what the person will do and what you look for"
 						@edited="markEdited('description')"
@@ -802,6 +811,7 @@ async function save() {
 					>
 						<RichTextField
 							v-model="values.custom_nh_benefits"
+							:label="label('custom_nh_benefits')"
 							:disabled="locked('custom_nh_benefits')"
 							min-height="min-h-24"
 							placeholder="Health cover, learning budget, remote work…"
@@ -833,6 +843,7 @@ async function save() {
 							>
 								<RichTextField
 									v-model="values.custom_nh_assignment_instructions"
+									:label="label('custom_nh_assignment_instructions')"
 									:disabled="locked('custom_nh_assignment_instructions')"
 									min-height="min-h-32"
 									placeholder="What the candidate builds or answers, and how it is judged"
@@ -909,6 +920,7 @@ async function save() {
 						@update:model-value="(rows) => setValue('custom_nh_stages', rows)"
 						:disabled="locked('custom_nh_stages')"
 						:counts="counts"
+						:overdue="overdue"
 					/>
 					<SettingsField
 						v-if="has('custom_nh_reminder_email_template')"

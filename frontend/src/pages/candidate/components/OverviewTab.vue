@@ -101,7 +101,7 @@ const resumeUrl = computed(() => {
 	return link && link !== file ? link : null;
 });
 
-const RESUME_TYPES = ".pdf,.doc,.docx,.odt,.rtf,.txt";
+const RESUME_TYPES = ".pdf,.docx,.odt,.rtf,.txt";
 const canEditFile = computed(() => props.candidate.editable.includes("resume_attachment"));
 const canEditLink = computed(() => props.candidate.editable.includes("resume_link"));
 const savingResume = ref(false);
@@ -133,7 +133,7 @@ function useAsResume(file: { file_url?: string }) {
 	setResume(
 		"resume_attachment",
 		file.file_url,
-		"Resume added. Its skills and match update in a minute."
+		"Resume added. Its skills and match update in a minute, when its text can be read (a scanned PDF has none)."
 	);
 }
 

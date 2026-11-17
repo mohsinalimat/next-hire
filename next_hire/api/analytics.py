@@ -467,7 +467,8 @@ def _stage_logs(applicants) -> dict[str, list[frappe._dict]]:
 
 
 def _hired(applicants) -> dict:
-	"""The applicants who joined, with their date of joining."""
+	"""The applicants who joined, with their date of joining. A joining date still to
+	come is not a hire yet, as on the Dashboard and Home."""
 	if not applicants or not frappe.has_permission(EMPLOYEE, "read"):
 		return {}
 	hired = {}
@@ -475,7 +476,7 @@ def _hired(applicants) -> dict:
 		for row in frappe.get_list(
 			EMPLOYEE,
 			fields=["job_applicant", "date_of_joining"],
-			filters=[scope, ["date_of_joining", "is", "set"]],
+			filters=[scope, ["date_of_joining", "<=", today()]],
 			order_by=None,
 			limit_page_length=0,
 		):
@@ -588,7 +589,8 @@ def _health(active: int, overdue: int, days_open: int, moved, now) -> str:
 
 
 def _offers(job_names: list[str], period: Period) -> dict:
-	"""Offers made in the period, and how many still wait for an answer."""
+	"""Submitted offers made in the period, and how many still wait for an answer. A
+	draft is not out yet, as Home and the Job page count it."""
 	if not job_names or not frappe.has_permission(JOB_OFFER, "read"):
 		return {"offers": None, "offers_awaiting": None}
 	statuses = Counter()
@@ -600,6 +602,7 @@ def _offers(job_names: list[str], period: Period) -> dict:
 				_of_jobs(JOB_OFFER, names),
 				period.date_filter("offer_date"),
 				["status", "!=", JOB_OFFER_CANCELLED],
+				SUBMITTED,
 			],
 			group_by="status",
 			order_by=None,

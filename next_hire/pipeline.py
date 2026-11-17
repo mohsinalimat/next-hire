@@ -47,6 +47,7 @@ from next_hire.constants import (
 	STATUS_LOG,
 )
 from next_hire.email import can_send_email, send_template, template_sender
+from next_hire.resume import validate_resume_type
 from next_hire.settings import closed_statuses, get_settings
 
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
@@ -333,6 +334,7 @@ def validate_applicant(doc, method=None) -> None:
 	Closed, and only in its own controller). The assignment links are web addresses."""
 	validate_assignment_links(doc)
 	validate_salary_range(doc)
+	validate_resume_type(doc)
 	if doc.is_new() and doc.job_title:
 		status = frappe.db.get_value(JOB_OPENING, doc.job_title, "status")
 		if status and status != JOB_OPENING_OPEN:

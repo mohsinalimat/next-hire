@@ -99,20 +99,22 @@ function replySubject(text: string | null): string {
 	return /^re:/i.test(subject) ? subject : `Re: ${subject}`.trim();
 }
 
-// As Desk: a reply to an email the From account sent goes to the same people (and,
-// for Reply all, keeps its Cc); a reply to anyone else goes to them, with Reply all
-// copying the other recipients, without the From account.
+// As Desk: a reply to an email the From account (or the team) sent goes to the same
+// people (and, for Reply all, keeps its Cc); a reply to anyone else goes to them, with
+// Reply all copying the other recipients, without the From account. An email the system
+// sent for the team (a stage email) has no sender, so it counts as the team's.
 function fillReplyAddresses() {
 	const reply = props.reply;
 	if (!reply) return;
 	const { email, all } = reply;
 	const own = addresses(from.value)[0] ?? (email.sent ? addresses(email.sender_email)[0] : null);
 	const sender = addresses(email.sender_email);
-	if (own && sender[0] === own) {
-		to.value = addresses(email.recipients).filter((address) => address !== own);
+	if (email.sent || !sender.length || (own && sender[0] === own)) {
+		const us = [own, ...sender];
+		to.value = addresses(email.recipients).filter((address) => !us.includes(address));
 		cc.value = all
 			? addresses(email.cc).filter(
-					(address) => address !== own && !to.value.includes(address)
+					(address) => !us.includes(address) && !to.value.includes(address)
 			  )
 			: [];
 	} else {
@@ -162,8 +164,10 @@ function buildQuote(email: FullEmail): string {
 	let text = htmlToLines(email.message);
 	if (text.length > QUOTE_LIMIT) text = text.slice(0, QUOTE_LIMIT) + "<br>Message clipped";
 	const when = deskDateTime(parseDate(email.on));
-	const who = email.sender_email ?? email.sender ?? "";
-	return `<p></p>${SEPARATOR}<p>On ${when}, ${who} wrote:</p><blockquote>${text}</blockquote>`;
+	// A stage email the system sent has no sender: then the line names only the date.
+	const who = email.sender_email || email.sender;
+	const line = who ? `On ${when}, ${who} wrote:` : `On ${when}:`;
+	return `<p></p>${SEPARATOR}<p>${line}</p><blockquote>${text}</blockquote>`;
 }
 /** The message without the quoted email: what the user wrote. */
 function ownPart(html: string | null): string {
@@ -358,6 +362,7 @@ const actions = computed(() => [
 				<div class="pt-3">
 					<RichTextField
 						v-model="body"
+						label="Message"
 						placeholder="Write your message"
 						min-height="min-h-48"
 						:disabled="applying"

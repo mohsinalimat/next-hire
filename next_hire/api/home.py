@@ -15,6 +15,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, getdate, now_datetime, strip_html, today
 
 from next_hire.constants import (
+	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
@@ -585,6 +586,9 @@ def remind_feedback(interview: str, interviewer: str) -> None:
 	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
 	if not template:
 		frappe.throw(_("Set the Interview Feedback Reminder template in HR Settings first"))
+	status, docstatus = frappe.db.get_value(INTERVIEW, interview, ["status", "docstatus"]) or (None, None)
+	if status == INTERVIEW_CANCELLED or docstatus == DOCSTATUS_CANCELLED:
+		frappe.throw(_("A cancelled interview needs no feedback"))
 	if interviewer not in interview_panels([interview]).get(interview, []):
 		frappe.throw(_("{0} is not on the panel of this interview").format(interviewer))
 	if (interview, interviewer) in submitted_feedback([interview]):

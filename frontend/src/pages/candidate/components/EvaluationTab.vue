@@ -389,19 +389,25 @@ function scorecardLink(interview: string): string {
 					/>
 					<Button
 						v-if="canRemind && row.member.user !== boot.user"
-						:label="
-							reminded.has(`${row.interview.name}|${row.member.user}`)
-								? 'Reminder sent'
-								: 'Send reminder'
-						"
 						:icon-left="
 							reminded.has(`${row.interview.name}|${row.member.user}`)
 								? 'lucide-check'
 								: 'lucide-bell'
 						"
 						:disabled="reminded.has(`${row.interview.name}|${row.member.user}`)"
+						:aria-label="
+							reminded.has(`${row.interview.name}|${row.member.user}`)
+								? `Reminder sent to ${row.member.full_name}`
+								: `Send reminder to ${row.member.full_name}`
+						"
 						@click="askRemind(row.interview, row.member)"
-					/>
+					>
+						{{
+							reminded.has(`${row.interview.name}|${row.member.user}`)
+								? "Reminder sent"
+								: "Send reminder"
+						}}
+					</Button>
 					<CopyButton
 						:text="scorecardLink(row.interview.name)"
 						aria-label="Copy scorecard link"
