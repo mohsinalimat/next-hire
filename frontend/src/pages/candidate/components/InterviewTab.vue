@@ -73,6 +73,7 @@ const selected = computed<Interview | null>(
 );
 
 function pendingOf(interview: Interview) {
+	if (interview.status === InterviewStatus.CANCELLED) return [];
 	return interview.panel.filter((member) => !member.submitted);
 }
 function summary(interview: Interview) {
@@ -452,19 +453,25 @@ const evaluatedSelected = computed(() =>
 				<Badge theme="amber" label="Not submitted" />
 				<Button
 					v-if="canRemind && selected.ended && member.user !== boot.user"
-					:label="
-						reminded.has(`${selected.name}|${member.user}`)
-							? 'Reminder sent'
-							: 'Send reminder'
-					"
 					:icon-left="
 						reminded.has(`${selected.name}|${member.user}`)
 							? 'lucide-check'
 							: 'lucide-bell'
 					"
 					:disabled="reminded.has(`${selected.name}|${member.user}`)"
+					:aria-label="
+						reminded.has(`${selected.name}|${member.user}`)
+							? `Reminder sent to ${member.full_name}`
+							: `Send reminder to ${member.full_name}`
+					"
 					@click="askRemind(selected, member)"
-				/>
+				>
+					{{
+						reminded.has(`${selected.name}|${member.user}`)
+							? "Reminder sent"
+							: "Send reminder"
+					}}
+				</Button>
 			</div>
 
 			<p v-if="!selected.feedback.length && !pending.length" class="text-ink-gray-5">

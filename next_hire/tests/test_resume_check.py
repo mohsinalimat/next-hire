@@ -165,3 +165,40 @@ class TestInstructions(IntegrationTestCase):
 	def test_ordinary_words_are_not_flagged(self):
 		text = "I would be a strong candidate for this role. I ignored the noise and shipped the top-rated app. Please consider my application for the interview round."
 		self.assertEqual(resume_check.check_text(text, "resume"), [])
+
+
+def odt(paragraphs: str) -> bytes:
+	buffer = io.BytesIO()
+	with zipfile.ZipFile(buffer, "w") as archive:
+		archive.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+		archive.writestr(
+			"content.xml",
+			f"<office:document-content><office:body><office:text>{paragraphs}</office:text></office:body></office:document-content>",
+		)
+	return buffer.getvalue()
+
+
+RTF = r"""{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0 Arial;}}{\colortbl;\red0\green0\blue0;}
+{\*\generator Writer}{\info{\title Hidden title}}\f0\fs24 Jane Doe\par
+Skills: Python, Vue.js \'96 caf\'e9 \u8364?\par
+}"""
+
+
+class TestResumeFormats(IntegrationTestCase):
+	def test_odt_text_keeps_paragraphs_and_entities(self):
+		content = odt("<text:h>Jane Doe</text:h><text:p>Skills: Python &amp; SQL<text:tab/>Vue.js</text:p>")
+		text = extract_text("resume.odt", content)
+		self.assertIn("Jane Doe\n", text)
+		self.assertIn("Skills: Python & SQL\tVue.js", text)
+
+	def test_rtf_text_drops_control_groups(self):
+		for content in (RTF, RTF.encode("latin-1")):
+			text = extract_text("resume.rtf", content)
+			self.assertIn("Jane Doe\n", text)
+			self.assertIn(
+				"Skills: Python, Vue.js \N{EN DASH} caf\N{LATIN SMALL LETTER E WITH ACUTE} \N{EURO SIGN}",
+				text,
+			)
+			self.assertNotIn("Arial", text)
+			self.assertNotIn("Hidden title", text)
+			self.assertNotIn("Writer", text)

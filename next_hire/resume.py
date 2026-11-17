@@ -1,8 +1,10 @@
 """Resume information: the text of the resume, the skills found in it, what the resume
 hides or says to an AI (`next_hire.resume_check`), and the match score.
 
-The resume is read from the applicant's `resume_attachment` (PDF, DOCX or plain text).
-Skills are the Skill records whose name appears in the text as a whole word. The match
+The resume is read from the applicant's `resume_attachment`: PDF, DOCX, ODT, RTF or
+plain text (`next_hire.document_text` reads ODT and RTF). A legacy binary Word file
+(.doc) cannot be read without more libraries, so a candidate's resume cannot be changed
+to one (`validate_resume_type`); ask for a PDF or DOCX instead. Skills are the Skill records whose name appears in the text as a whole word. The match
 score comes from `next_hire.matching`.
 
 Parsing runs in the background after an applicant is created, or when the resume or
@@ -15,6 +17,7 @@ import re
 import zipfile
 
 import frappe
+from frappe import _
 from frappe.utils import flt
 
 from next_hire.constants import (
@@ -24,6 +27,7 @@ from next_hire.constants import (
 	JOB_OPENING_OPEN,
 	SKILL,
 )
+from next_hire.document_text import odt_text, rtf_text
 from next_hire.settings import closed_statuses
 
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
@@ -268,9 +272,11 @@ def read_resume(file_url: str | None) -> tuple[str, list[dict]]:
 
 def extract_text(file_url: str, content: bytes | str) -> str:
 	content = file_bytes(file_url, content)
+	extension = _extension(file_url)
+	if extension == "rtf":
+		return rtf_text(content)
 	if isinstance(content, str):
 		return content
-	extension = file_url.rsplit(".", 1)[-1].lower() if "." in file_url else ""
 	if extension == "pdf" or content[:4] == b"%PDF":
 		from pypdf import PdfReader
 
@@ -281,6 +287,8 @@ def extract_text(file_url: str, content: bytes | str) -> str:
 			xml = archive.read("word/document.xml").decode("utf-8", "ignore")
 		xml = re.sub(r"</w:p>", "\n", xml)
 		return re.sub(r"<[^>]+>", "", xml)
+	if extension == "odt":
+		return odt_text(content)
 	if extension in ("txt", "md", ""):
 		return content.decode("utf-8", "ignore")
 	return ""
@@ -290,10 +298,29 @@ def file_bytes(file_url: str, content: bytes | str) -> bytes | str:
 	"""`File.get_content` decodes a file that reads as UTF-8 into a string. A PDF or DOCX
 	made of plain ASCII (a small one, or one written by a tool) comes back that way too:
 	give it back its bytes, so it is read as a document and not as its source."""
-	extension = file_url.rsplit(".", 1)[-1].lower() if "." in file_url else ""
-	if isinstance(content, str) and (extension in ("pdf", "docx") or content.startswith("%PDF")):
+	if isinstance(content, str) and (
+		_extension(file_url) in ("pdf", "docx", "odt") or content.startswith("%PDF")
+	):
 		return content.encode("latin-1", "replace")
 	return content
+
+
+def validate_resume_type(doc) -> None:
+	"""Job Applicant validate: refuse a legacy binary Word file (.doc) as the new resume
+	of a candidate, since its text cannot be read for the skills and the match. A new
+	applicant is let in, so an application from a careers form is never lost; its resume
+	simply has no text."""
+	if doc.is_new() or not doc.has_value_changed("resume_attachment"):
+		return
+	if doc.resume_attachment and _extension(doc.resume_attachment) == "doc":
+		frappe.throw(
+			_("Next Hire cannot read a .doc resume. Save it as PDF or DOCX and upload it again."),
+			title=_("Resume type not supported"),
+		)
+
+
+def _extension(file_url: str) -> str:
+	return file_url.rsplit(".", 1)[-1].lower() if "." in file_url else ""
 
 
 def find_skills(text: str) -> list[str]:
