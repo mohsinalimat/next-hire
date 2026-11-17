@@ -51,7 +51,7 @@ function pageKey(current: RouteLocationNormalizedLoaded): string {
 			<a
 				v-if="!appError && ready && hasAppAccess()"
 				:href="`#${MAIN_ID}`"
-				class="sr-only rounded-4 bg-surface-base px-3 py-2 text-base-medium text-ink-gray-9 shadow-lg focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50"
+				class="sr-only rounded-4 bg-surface-base text-base-medium text-ink-gray-9 shadow-lg focus:not-sr-only focus:fixed focus:px-3 focus:py-2 focus:left-2 focus:top-2 focus:z-50"
 				@click.prevent="skipToContent"
 			>
 				Skip to content
