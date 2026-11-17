@@ -51,7 +51,7 @@ How each number is calculated:
 
 No endpoint reads every applicant in a range: there can be hundreds of thousands.
 - Applications per week or month are one query grouped by day, covering this period and the previous one.
-- The funnel starts from the Stage Log rows and current stages of the configured stages, and the hire rate from the Employees who joined since the period start, then keeps the applicants who applied in the period.
+- The funnel starts from the Stage Log rows and current stages of the configured stages, and the hire rate from the Employees who joined from the period start up to today (a joining date still to come is not a hire yet), then keeps the applicants who applied in the period.
 - The job table reads two bounded lists per page (see above).
 
 Every field the Dashboard reads is a stock HRMS field, a standard Frappe column, or a Next Hire field. Read a field that Next Hire does not own only when it is stock, or behind `has_field`.

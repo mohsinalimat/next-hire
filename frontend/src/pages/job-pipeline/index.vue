@@ -62,7 +62,7 @@ const tiles = computed(() => {
 		},
 		{
 			title: "Offers out",
-			info: "Job offers made in the period and not cancelled. Awaiting reply: no answer yet.",
+			info: "Job offers submitted in the period, not drafts or cancelled. Awaiting reply: no answer yet.",
 			value: s.offers,
 			delta: null,
 			caption:

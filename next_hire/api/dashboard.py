@@ -11,7 +11,7 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.query_builder import functions as fn
-from frappe.utils import cint, getdate, now_datetime
+from frappe.utils import cint, getdate, now_datetime, today
 
 from next_hire.constants import (
 	EMPLOYEE,
@@ -469,12 +469,16 @@ def _get_hires(period: Period) -> list[frappe._dict]:
 
 
 def _joined_since(period: Period) -> set[str]:
-	"""The applicants who joined on or after the period start. A cohort step keeps the
-	ones who applied in the period, so a late joiner still counts for the period."""
+	"""The applicants who joined from the period start up to today. A cohort step keeps
+	the ones who applied in the period, so a late joiner still counts for the period. A
+	joining date still to come is not a hire yet."""
 	return set(
 		frappe.get_list(
 			EMPLOYEE,
-			filters=[["job_applicant", "is", "set"], ["date_of_joining", ">=", period.start]],
+			filters=[
+				["job_applicant", "is", "set"],
+				["date_of_joining", "between", [period.start, today()]],
+			],
 			pluck="job_applicant",
 			order_by=None,
 		)
