@@ -259,6 +259,7 @@ class TestOutOfOffice(IntegrationTestCase):
 
 		with (
 			patch.object(home, "check_read"),
+			patch.object(home, "is_hr_staff", return_value=True),
 			patch.object(home.frappe, "get_list", side_effect=get_list),
 			patch.object(home.frappe, "get_all", side_effect=get_all),
 			patch.object(home, "interview_panels", return_value={"nh-int": ["panel@example.com"]}),
