@@ -64,10 +64,10 @@ def save_scoring(
 	api_key: str | None = None,
 	daily_limit: int | None = None,
 	max_tokens: int | None = None,
-) -> None:
+) -> dict:
 	"""Save the Match scoring settings. An empty `api_key` keeps the saved key, unless the
 	provider or the API address changes: the old key is then removed, so it is never sent
-	to another server."""
+	to another server. `rescored` is True when the save scores the candidates again."""
 	settings = frappe.get_doc(NEXT_HIRE_SETTINGS)
 	provider = _provider(provider)
 	base_url = (
@@ -94,6 +94,7 @@ def save_scoring(
 	elif moved:
 		settings.ai_api_key = None
 	settings.save()
+	return {"rescored": bool(settings.flags.rescored)}
 
 
 @frappe.whitelist(methods=["POST"])

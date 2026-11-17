@@ -246,7 +246,7 @@ function ghostFor(day: string): { start: number; end: number } | null {
 				>
 					{{ column.date.getDate() }}
 				</span>
-				<span v-if="column.count" class="ms-auto text-xs tabular-nums text-ink-gray-4">
+				<span v-if="column.count" class="ms-auto text-xs tabular-nums text-ink-gray-6">
 					{{ column.count }}
 				</span>
 			</button>

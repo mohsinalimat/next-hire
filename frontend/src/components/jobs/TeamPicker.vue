@@ -120,6 +120,6 @@ function remove(email: string) {
 				@blur="typed.trim() && addTyped()"
 			/>
 		</div>
-		<span v-else-if="!emails.length" class="text-sm text-ink-gray-4">No team</span>
+		<span v-else-if="!emails.length" class="text-sm text-ink-gray-6">No team</span>
 	</div>
 </template>

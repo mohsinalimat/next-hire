@@ -231,6 +231,26 @@ def on_my_panel(user: str | None = None):
 	return frappe.qb.DocType(INTERVIEW).name.isin(mine)
 
 
+def interview_scope() -> list:
+	"""The interviews Home and the Calendar show: every one the user can read for HR staff;
+	for a panel member (an Interviewer), only the interviews they are on, whatever the role
+	may read."""
+	return [] if is_hr_staff() else [on_my_panel()]
+
+
+def check_interview_change(doc) -> None:
+	"""HR staff may reschedule or cancel any interview they can write; a panel member only
+	one they are on, as the Calendar shows them."""
+	doc.check_permission("write")
+	check_on_panel(doc)
+
+
+def check_on_panel(doc) -> None:
+	"""A panel member (not HR staff) acts only on the interviews they are on."""
+	if not is_hr_staff() and frappe.session.user not in {row.interviewer for row in doc.interview_details}:
+		frappe.throw(_("You can change only the interviews you are on"), frappe.PermissionError)
+
+
 def check_read(*doctypes: str) -> None:
 	for doctype in doctypes:
 		frappe.has_permission(doctype, "read", throw=True)

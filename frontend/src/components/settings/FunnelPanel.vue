@@ -155,7 +155,7 @@ const CELLS = "flex min-w-0 flex-1 flex-col gap-2 sm:grid sm:grid-cols-2 sm:gap-
 					v-if="funnel.can_write"
 					type="button"
 					draggable="true"
-					class="mt-1 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-4 text-ink-gray-4 hover:bg-surface-gray-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-outline-gray-4 active:cursor-grabbing"
+					class="mt-1 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-4 text-ink-gray-6 hover:bg-surface-gray-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-outline-gray-4 active:cursor-grabbing"
 					:aria-label="`Move ${step.step_name || 'step'} (step ${
 						index + 1
 					}). Drag, or press the up and down arrows.`"

@@ -19,7 +19,7 @@ import {
 	type BulkOptions,
 	type BulkResult,
 } from "../../../data/candidates";
-import { plural } from "../../../data/format";
+import { plural, siteNow } from "../../../data/format";
 import { showError } from "../../../data/notify";
 
 /**
@@ -55,6 +55,7 @@ watch(open, (isOpen) => {
 	if (!isOpen) return;
 	stage.value = null;
 	date.value = "";
+	now.value = siteNow();
 	sendEmails.value = true;
 	load();
 });
@@ -73,7 +74,18 @@ const stageOptions = computed(() => {
 		}));
 });
 
-const ready = computed(() => Boolean(stage.value && date.value && from.value < to.value));
+// The site's clock when the dialog opened: an interview cannot start in the past.
+const now = ref(siteNow());
+const past = computed(() => {
+	if (!date.value) return false;
+	if (date.value !== now.value.date) return date.value < now.value.date;
+	const [hours, minutes] = from.value.split(":").map(Number);
+	return hours * 60 + minutes <= now.value.minutes;
+});
+
+const ready = computed(() =>
+	Boolean(stage.value && date.value && from.value < to.value && !past.value)
+);
 
 const saving = ref(false);
 async function schedule() {
@@ -130,10 +142,14 @@ async function schedule() {
 				/>
 			</SettingsField>
 			<SettingsField label="Date" required>
-				<DatePicker v-model="date" placeholder="Pick a date" />
+				<DatePicker v-model="date" :min="now.date" placeholder="Pick a date" />
 			</SettingsField>
 			<div class="grid grid-cols-2 gap-4">
-				<SettingsField label="From" required>
+				<SettingsField
+					label="From"
+					required
+					:description="past ? 'This time has passed.' : undefined"
+				>
 					<TimePicker v-model="from" :interval="15" />
 				</SettingsField>
 				<SettingsField

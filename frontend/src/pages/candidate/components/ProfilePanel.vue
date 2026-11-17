@@ -447,7 +447,7 @@ async function addNote() {
 						timeRange(next.from_time, next.to_time) || next.title
 					}}</span>
 				</template>
-				<span v-else class="text-base text-ink-gray-4">None</span>
+				<span v-else class="text-base text-ink-gray-6">None</span>
 			</div>
 		</div>
 

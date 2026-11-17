@@ -1,3 +1,21 @@
+<script lang="ts">
+import type { StageRow as Row } from "../../data/jobForm";
+
+/** Why a stage's time limit cannot be saved, or null. Empty or 0 is no limit. */
+export function limitProblem(row: Row): string | null {
+	const days = row.time_limit;
+	return days == null || (Number.isInteger(days) && days >= 0)
+		? null
+		: "The time limit must be a whole number of days, 1 or more.";
+}
+
+/** The first stage that cannot be saved, as "Stage 2: …", or "". */
+export function stagesError(rows: Row[]): string {
+	const index = rows.findIndex((row) => limitProblem(row));
+	return index < 0 ? "" : `Stage ${index + 1}: ${limitProblem(rows[index])}`;
+}
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, ref, toRaw } from "vue";
 import { Badge, Button, Checkbox, Dropdown, Select, TextInput } from "frappe-ui";
@@ -169,10 +187,11 @@ function pickLimit(index: number, key: number, value: unknown) {
 	custom.value = custom.value.filter((other) => other !== key);
 	update(index, { time_limit: Number(value) || null });
 }
-// Days a candidate may stay in a stage, typed as a whole number. Empty or 0 is no limit.
+// Days a candidate may stay in a stage. Empty or 0 is no limit. Any other number that is
+// not a whole number of days stays as typed, so the form says so instead of changing it.
 function setLimit(index: number, value: unknown) {
-	const day = Math.max(0, Math.floor(Number(value)));
-	update(index, { time_limit: Number.isFinite(day) && day > 0 ? day : null });
+	const days = value === "" || value == null ? NaN : Number(value);
+	update(index, { time_limit: Number.isNaN(days) ? null : days || null });
 }
 
 function actions(index: number, key: number) {
@@ -400,7 +419,7 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 						draggable="true"
 						title="Drag to reorder"
 						:data-stage-handle="key"
-						class="flex size-6 cursor-grab items-center justify-center rounded-2 text-ink-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-outline-gray-4 active:cursor-grabbing"
+						class="flex size-6 cursor-grab items-center justify-center rounded-2 text-ink-gray-6 hover:bg-surface-gray-2 hover:text-ink-gray-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-outline-gray-4 active:cursor-grabbing"
 						:aria-label="`Move ${row.stage || 'stage'} (stage ${
 							index + 1
 						}). Drag, or press the up and down arrows.`"
@@ -463,6 +482,7 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 							class="w-16 shrink-0"
 							:disabled="props.disabled"
 							:aria-label="`Time limit of stage ${index + 1}, in days`"
+							:aria-invalid="Boolean(limitProblem(row))"
 							@update:model-value="(value: string) => setLimit(index, value)"
 						/>
 					</span>
@@ -478,7 +498,7 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 							:label="`${overdueOf(row)} overdue`"
 						/>
 						<span
-							:class="countOf(row) ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+							:class="countOf(row) ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 							:title="
 								countOf(row)
 									? `${plural(countOf(row)!, 'candidate')} in this stage now`
@@ -510,6 +530,14 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 						@click="toggle(key)"
 					/>
 				</span>
+
+				<p
+					v-if="limitProblem(row)"
+					role="alert"
+					class="col-span-full text-p-sm text-ink-red-6 sm:col-start-4 sm:col-end-[-2]"
+				>
+					{{ limitProblem(row) }}
+				</p>
 
 				<div
 					v-if="open.includes(key)"

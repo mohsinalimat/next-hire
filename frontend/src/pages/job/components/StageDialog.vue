@@ -45,9 +45,15 @@ watch(
 );
 
 const days = computed(() =>
-	choice.value === CUSTOM ? Math.floor(Number(customDays.value)) : Number(choice.value)
+	choice.value === CUSTOM ? Number(customDays.value) : Number(choice.value)
 );
-const valid = computed(() => Number.isFinite(days.value) && days.value >= 0);
+// A custom limit is a whole number of days, 1 or more; anything else is said, not changed.
+const limitError = computed(() =>
+	choice.value === CUSTOM && !(Number.isInteger(days.value) && days.value > 0)
+		? "Enter a whole number of days, 1 or more."
+		: ""
+);
+const valid = computed(() => !limitError.value);
 
 const saving = ref(false);
 async function save() {
@@ -104,12 +110,20 @@ async function save() {
 							class="w-24"
 							placeholder="Days"
 							aria-label="Time limit in days"
+							:aria-invalid="Boolean(limitError) && customDays !== ''"
 						>
 							<template #suffix>
 								<span class="text-sm text-ink-gray-5">days</span>
 							</template>
 						</TextInput>
 					</div>
+					<span
+						v-if="limitError && customDays !== ''"
+						role="alert"
+						class="text-p-sm text-ink-red-6"
+					>
+						{{ limitError }}
+					</span>
 				</SettingsField>
 				<SettingsField
 					label="Interview"

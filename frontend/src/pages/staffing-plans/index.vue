@@ -18,7 +18,7 @@ import {
 } from "../../data/filters";
 import { DocType } from "../../constants";
 import { canCancel, canCreate, canDelete, canSubmit } from "../../data/boot";
-import { relativeTime, shortDate } from "../../data/format";
+import { parseDate, relativeTime, shortDate } from "../../data/format";
 import { useListCount, usePagedCall } from "../../data/paged";
 import {
 	GET_PLANS,
@@ -125,6 +125,20 @@ function rowRoute(row: PlanRow) {
 	return { ...target, query: { ...route.query, ...target.query } };
 }
 
+/** "Nov 1 – Apr 30, 2027", with both years when the period crosses a year. */
+function period(row: PlanRow): string {
+	if (row.from_date.slice(0, 4) === row.to_date.slice(0, 4)) {
+		return `${shortDate(row.from_date)} – ${shortDate(row.to_date)}`;
+	}
+	const withYear = (value: string) =>
+		parseDate(value).toLocaleDateString(undefined, {
+			month: "short",
+			day: "numeric",
+			year: "numeric",
+		});
+	return `${withYear(row.from_date)} – ${withYear(row.to_date)}`;
+}
+
 function money(row: PlanRow): string {
 	if (!row.budget) return "—";
 	const amount = row.budget.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -200,7 +214,7 @@ const hasFilters = computed(
 					</span>
 				</span>
 				<span v-else-if="column.key === 'period'" class="whitespace-nowrap">
-					{{ shortDate(row.from_date) }} – {{ shortDate(row.to_date) }}
+					{{ period(row) }}
 				</span>
 				<span v-else-if="column.key === 'designations'" class="truncate">
 					{{ row.designations.join(", ") || "—" }}

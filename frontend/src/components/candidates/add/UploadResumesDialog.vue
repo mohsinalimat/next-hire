@@ -32,7 +32,7 @@ type Item = {
 };
 const items = ref<Item[]>([]);
 const target = ref<AddTarget>(blankTarget());
-const context = useAddContext(() => target.value.job);
+const context = useAddContext(() => (open.value ? target.value.job : null));
 function blankTarget(): AddTarget {
 	return newTarget(props.job);
 }

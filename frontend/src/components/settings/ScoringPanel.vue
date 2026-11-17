@@ -150,15 +150,13 @@ const saving = ref(false);
 async function save() {
 	saving.value = true;
 	try {
-		await saveScoring({
+		const { rescored } = await saveScoring({
 			...form.value,
 			base_url: baseUrl.value,
 			model: form.value.model.trim(),
 		});
 		toast.success(
-			form.value.enabled || state.data?.enabled
-				? "Saved. Candidates are scored again in the background."
-				: "Saved"
+			rescored ? "Saved. Candidates are scored again in the background." : "Saved"
 		);
 		await state.reload();
 	} catch (error) {

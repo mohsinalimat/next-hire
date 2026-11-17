@@ -95,7 +95,11 @@ const OPEN_JOBS = JSON.stringify([["status", "=", "Open"]]);
 				<Select
 					:model-value="target.stage ?? undefined"
 					:options="stageOptions"
-					:placeholder="stages.length ? 'Pick a stage' : 'The job has no stages'"
+					:placeholder="
+						stages.length
+							? `First stage (${stages[0].stage})`
+							: 'The job has no stages'
+					"
 					:disabled="!stages.length"
 					@update:model-value="(value) => set('stage', (value as string) ?? null)"
 				/>

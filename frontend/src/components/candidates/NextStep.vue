@@ -43,5 +43,5 @@ const text = computed(() => {
 		/>
 		<span class="truncate" :title="text">{{ text }}</span>
 	</span>
-	<span v-else class="text-ink-gray-4">—</span>
+	<span v-else class="text-ink-gray-6">—</span>
 </template>

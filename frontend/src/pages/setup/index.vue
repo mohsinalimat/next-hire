@@ -221,7 +221,7 @@ function rowRoute(row: RecordListRow) {
 					size="sm"
 					icon-left="lucide-clipboard-list"
 					:aria-label="`Evaluation form for ${row.title || row.name}`"
-					@click="setUpForm(row.name)"
+					@click.stop="setUpForm(row.name)"
 				>
 					Evaluation form
 				</Button>

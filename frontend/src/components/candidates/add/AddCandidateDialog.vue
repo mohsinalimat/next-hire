@@ -44,7 +44,7 @@ const FIELDS: {
 
 const values = reactive<Record<Field, string>>(blankValues());
 const target = ref<AddTarget>(blankTarget());
-const context = useAddContext(() => target.value.job);
+const context = useAddContext(() => (open.value ? target.value.job : null));
 
 function blankValues(): Record<Field, string> {
 	return Object.fromEntries(FIELDS.map((field) => [field.key, ""])) as Record<Field, string>;
@@ -53,7 +53,6 @@ function blankTarget(): AddTarget {
 	return newTarget(props.job, props.stage ?? null);
 }
 
-// The resume: its file, the upload and reading state, and what it filled.
 const resumeUrl = ref<string | null>(null);
 const resumeName = ref("");
 const reading = ref(false);

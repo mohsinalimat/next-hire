@@ -73,6 +73,6 @@ function remove(user: string) {
 			:user-role="userRole"
 			:placeholder="placeholder"
 		/>
-		<span v-else-if="!users.length" class="text-sm text-ink-gray-4">Not set</span>
+		<span v-else-if="!users.length" class="text-sm text-ink-gray-6">Not set</span>
 	</div>
 </template>

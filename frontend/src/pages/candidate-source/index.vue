@@ -123,13 +123,16 @@ const weekSeries = computed(() =>
 	}))
 );
 
-// The best source on each outcome gets a "Best" badge.
+// The best source on each outcome gets a "Best" badge. A highest value of 0 (no hires,
+// no match) is not a best; 0 days to hire is.
 function best(key: "hire_rate" | "avg_match" | "avg_days_to_hire", lowest = false) {
 	const values = rows.value
 		.filter((row) => row[key] != null && row.applied > 0)
 		.map((row) => row[key] as number);
 	if (!values.length) return null;
-	return lowest ? Math.min(...values) : Math.max(...values);
+	if (lowest) return Math.min(...values);
+	const highest = Math.max(...values);
+	return highest > 0 ? highest : null;
 }
 const bests = computed(() => ({
 	hire_rate: best("hire_rate"),
@@ -452,8 +455,8 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 								</td>
 								<td :class="NUMBER">{{ row.applied }}</td>
 								<td :class="NUMBER">{{ row.screened }}</td>
-								<td :class="NUMBER">{{ row.interviewed }}</td>
-								<td :class="NUMBER">{{ row.offered }}</td>
+								<td :class="NUMBER">{{ row.interviewed ?? "—" }}</td>
+								<td :class="NUMBER">{{ row.offered ?? "—" }}</td>
 								<td :class="NUMBER">{{ row.hired }}</td>
 								<td :class="NUMBER">
 									<Badge
@@ -497,8 +500,8 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 								<td class="py-2.5">All sources</td>
 								<td :class="NUMBER">{{ totals.applied }}</td>
 								<td :class="NUMBER">{{ totals.screened }}</td>
-								<td :class="NUMBER">{{ totals.interviewed }}</td>
-								<td :class="NUMBER">{{ totals.offered }}</td>
+								<td :class="NUMBER">{{ totals.interviewed ?? "—" }}</td>
+								<td :class="NUMBER">{{ totals.offered ?? "—" }}</td>
 								<td :class="NUMBER">{{ totals.hired }}</td>
 								<td :class="NUMBER">
 									{{ totals.hire_rate == null ? "—" : `${totals.hire_rate}%` }}

@@ -17,7 +17,15 @@ from next_hire.constants import (
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
 )
-from next_hire.utils import MAX_LIST_ROWS, check_read, field_filters, list_count, page_size, paged
+from next_hire.utils import (
+	MAX_LIST_ROWS,
+	check_read,
+	field_filters,
+	like_pattern,
+	list_count,
+	page_size,
+	paged,
+)
 
 # The states of the status menu, by docstatus.
 STATES = ("draft", "submitted", "cancelled")
@@ -83,7 +91,7 @@ def _filters(state: str | None, conditions: str | list | None = None) -> list:
 def _search(search: str | None) -> list | None:
 	if not search or not search.strip():
 		return None
-	pattern = f"%{search.strip()}%"
+	pattern = like_pattern(search.strip())
 	return [["name", "like", pattern], ["department", "like", pattern]]
 
 

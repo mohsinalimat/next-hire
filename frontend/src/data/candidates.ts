@@ -70,6 +70,8 @@ export type Candidates = { has_more: boolean; rows: Candidate[] };
 export type Stages = {
   stages: { status: string; count: number }[];
   active: number;
+  /** The Closed statuses of Next Hire Settings, in the order of `stages`. */
+  closed: string[];
 };
 
 export type JobOptions = {

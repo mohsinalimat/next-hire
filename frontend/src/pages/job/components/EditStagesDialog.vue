@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { Button, call, Dialog, toast } from "frappe-ui";
 import DialogBody from "../../../components/DialogBody.vue";
-import StagesEditor from "../../../components/jobs/StagesEditor.vue";
+import StagesEditor, { stagesError } from "../../../components/jobs/StagesEditor.vue";
 import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
 import type { StageRow } from "../../../data/jobForm";
@@ -43,7 +43,10 @@ const overdue = computed(() =>
 );
 const snapshot = (list: (JobStage | StageRow)[]) => JSON.stringify(list.map(stageRow));
 const changed = computed(() => snapshot(rows.value) !== snapshot(props.stages));
-const ready = computed(() => rows.value.length > 0 && rows.value.every((row) => row.stage));
+const error = computed(() => stagesError(rows.value));
+const ready = computed(
+	() => rows.value.length > 0 && rows.value.every((row) => row.stage) && !error.value
+);
 
 const saving = ref(false);
 async function save() {
@@ -75,9 +78,12 @@ async function save() {
 		</DialogBody>
 		<template #actions>
 			<div class="flex flex-wrap items-center justify-end gap-2">
-				<span class="me-auto text-sm text-ink-gray-5">{{
-					changed ? "Unsaved changes" : ""
-				}}</span>
+				<span
+					class="me-auto text-sm"
+					:class="error ? 'text-ink-red-6' : 'text-ink-gray-6'"
+					aria-live="polite"
+					>{{ error || (changed ? "Unsaved changes" : "") }}</span
+				>
 				<Button label="Cancel" :disabled="saving" @click="open = false" />
 				<Button
 					variant="solid"

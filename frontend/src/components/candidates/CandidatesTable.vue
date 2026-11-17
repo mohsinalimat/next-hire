@@ -140,7 +140,7 @@ defineExpose({
 				</span>
 				<template v-else-if="column.key === 'stage'">
 					<StageBadge v-if="row.stage" :stage="row.stage" :kind="row.stage_kind" />
-					<span v-else class="text-ink-gray-4">—</span>
+					<span v-else class="text-ink-gray-6">—</span>
 				</template>
 				<StatusBadge
 					v-else-if="column.key === 'status'"
@@ -170,7 +170,7 @@ defineExpose({
 						/>
 						<span class="truncate">{{ row.owner.full_name.split(" ")[0] }}</span>
 					</template>
-					<span v-else class="text-ink-gray-4">—</span>
+					<span v-else class="text-ink-gray-6">—</span>
 				</span>
 			</template>
 		</DataTable>

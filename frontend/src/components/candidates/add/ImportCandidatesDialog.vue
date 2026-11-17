@@ -16,10 +16,6 @@ import {
 	type Duplicate,
 } from "../../../data/sourcing";
 
-/**
- * Add candidates from a CSV or Excel file (the design's "Import from spreadsheet"):
- * upload, match each column to a candidate field, then review what will be added.
- */
 const props = defineProps<{ job: string | null }>();
 const open = defineModel<boolean>("open", { default: false });
 const emit = defineEmits<{ added: [] }>();
@@ -38,8 +34,7 @@ const IMPORT_FIELDS = [
 	{ value: "notes", label: "Notes" },
 	{ value: "skip", label: "Don't import" },
 ];
-// The template: every column the import reads, and two example rows to replace.
-// Country and Source must match the site's records (Country, Job Applicant Source).
+
 const TEMPLATE = [
 	[
 		"Full name",
@@ -83,7 +78,7 @@ const fileName = ref("");
 const sheet = ref<Sheet | null>(null);
 const mapping = ref<string[]>([]);
 const target = ref<AddTarget>(blankTarget());
-const context = useAddContext(() => target.value.job);
+const context = useAddContext(() => (open.value ? target.value.job : null));
 function blankTarget(): AddTarget {
 	return newTarget(props.job);
 }
@@ -130,7 +125,6 @@ function downloadTemplate() {
 	URL.revokeObjectURL(link.href);
 }
 
-// Rows as candidates, with the columns mapped. An email column is required.
 const rows = computed<CandidateRow[]>(() => {
 	if (!sheet.value) return [];
 	return sheet.value.rows.map((line) => {

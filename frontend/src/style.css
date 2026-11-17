@@ -47,3 +47,9 @@
 .group\/sidebar-item .truncate.leading-tighter {
 	padding-block: 1px;
 }
+
+:root,
+[data-theme="dark"] {
+	--ink-gray-5: var(--ink-gray-6);
+	--ink-amber-7: var(--ink-amber-8);
+}

@@ -202,7 +202,7 @@ function onDrop(event: DragEvent) {
 						size="sm"
 						:title="`Owner: ${row.owner.full_name}`"
 					/>
-					<span v-else class="text-xs text-ink-gray-4">Unassigned</span>
+					<span v-else class="text-xs text-ink-gray-6">Unassigned</span>
 					<span class="flex items-center gap-1">
 						<span class="text-xs tabular-nums text-ink-gray-5" title="Last activity">
 							{{ relativeTime(row.last_activity) }}

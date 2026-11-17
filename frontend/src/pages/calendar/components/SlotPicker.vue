@@ -475,7 +475,7 @@ const durationText = computed({
 					slot.start === start
 						? 'bg-surface-blue-2 text-ink-blue-7 ring-[1.5px] ring-inset ring-[color:var(--ink-blue-7)]'
 						: slot.busy.length
-						? 'bg-surface-gray-1 text-ink-gray-4 line-through ring-1 ring-inset ring-outline-gray-1'
+						? 'bg-surface-gray-1 text-ink-gray-6 line-through ring-1 ring-inset ring-outline-gray-1'
 						: 'bg-surface-base text-ink-gray-8 ring-1 ring-inset ring-outline-gray-2 hover:bg-surface-gray-1'
 				"
 				:title="busyText(slot)"

@@ -99,6 +99,13 @@ function changed() {
 				class="w-48 shrink-0"
 				aria-label="Status"
 			>
+				<template #item-suffix="{ item }">
+					<span
+						v-if="(item as { count?: number }).count != null"
+						class="ms-auto shrink-0 text-sm tabular-nums text-ink-gray-6"
+						>{{ (item as { count?: number }).count }}</span
+					>
+				</template>
 			</Combobox>
 			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
 		</div>

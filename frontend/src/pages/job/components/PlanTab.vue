@@ -72,7 +72,7 @@ const cards = computed(() => [
 					</dt>
 					<dd
 						class="min-w-0 break-words border-t border-outline-gray-1 py-2"
-						:class="row.value ? 'text-ink-gray-8' : 'text-ink-gray-4'"
+						:class="row.value ? 'text-ink-gray-8' : 'text-ink-gray-6'"
 					>
 						<RouterLink
 							v-if="row.route && row.value"

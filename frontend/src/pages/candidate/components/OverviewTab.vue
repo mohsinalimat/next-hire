@@ -297,7 +297,7 @@ function resumeMenu(openFileSelector: () => void) {
 							class="whitespace-pre-line break-words"
 							>{{ row.answer }}</span
 						>
-						<span v-else class="text-ink-gray-4">No answer</span>
+						<span v-else class="text-ink-gray-6">No answer</span>
 					</dd>
 				</div>
 			</dl>

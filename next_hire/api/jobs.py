@@ -10,7 +10,7 @@ import frappe
 from frappe import _
 from frappe.query_builder import Case, Criterion, CustomFunction, Order
 from frappe.query_builder import functions as fn
-from frappe.utils import cint, getdate, now_datetime, today
+from frappe.utils import cint, flt, getdate, now_datetime, today
 from frappe.utils.html_utils import sanitize_html
 
 from next_hire.api.people import people_by_email
@@ -225,9 +225,11 @@ def set_state(names: str | list, state: str) -> dict:
 	for name in names:
 		try:
 			doc = frappe.get_doc(JOB_OPENING, name)
-			if doc.status != status:
-				doc.status = status
-				doc.save()
+			# A job already in the state is not counted, so Undo leaves it as it was.
+			if doc.status == status:
+				continue
+			doc.status = status
+			doc.save()
 			changed.append(name)
 		except Exception as error:
 			frappe.clear_last_message()
@@ -404,7 +406,9 @@ EXTRA_FIELD_TYPES = (
 # Fields the form never shows or sets itself: the server or another flow sets them.
 # HRMS sets and clears closed_on when the status changes.
 SKIPPED_FIELDS = ("company", "route", "posted_on", "closed_on")
-# Stock fields a copy starts without: the new job gets its own dates, route and requisition.
+# Fields a copy starts without: the new job gets its own dates, route, requisition and
+# assignment link. A Closes On copied from an old job would be past, and HRMS closes
+# such a job overnight.
 NOT_COPIED = (
 	"route",
 	"posted_on",
@@ -413,6 +417,7 @@ NOT_COPIED = (
 	"job_requisition",
 	"staffing_plan",
 	"planned_vacancies",
+	"custom_nh_assignment_link",
 )
 
 
@@ -473,6 +478,9 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 	if copy_from and not name:
 		# Two openings of a company cannot share a title, so a copy starts without one.
 		values["job_title"] = ""
+		for fieldname in NOT_COPIED:
+			if fieldname in values:
+				values[fieldname] = None
 	for fieldname in HTML_FIELDS:
 		if fieldname in values:
 			values[fieldname] = sanitize_html(values[fieldname] or "")
@@ -694,9 +702,21 @@ def update_job_stage(
 	row = next((row for row in doc.get(STAGES_FIELD) if row.stage == stage), None)
 	if not row:
 		frappe.throw(_("Stage {0} is not in this job").format(stage))
-	row.time_limit = max(cint(time_limit), 0) or None
+	row.time_limit = _time_limit(time_limit, stage) or None
 	row.interview_type = interview_type or None
 	doc.save()
+
+
+def _time_limit(value, stage: str | None) -> int:
+	"""A stage's time limit in whole days, 0 for none. Anything else is refused, not changed."""
+	days = flt(value)
+	if days < 0 or days != int(days):
+		frappe.throw(
+			_("The time limit of {0} must be a whole number of days, 1 or more, or empty for none.").format(
+				stage
+			)
+		)
+	return int(days)
 
 
 def _stage_counts(job: str, rows) -> tuple[dict, dict]:
@@ -791,6 +811,9 @@ def _set_values(doc, values: dict) -> None:
 			# A row without its first column (the stage, the user, the skill) is an empty
 			# row. An application question without its name is refused on save instead.
 			rows = [row for row in (value or []) if fieldname == APPLICATION_FORM or row.get(columns[0])]
+			if fieldname == STAGES_FIELD:
+				for row in rows:
+					_time_limit(row.get("time_limit"), row.get("stage"))
 			doc.set(fieldname, [{column: plain_text(row.get(column)) for column in columns} for row in rows])
 		elif fieldname in HTML_FIELDS and value:
 			doc.set(fieldname, _normal_spaces(value))

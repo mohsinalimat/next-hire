@@ -56,8 +56,8 @@ from next_hire.utils import (
 	interview_ended,
 	interview_panels,
 	interview_rounds,
+	interview_scope,
 	is_hr_staff,
-	on_my_panel,
 	page_size,
 	round_of,
 	submitted_feedback,
@@ -148,7 +148,7 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 		frappe.throw(_("Unknown interview range: {0}").format(when))
 
 	current = getdate(today())
-	filters = [["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED, *_interview_scope()]
+	filters = [["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED, *interview_scope()]
 	order_by = "scheduled_on asc, from_time asc"
 	if when == "today":
 		filters.append(["scheduled_on", "=", current])
@@ -205,7 +205,7 @@ def get_interview_days(from_date: str, to_date: str) -> dict:
 			period.date_filter("scheduled_on"),
 			["status", "!=", INTERVIEW_CANCELLED],
 			NOT_CANCELLED,
-			*_interview_scope(),
+			*interview_scope(),
 		],
 		group_by="scheduled_on",
 		order_by=None,
@@ -224,7 +224,7 @@ def get_out_of_office() -> dict:
 			["scheduled_on", "=", current],
 			["status", "!=", INTERVIEW_CANCELLED],
 			NOT_CANCELLED,
-			*_interview_scope(),
+			*interview_scope(),
 		],
 		pluck="name",
 		order_by=None,
@@ -476,7 +476,7 @@ def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int 
 			["status", "in", INTERVIEW_UNDECIDED],
 			NOT_CANCELLED,
 			ended,
-			*_interview_scope(),
+			*interview_scope(),
 			*tab_filter,
 		],
 		order_by="scheduled_on desc, to_time desc, name desc",
@@ -639,7 +639,7 @@ def _held_interviews() -> list[frappe._dict]:
 			window.date_filter("scheduled_on"),
 			["status", "in", INTERVIEW_UNDECIDED],
 			NOT_CANCELLED,
-			*_interview_scope(),
+			*interview_scope(),
 		],
 		order_by="scheduled_on asc, to_time asc",
 		limit=MAX_REVIEW_INTERVIEWS,
@@ -712,15 +712,9 @@ def _count_interviews(period: Period) -> int:
 			period.date_filter("scheduled_on"),
 			["status", "!=", INTERVIEW_CANCELLED],
 			NOT_CANCELLED,
-			*_interview_scope(),
+			*interview_scope(),
 		],
 	)
-
-
-def _interview_scope() -> list:
-	"""The interviews Home shows: every one the user can read for HR staff; for a panel
-	member (an Interviewer), only the interviews they are on, whatever the role may read."""
-	return [] if is_hr_staff() else [on_my_panel()]
 
 
 def _check_hr_staff() -> None:
