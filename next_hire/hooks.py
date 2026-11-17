@@ -193,9 +193,14 @@ doc_events = {
 		"after_insert": "next_hire.pipeline.log_hired_status",
 	},
 	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
+	# An interview's Event saved with nothing changed (Frappe's pull from Google) is not sent back to Google.
 	"Event": {
 		"after_insert": "next_hire.integrations.frappe_appointment.link_booking",
-		"on_update": "next_hire.integrations.frappe_appointment.link_booking",
+		"before_save": "next_hire.integrations.calendar_push.hold_unchanged_push",
+		"on_update": [
+			"next_hire.integrations.frappe_appointment.link_booking",
+			"next_hire.integrations.calendar_push.release_push",
+		],
 	},
 }
 
