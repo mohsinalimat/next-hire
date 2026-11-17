@@ -5,11 +5,21 @@ import {
 	Combobox,
 	DatePicker,
 	DateRangePicker,
+	MultiSelect,
 	Popover,
 	Select,
 	TextInput,
 } from "frappe-ui";
-import type { FilterField, FilterRow } from "../data/filters";
+import LinkCombobox from "./LinkCombobox.vue";
+import LinkMultiSelect from "./LinkMultiSelect.vue";
+import {
+	IS_OPTIONS,
+	LIST_OPERATORS,
+	TIMESPAN_OPTIONS,
+	TREE_OPERATORS,
+	type FilterField,
+	type FilterRow,
+} from "../data/filters";
 
 const props = defineProps<{
 	fields: FilterField[];
@@ -57,16 +67,30 @@ function setField(index: number, key: string | number | null | undefined) {
 	update(index, { field: field.key, operator: field.operators[0].value, value: "" });
 }
 
-// A date range is "from,to". Switching between a range and one date clears the value.
+type ValueControl = "is" | "timespan" | "range" | "list" | "tree" | FilterField["control"];
+function controlOf(row: FilterRow): ValueControl {
+	if (row.operator === "is") return "is";
+	if (row.operator === "timespan") return "timespan";
+	if (row.operator === "between") return "range";
+	if (LIST_OPERATORS.includes(row.operator)) return "list";
+	if (TREE_OPERATORS.includes(row.operator)) return "tree";
+	return fieldOf(row.field).control;
+}
+
 function setOperator(index: number, operator: string) {
 	const row = rows.value[index];
-	const wasRange = row.operator === "between";
-	update(index, { operator, value: wasRange === (operator === "between") ? row.value : "" });
+	const keep = controlOf(row) === controlOf({ ...row, operator });
+	update(index, { operator, value: keep ? row.value : "" });
 }
 
 function range(value: string): [string, string] | [] {
 	const [start, end] = value.split(",");
 	return start && end ? [start, end] : [];
+}
+
+/** A list value is sent as "a,b,c". */
+function list(value: string): string[] {
+	return value ? value.split(",").filter(Boolean) : [];
 }
 
 function remove(index: number) {
@@ -90,7 +114,7 @@ function clear() {
 				>
 					<template v-if="applied" #suffix>
 						<span
-							class="flex size-5 items-center justify-center rounded-[5px] bg-surface-base text-xs font-medium text-ink-gray-8 shadow-sm"
+							class="flex size-5 items-center justify-center rounded-2 bg-surface-base text-xs font-medium text-ink-gray-8 shadow-sm"
 						>
 							{{ applied }}
 						</span>
@@ -98,88 +122,196 @@ function clear() {
 				</Button>
 			</template>
 			<template #default>
-				<div class="flex min-w-[25rem] flex-col gap-3 p-1">
-					<div v-for="(row, index) in rows" :key="index" class="flex items-center gap-2">
+				<div
+					class="flex flex-col gap-3 px-3 py-3"
+					:class="rows.length ? 'w-[min(44rem,calc(100vw-2rem))]' : 'w-80'"
+				>
+					<div
+						v-for="(row, index) in rows"
+						:key="index"
+						class="flex items-center gap-2 max-sm:flex-wrap"
+					>
 						<span class="w-12 shrink-0 text-end text-base text-ink-gray-5">
 							{{ index ? "and" : "Where" }}
 						</span>
-						<Combobox
-							:model-value="row.field"
-							:options="fieldOptions(row.field)"
-							trigger="button"
-							class="w-36"
-							aria-label="Field"
-							@update:model-value="(key) => setField(index, key)"
-						/>
-						<Select
-							:model-value="row.operator"
-							:options="fieldOf(row.field).operators"
-							class="w-32"
-							aria-label="Operator"
-							@update:model-value="
-								(operator) => setOperator(index, String(operator))
-							"
-						/>
-						<TextInput
-							v-if="fieldOf(row.field).control === 'text'"
-							:model-value="row.value"
-							:placeholder="fieldOf(row.field).placeholder ?? 'Type to filter'"
-							class="w-48"
-							:aria-label="fieldOf(row.field).label"
-							@update:model-value="
-								(value) => update(index, { value: String(value ?? '') })
-							"
-						/>
-						<Select
-							v-else-if="fieldOf(row.field).control === 'select'"
-							:model-value="row.value || null"
-							:options="fieldOf(row.field).options ?? []"
-							:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"
-							class="w-48"
-							:aria-label="fieldOf(row.field).label"
-							@update:model-value="
-								(value) => update(index, { value: String(value ?? '') })
-							"
-						/>
-						<Combobox
-							v-else-if="fieldOf(row.field).control === 'combobox'"
-							:model-value="row.value || null"
-							:options="fieldOf(row.field).options ?? []"
-							:loading="fieldOf(row.field).loading"
-							trigger="button"
-							:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"
-							empty-text="Nothing to pick"
-							class="w-48"
-							:aria-label="fieldOf(row.field).label"
-							@update:model-value="
-								(value) => update(index, { value: String(value ?? '') })
-							"
-						/>
-						<DateRangePicker
-							v-else-if="row.operator === 'between'"
-							:model-value="range(row.value)"
-							placeholder="Pick a range"
-							class="w-56"
-							aria-label="Date range"
-							@update:model-value="
-								(value) => update(index, { value: value.join(',') })
-							"
-						/>
-						<DatePicker
-							v-else
-							:model-value="row.value"
-							placeholder="Pick a date"
-							class="w-48"
-							aria-label="Date"
-							@update:model-value="(value) => update(index, { value })"
-						/>
-						<Button variant="ghost" aria-label="Remove filter" @click="remove(index)">
+						<div class="w-44 shrink-0">
+							<Combobox
+								:model-value="row.field"
+								:options="fieldOptions(row.field)"
+								trigger="button"
+								class="w-full"
+								aria-label="Field"
+								@update:model-value="(key) => setField(index, key)"
+							/>
+						</div>
+						<div class="w-44 shrink-0">
+							<Select
+								:model-value="row.operator"
+								:options="fieldOf(row.field).operators"
+								class="w-full"
+								aria-label="Operator"
+								@update:model-value="
+									(operator) => setOperator(index, String(operator))
+								"
+							/>
+						</div>
+						<div class="min-w-0 flex-1 max-sm:basis-full">
+							<Select
+								v-if="controlOf(row) === 'is'"
+								:model-value="row.value || null"
+								:options="IS_OPTIONS"
+								placeholder="Pick one"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<Select
+								v-else-if="controlOf(row) === 'timespan'"
+								:model-value="row.value || null"
+								:options="TIMESPAN_OPTIONS"
+								placeholder="Pick a period"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<DateRangePicker
+								v-else-if="controlOf(row) === 'range'"
+								:model-value="range(row.value)"
+								placeholder="Pick a range"
+								class="w-full"
+								aria-label="Date range"
+								@update:model-value="
+									(value) => update(index, { value: value.join(',') })
+								"
+							/>
+							<LinkMultiSelect
+								v-else-if="controlOf(row) === 'list' && fieldOf(row.field).doctype"
+								:model-value="list(row.value)"
+								:doctype="fieldOf(row.field).doctype!"
+								@update:model-value="
+									(values: string[]) => update(index, { value: values.join(',') })
+								"
+							/>
+							<MultiSelect
+								v-else-if="
+									controlOf(row) === 'list' &&
+									(fieldOf(row.field).options ?? []).length
+								"
+								:model-value="list(row.value)"
+								:options="fieldOf(row.field).options ?? []"
+								placeholder="Pick values"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(values) => update(index, { value: values.join(',') })
+								"
+							/>
+							<TextInput
+								v-else-if="controlOf(row) === 'list'"
+								:model-value="row.value"
+								placeholder="Values, separated by commas"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<TextInput
+								v-else-if="controlOf(row) === 'text'"
+								:model-value="row.value"
+								:placeholder="fieldOf(row.field).placeholder ?? 'Type to filter'"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<TextInput
+								v-else-if="controlOf(row) === 'number'"
+								:model-value="row.value"
+								type="number"
+								:placeholder="fieldOf(row.field).placeholder ?? 'Type a number'"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<Select
+								v-else-if="controlOf(row) === 'select'"
+								:model-value="row.value || null"
+								:options="fieldOf(row.field).options ?? []"
+								:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<Combobox
+								v-else-if="controlOf(row) === 'combobox'"
+								:model-value="row.value || null"
+								:options="fieldOf(row.field).options ?? []"
+								:loading="fieldOf(row.field).loading"
+								trigger="button"
+								:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"
+								empty-text="Nothing to pick"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+							<LinkCombobox
+								:actions="false"
+								v-else-if="
+									(controlOf(row) === 'link' || controlOf(row) === 'tree') &&
+									fieldOf(row.field).doctype
+								"
+								:model-value="row.value || null"
+								:doctype="fieldOf(row.field).doctype!"
+								:limit="5"
+								required
+								:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"
+								@update:model-value="
+									(value: string | null) => update(index, { value: value ?? '' })
+								"
+							/>
+							<DatePicker
+								v-else-if="controlOf(row) === 'date'"
+								:model-value="row.value"
+								placeholder="Pick a date"
+								class="w-full"
+								aria-label="Date"
+								@update:model-value="(value) => update(index, { value })"
+							/>
+							<TextInput
+								v-else
+								:model-value="row.value"
+								placeholder="Type to filter"
+								class="w-full"
+								:aria-label="fieldOf(row.field).label"
+								@update:model-value="
+									(value) => update(index, { value: String(value ?? '') })
+								"
+							/>
+						</div>
+						<Button
+							variant="ghost"
+							class="shrink-0"
+							aria-label="Remove filter"
+							@click="remove(index)"
+						>
 							<span class="lucide-x size-3.5" aria-hidden="true" />
 						</Button>
 					</div>
 					<p
 						v-if="!rows.length"
-						class="flex h-7 items-center px-3 text-sm text-ink-gray-5"
+						class="flex h-7 items-center px-1 text-sm text-ink-gray-5"
 					>
 						No filters. Choose a field to filter by.
 					</p>

@@ -6,27 +6,34 @@ import {
 	Sidebar,
 	SidebarCollapseToggle,
 	SidebarItem,
-	SidebarLabel,
 	call,
 	toast,
 	useColorScheme,
 	useKeyboardShortcut,
 } from "frappe-ui";
 import AppMenu from "./AppMenu.vue";
+import SidebarGroup from "./SidebarGroup.vue";
 import SearchPalette from "./SearchPalette.vue";
+import AppSettings from "./settings/AppSettings.vue";
 import { DESK_ROUTE, LOGIN_ROUTE } from "../constants";
 import { boot } from "../data/boot";
+import { useRoute, useRouter } from "vue-router";
 import { navRoutes } from "../router";
+import { openSettings, settingsOpen } from "../data/settingsDialog";
+import { googleResult, type GoogleResult } from "../data/integrations";
 
 const { resolvedColorScheme, toggleColorScheme } = useColorScheme();
 
 const searchOpen = ref(false);
+const settingsMounted = ref(false);
+
+// The dialog mounts on first open, from here or from a page (`openSettings`).
+watch(settingsOpen, (isOpen) => isOpen && (settingsMounted.value = true), { immediate: true });
 // How long after the palette closes its dialog may still move focus back.
 const FOCUS_RESTORE_MS = 1000;
 let openedWithKeyboard = false;
 
 function openSearch(event: MouseEvent) {
-	// A click has detail 0 when Enter or Space activated the item.
 	openedWithKeyboard = event.detail === 0;
 	searchOpen.value = true;
 }
@@ -88,6 +95,64 @@ const sections = (() => {
 	return [...groups].map(([label, items]) => ({ label, items }));
 })();
 
+const route = useRoute();
+const router = useRouter();
+
+// Google sends the user back to the page they connected from with `?google=<result>`:
+// Integrations opens there and shows how it went.
+const GOOGLE_RESULTS: GoogleResult[] = ["connected", "denied", "expired", "failed"];
+watch(
+	() => route.query.google,
+	(value) => {
+		if (!GOOGLE_RESULTS.includes(value as GoogleResult)) return;
+		googleResult.value = value as GoogleResult;
+		if (value === "connected") toast.success("Google Calendar connected");
+		openSettings("integrations");
+		const query = { ...route.query };
+		delete query.google;
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
+
+function isActive(item: NavItem): boolean {
+	return route.name === item.name || route.meta.navParent === item.name;
+}
+
+const COLLAPSED_KEY = "next-hire:sidebar-collapsed";
+const SECTION_ICONS: Record<string, string> = {
+	Planning: "lucide-calendar-range",
+	Analytics: "lucide-chart-column",
+	Setup: "lucide-wrench",
+};
+const COLLAPSED_BY_DEFAULT = ["Setup"];
+const collapsed = ref<Record<string, boolean>>(readCollapsed());
+
+function readCollapsed(): Record<string, boolean> {
+	try {
+		const saved = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "null");
+		if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+	} catch {
+		// Blocked or broken storage: start with the defaults.
+	}
+	return Object.fromEntries(COLLAPSED_BY_DEFAULT.map((label) => [label, true]));
+}
+
+function setCollapsed(label: string, value: boolean) {
+	collapsed.value = { ...collapsed.value, [label]: value };
+	try {
+		localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed.value));
+	} catch {
+		// The choice lasts until the page reloads.
+	}
+}
+
+function isCollapsed(label: string): boolean {
+	const section = sections.find((group) => group.label === label);
+	if (section?.items.some(isActive)) return false;
+	return Boolean(collapsed.value[label]);
+}
+
 function comingSoon(feature: string) {
 	toast.info(`${feature} is coming soon.`);
 }
@@ -129,30 +194,30 @@ async function logout() {
 						:label="item.label"
 						:icon="item.icon"
 						:route="item.route"
+						:active="isActive(item)"
 					/>
 				</div>
 
-				<template v-for="section in sections" :key="section.label">
-					<SidebarLabel divider class="my-1 mt-4 select-none">
-						<span class="text-sm font-medium">{{ section.label }}</span>
-					</SidebarLabel>
-					<div class="flex flex-col gap-0.5">
-						<SidebarItem
-							v-for="item in section.items"
-							:key="item.name"
-							:label="item.label"
-							:icon="item.icon"
-							:route="item.route"
-						/>
-					</div>
-				</template>
+				<div class="mt-0.5 flex flex-col gap-0.5">
+					<SidebarGroup
+						v-for="section in sections"
+						:key="section.label"
+						:label="section.label"
+						:icon="SECTION_ICONS[section.label] ?? 'lucide-folder'"
+						:items="section.items.map((item) => ({ ...item, active: isActive(item) }))"
+						:collapsed="isCollapsed(section.label)"
+						@update:collapsed="(value: boolean) => setCollapsed(section.label, value)"
+					/>
+				</div>
 			</ScrollArea>
 
 			<div class="mt-auto flex flex-col gap-2">
+				<SidebarItem label="Settings" icon="lucide-settings" @click="openSettings()" />
 				<SidebarCollapseToggle />
 			</div>
 		</div>
 	</Sidebar>
 
 	<SearchPalette v-model:open="searchOpen" />
+	<AppSettings v-if="settingsMounted" v-model:open="settingsOpen" />
 </template>

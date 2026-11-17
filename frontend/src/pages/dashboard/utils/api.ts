@@ -25,9 +25,12 @@ export type Applications = {
 
 export type FunnelStage = { key: string; label: string; count: number };
 
+/** "campaign": the source is the applicant's UTM source, used when `source` is empty. */
+export type SourceKind = "campaign" | null;
+
 export type ApplicantSources = {
   total: number;
-  rows: { source: string | null; count: number }[];
+  rows: { source: string | null; kind: SourceKind; count: number }[];
 };
 
 export type HireSources = {
@@ -37,6 +40,7 @@ export type HireSources = {
   /** `hires`: offers accepted in the period. `hired_applicants`: of `applicants`, those with an accepted offer. */
   rows: {
     source: string | null;
+    kind: SourceKind;
     hires: number;
     applicants: number;
     hired_applicants: number;
@@ -72,13 +76,6 @@ export type TimeToHire = {
   }[];
 };
 
-export type TimeToFill = {
-  departments: string[];
-  department: string | null;
-  jobs: { name: string; title: string }[];
-  rows: Record<string, string | number | null>[];
-};
-
 export type JobPipeline = {
   total: number;
   stages: string[];
@@ -88,24 +85,12 @@ export type JobPipeline = {
     title: string;
     department: string | null;
     location: string | null;
+    work_mode: string | null;
     vacancies: number;
     applied: number;
     active: number;
     hired: number;
     stages: Record<string, number>;
-  }[];
-};
-
-export type JobOpenings = {
-  total: number;
-  departments: string[];
-  rows: {
-    name: string;
-    title: string;
-    department: string | null;
-    vacancies: number;
-    filled: number;
-    days_open: number;
   }[];
 };
 

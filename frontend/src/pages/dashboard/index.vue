@@ -8,14 +8,12 @@ import FunnelCard from "./components/FunnelCard.vue";
 import HireSourcesCard from "./components/HireSourcesCard.vue";
 import HiresByDepartmentCard from "./components/HiresByDepartmentCard.vue";
 import HiringPlanCard from "./components/HiringPlanCard.vue";
-import JobOpeningsCard from "./components/JobOpeningsCard.vue";
 import JobPipelineCard from "./components/JobPipelineCard.vue";
 import KpiTiles from "./components/KpiTiles.vue";
-import TimeToFillCard from "./components/TimeToFillCard.vue";
 import TimeToHireCard from "./components/TimeToHireCard.vue";
 import { DocType } from "../../constants";
 import { canReadAll } from "../../data/boot";
-import { fetchedAt, periodFromDays } from "./utils/api";
+import { fetchedAt, periodFromDays, useDashboardCall, type Summary } from "./utils/api";
 import { useQueryState } from "../../data/query";
 
 const rangeOptions = [
@@ -37,29 +35,21 @@ const rangeMenu = rangeOptions.map((option) => ({
 const selected = computed(() => rangeOptions.find((option) => option.value === range.value)!);
 const period = computed(() => periodFromDays(Number(range.value)));
 
-const { JOB_APPLICANT, JOB_OFFER, JOB_OPENING, INTERVIEW } = DocType;
+const { JOB_APPLICANT, EMPLOYEE, JOB_OPENING } = DocType;
 const show = {
-	funnel: canReadAll(JOB_APPLICANT, INTERVIEW, JOB_OFFER),
-	hireSources: canReadAll(JOB_APPLICANT, JOB_OFFER),
-	hires: canReadAll(JOB_APPLICANT, JOB_OFFER, JOB_OPENING),
-	timeToFill: canReadAll(JOB_APPLICANT, JOB_OPENING),
-	jobPipeline: canReadAll(JOB_APPLICANT, JOB_OPENING, INTERVIEW),
-	jobOpenings: canReadAll(JOB_APPLICANT, JOB_OPENING),
+	funnel: canReadAll(JOB_APPLICANT, EMPLOYEE),
+	hireSources: canReadAll(JOB_APPLICANT, EMPLOYEE),
+	hires: canReadAll(JOB_APPLICANT, EMPLOYEE, JOB_OPENING),
+	jobPipeline: canReadAll(JOB_APPLICANT, JOB_OPENING),
 };
 
 const reportCount = computed(
 	() =>
 		2 +
-		[
-			show.funnel,
-			show.hires,
-			show.hires,
-			show.hires,
-			show.hireSources,
-			show.timeToFill,
-		].filter(Boolean).length
+		[show.funnel, show.hires, show.hires, show.hires, show.hireSources].filter(Boolean).length
 );
 
+const summary = useDashboardCall<Summary>("get_summary", () => ({ ...period.value }));
 const loadedAt = computed(() => fetchedAt("get_summary", { ...period.value }));
 const now = ref(Date.now());
 
@@ -68,7 +58,7 @@ onMounted(() => (timer = window.setInterval(() => (now.value = Date.now()), 60_0
 onUnmounted(() => window.clearInterval(timer));
 
 const updated = computed(() => {
-	if (loadedAt.value == null) return "updating";
+	if (loadedAt.value == null) return summary.error ? "could not update" : "updating";
 	const minutes = Math.floor((Math.max(now.value, loadedAt.value) - loadedAt.value) / 60_000);
 	if (minutes < 1) return "updated just now";
 	return `updated ${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
@@ -83,7 +73,7 @@ const updated = computed(() => {
 	<div class="flex flex-col gap-4 px-5 pb-10 pt-5">
 		<div class="flex flex-wrap items-start justify-between gap-3">
 			<div class="flex flex-col gap-0.5">
-				<h1 class="text-3xl font-semibold text-ink-gray-9">Recruitment reports</h1>
+				<h1 class="text-xl font-semibold text-ink-gray-9">Recruitment reports</h1>
 				<p class="text-base text-ink-gray-6">
 					All {{ reportCount }} reports on one screen · {{ selected.span }} ·
 					{{ updated }}
@@ -104,7 +94,7 @@ const updated = computed(() => {
 			</Dropdown>
 		</div>
 
-		<KpiTiles :period="period" :compare-label="selected.compare" />
+		<KpiTiles :summary="summary" :compare-label="selected.compare" />
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
 			<ApplicationsCard :period="period" :compare-label="selected.compare" />
@@ -124,8 +114,6 @@ const updated = computed(() => {
 			:period-label="selected.period"
 			:compare-label="selected.compare"
 		/>
-		<TimeToFillCard v-if="show.timeToFill" :period="period" :period-label="selected.period" />
 		<JobPipelineCard v-if="show.jobPipeline" />
-		<JobOpeningsCard v-if="show.jobOpenings" />
 	</div>
 </template>

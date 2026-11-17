@@ -7,7 +7,7 @@ import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useHomeCall, type Tasks } from "../utils/api";
 import { DocType, TodoStatus } from "../../../constants";
 import { boot, canCreate } from "../../../data/boot";
-import { deskUrl } from "../../../data/desk";
+import { openRecord } from "../../../data/recordDialog";
 import { daysAgo, shortDate } from "../../../data/format";
 import { showError } from "../../../data/notify";
 
@@ -111,19 +111,18 @@ async function addTask() {
 						:aria-label="`Mark done: ${task.title}`"
 						@update:model-value="close(task)"
 					/>
-					<a
-						:href="deskUrl(DocType.TODO, task.name)"
-						target="_blank"
-						rel="noopener"
-						class="flex min-w-0 grow flex-col gap-1"
+					<button
+						type="button"
+						class="flex min-w-0 grow flex-col gap-1 text-left"
+						@click="openRecord(DocType.TODO, task.name, tasks.reload)"
 					>
-						<span class="text-base leading-snug text-ink-gray-8">{{
+						<span class="text-base text-ink-gray-8">{{
 							task.title || "Untitled task"
 						}}</span>
 						<span v-if="reference(task)" class="truncate text-xs text-ink-gray-5">{{
 							reference(task)
 						}}</span>
-					</a>
+					</button>
 					<span class="whitespace-nowrap text-xs" :class="due(task).tone">{{
 						due(task).label
 					}}</span>

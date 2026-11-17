@@ -1,6 +1,7 @@
 import frappe
 from frappe import _
 from frappe.sessions import get_csrf_token
+from frappe.utils import get_system_timezone
 
 from next_hire.constants import (
 	APP_DOCTYPES,
@@ -11,6 +12,8 @@ from next_hire.constants import (
 	SYSTEM_USER,
 	USER,
 )
+from next_hire.integrations import frappe_appointment
+from next_hire.utils import is_hr_staff
 
 no_cache = 1
 
@@ -65,13 +68,26 @@ def get_boot() -> dict:
 			"full_name": user_doc.full_name or user,
 			"first_name": user_doc.first_name or user_doc.full_name or user,
 			"user_image": user_doc.user_image,
-			"can_read": _permitted("read"),
-			"can_write": _permitted("write"),
-			"can_create": _permitted("create"),
+			**_permitted(),
+			# Interview times are in the site's time zone, whatever the browser's is.
+			"time_zone": get_system_timezone(),
+			# Optional apps Next Hire works with when they are installed.
+			"frappe_appointment": frappe_appointment.installed(),
+			# HR staff (HR_STAFF_ROLES) see every card on Home; a panel member sees their own interviews.
+			"hr_staff": is_hr_staff(),
 		}
 	)
 	return boot
 
 
-def _permitted(ptype: str) -> list[str]:
-	return [doctype for doctype in APP_DOCTYPES if frappe.has_permission(doctype, ptype)]
+def _permitted() -> dict[str, list[str]]:
+	"""The app's doctypes in each of Frappe's boot lists (`can_read`, `can_write`, ...),
+	the ones Desk's boot sends: role permissions and shared documents, built once per
+	request. Only the app's doctypes, to keep the page small."""
+	doctypes = {*APP_DOCTYPES, *frappe_appointment.app_doctypes()}
+	user = frappe.get_user()
+	user.get_can_read()  # builds the lists
+	return {
+		key: sorted(doctypes.intersection(getattr(user, key)))
+		for key in ("can_read", "can_write", "can_create", "can_delete", "can_submit", "can_cancel")
+	}

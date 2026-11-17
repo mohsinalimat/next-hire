@@ -19,7 +19,7 @@ function reload() {
 	<PageMessage
 		icon="lucide-triangle-alert"
 		title="Something went wrong"
-		description="Reload the page to try again. If it keeps happening, tell your administrator."
+		description="Reload the page to try again. If it keeps happening, ask your administrator."
 	>
 		<p v-if="detail" class="max-w-md font-mono text-xs text-ink-gray-5">{{ detail }}</p>
 		<Button label="Reload" icon-left="lucide-rotate-cw" @click="reload" />

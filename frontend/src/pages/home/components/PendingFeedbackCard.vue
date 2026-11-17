@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { Avatar, Badge } from "frappe-ui";
+import { ref } from "vue";
+import { Badge, Button } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
+import ConfirmSend from "../../../components/ConfirmSend.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type PendingFeedback } from "../utils/api";
-import { DocType } from "../../../constants";
-import { deskUrl } from "../../../data/desk";
+import { sendReminder, useHomeCall, type PendingFeedback } from "../utils/api";
+import { evaluationRoute } from "../utils/routes";
 import { plural } from "../../../data/format";
+import { boot } from "../../../data/boot";
 
 const feedback = useHomeCall<PendingFeedback>("get_pending_feedback", () => ({ limit: 5 }));
+// Remind emails the panel member, so it asks first.
+type Row = PendingFeedback["rows"][number];
+const remindOpen = ref(false);
+const remindRow = ref<Row | null>(null);
+function askRemind(row: Row) {
+	remindRow.value = row;
+	remindOpen.value = true;
+}
 
 function late(days: number): string {
 	return days > 0 ? `${plural(days, "day")} overdue` : "due today";
@@ -35,15 +46,18 @@ function late(days: number): string {
 		>
 			<template #skeleton><SkeletonList :rows="4" lead="avatar" /></template>
 			<div class="flex flex-col">
-				<a
+				<!-- The row opens the evaluation through a link under its content. -->
+				<div
 					v-for="row in feedback.data?.rows"
 					:key="`${row.name}-${row.interviewer.user}`"
-					:href="deskUrl(DocType.INTERVIEW, row.name)"
-					target="_blank"
-					rel="noopener"
-					class="flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
+					class="relative flex items-center gap-2.5 border-b border-outline-gray-1 py-2.5 last:border-b-0"
 				>
-					<Avatar
+					<RouterLink
+						:to="evaluationRoute(row)"
+						class="absolute inset-0"
+						:aria-label="`Open the evaluation of ${row.applicant_name}`"
+					/>
+					<UserAvatar
 						:label="row.interviewer.full_name"
 						:image="row.interviewer.image ?? undefined"
 						size="lg"
@@ -62,8 +76,28 @@ function late(days: number): string {
 							>
 						</span>
 					</span>
-				</a>
+					<Button
+						v-if="feedback.data?.can_remind && row.interviewer.user !== boot.user"
+						class="relative shrink-0"
+						label="Remind"
+						icon-left="lucide-bell-ring"
+						@click="askRemind(row)"
+					/>
+				</div>
 			</div>
 		</DataState>
+		<ConfirmSend
+			v-if="remindRow"
+			v-model:open="remindOpen"
+			:title="`Remind ${remindRow.interviewer.full_name}?`"
+			:message="`This emails the feedback reminder to ${remindRow.interviewer.full_name} about ${remindRow.applicant_name}'s interview. They can get one a day at most.`"
+			:send="
+				() =>
+					sendReminder('remind_feedback', {
+						interview: remindRow!.name,
+						interviewer: remindRow!.interviewer.user,
+					})
+			"
+		/>
 	</SectionCard>
 </template>

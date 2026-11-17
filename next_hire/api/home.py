@@ -5,16 +5,21 @@ Each endpoint checks read permission on the doctypes its card shows, and reads t
 query conditions apply. The jobs card uses `next_hire.api.jobs.get_jobs`.
 """
 
+import html
 from collections import defaultdict
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 
 import frappe
 from frappe import _
+from frappe.query_builder.functions import Count
 from frappe.utils import cint, get_datetime, getdate, now_datetime, strip_html, today
 
 from next_hire.constants import (
+	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
+	EMPLOYEE_ACTIVE,
 	HIRING_DOCTYPES,
+	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
 	INTERVIEW_DETAIL,
@@ -32,16 +37,29 @@ from next_hire.constants import (
 	LEAVE_APPROVED,
 	TODO,
 	TODO_OPEN,
+	USER,
 )
+from next_hire.email import send_template
+from next_hire.settings import fresh_since, get_settings
 from next_hire.utils import (
 	COUNT,
 	NOT_CANCELLED,
 	SUBMITTED,
 	Period,
+	accepted_invites,
+	check_once_a_day,
 	check_read,
+	clock_time,
 	count,
 	count_by,
+	interview_ended,
+	interview_panels,
+	interview_rounds,
+	is_hr_staff,
+	on_my_panel,
 	page_size,
+	round_of,
+	submitted_feedback,
 	user_info,
 )
 
@@ -49,9 +67,11 @@ INTERVIEW_RANGES = ("today", "week", "past", "day")
 MAX_INTERVIEW_ROWS = 20
 # Evaluations and pending feedback look at interviews held in the last this many days.
 REVIEW_WINDOW_DAYS = 30
-# Interviews read for those two cards. Far more than a team holds in the window.
+# Interviews read for Pending feedback. Far more than a team holds in the window.
 MAX_REVIEW_INTERVIEWS = 500
-MAX_EVALUATION_ROWS = 30
+# Evaluations the Home card loads at a time, and its tabs.
+EVALUATION_PAGE = 5
+EVALUATION_TABS = ("all", "waiting", "ready")
 OFFER_HISTORY_DAYS = 90
 FEEDBACK_HISTORY_DAYS = 90
 MAX_OUT_OF_OFFICE_PEOPLE = 5
@@ -78,7 +98,8 @@ def get_summary() -> dict:
 		)
 	)
 
-	if _can_read(JOB_APPLICANT):
+	staff = is_hr_staff()
+	if staff and _can_read(JOB_APPLICANT):
 		summary["new_applicants"] = _metric(
 			_count_applicants(last_7_days), _count_applicants(last_7_days.previous)
 		)
@@ -87,7 +108,7 @@ def get_summary() -> dict:
 			JOB_APPLICANT, [["creation", ">=", f"{since} 00:00:00"]]
 		)
 
-	if _can_read(JOB_OPENING):
+	if staff and _can_read(JOB_OPENING):
 		totals = frappe.get_list(
 			JOB_OPENING,
 			fields=[COUNT, {"SUM": "vacancies", "as": "openings"}],
@@ -100,12 +121,14 @@ def get_summary() -> dict:
 		summary["interviews_today"] = _count_interviews(Period(current, current))
 		summary["interviews_this_week"] = _metric(_count_interviews(week), _count_interviews(week.previous))
 
-	if _can_read(JOB_OFFER):
+	if staff and _can_read(JOB_OFFER):
 		awaiting = [["status", "=", JOB_OFFER_AWAITING], SUBMITTED]
 		summary["offers_out"] = {
 			"value": count(JOB_OFFER, awaiting),
 			"sent": count(JOB_OFFER, [*awaiting, last_7_days.date_filter("offer_date")]),
 		}
+
+	if staff and _can_read(EMPLOYEE):
 		summary["hires"] = _metric(_count_hires(last_30_days), _count_hires(last_30_days.previous))
 
 	if _can_read(TODO):
@@ -123,7 +146,7 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 		frappe.throw(_("Unknown interview range: {0}").format(when))
 
 	current = getdate(today())
-	filters = [["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED]
+	filters = [["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED, *_interview_scope()]
 	order_by = "scheduled_on asc, from_time asc"
 	if when == "today":
 		filters.append(["scheduled_on", "=", current])
@@ -144,16 +167,24 @@ def get_interviews(when: str = "today", day: str | None = None) -> dict:
 		order_by=order_by,
 		limit=MAX_INTERVIEW_ROWS,
 	)
-	panels = _panels([row.name for row in interviews])
+	panels = interview_panels([row.name for row in interviews])
 	people = user_info(user for users in panels.values() for user in users)
+	accepted = accepted_invites([row.name for row in interviews])
+	rounds = interview_rounds(interviews)
 	return {
 		"rows": [
 			{
 				**_interview_row(row),
 				"status": row.status,
-				"from_time": _time(row.from_time),
-				"to_time": _time(row.to_time),
-				"interviewers": [people[user] for user in panels.get(row.name, []) if user in people],
+				# The stage the interview belongs to, for the bar color the Calendar uses too.
+				"round": round_of(row, rounds),
+				"from_time": clock_time(row.from_time),
+				"to_time": clock_time(row.to_time),
+				"interviewers": [
+					{**people[user], "accepted": (row.name, user) in accepted}
+					for user in panels.get(row.name, [])
+					if user in people
+				],
 			}
 			for row in interviews
 		]
@@ -172,6 +203,7 @@ def get_interview_days(from_date: str, to_date: str) -> dict:
 			period.date_filter("scheduled_on"),
 			["status", "!=", INTERVIEW_CANCELLED],
 			NOT_CANCELLED,
+			*_interview_scope(),
 		],
 		group_by="scheduled_on",
 		order_by=None,
@@ -181,13 +213,44 @@ def get_interview_days(from_date: str, to_date: str) -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def get_out_of_office() -> dict:
-	"""People on approved leave today."""
-	check_read(LEAVE_APPLICATION)
+	"""Interviewers of today's interviews who are on approved leave today."""
+	check_read(LEAVE_APPLICATION, INTERVIEW)
 	current = getdate(today())
-	leaves = frappe.get_list(
+	interviews = frappe.get_list(
+		INTERVIEW,
+		filters=[
+			["scheduled_on", "=", current],
+			["status", "!=", INTERVIEW_CANCELLED],
+			NOT_CANCELLED,
+			*_interview_scope(),
+		],
+		pluck="name",
+		order_by=None,
+	)
+	interviewers = {user for users in interview_panels(interviews).values() for user in users}
+	# Employee and Leave Application are read without their permissions, as the
+	# Calendar's free times do: only who is away today is returned, for the interviewers
+	# of interviews the user can read. Leave's status is permission level 1, which many
+	# sites give only to Leave Approver, so a permission-checked filter on it would fail.
+	employees = (
+		dict(
+			frappe.get_all(
+				EMPLOYEE,
+				filters={"user_id": ["in", list(interviewers)]},
+				fields=["name", "user_id"],
+				as_list=True,
+			)
+		)
+		if interviewers
+		else {}
+	)
+	if not employees:
+		return {"total": 0, "people": []}
+	leaves = frappe.get_all(
 		LEAVE_APPLICATION,
 		fields=["employee", "employee_name"],
 		filters=[
+			["employee", "in", list(employees)],
 			["status", "=", LEAVE_APPROVED],
 			["from_date", "<=", current],
 			["to_date", ">=", current],
@@ -196,21 +259,31 @@ def get_out_of_office() -> dict:
 		order_by="employee_name asc",
 	)
 	people = {leave.employee: leave.employee_name for leave in leaves}
+	shown = list(people.items())[:MAX_OUT_OF_OFFICE_PEOPLE]
+	users = user_info(employees[employee] for employee, _name in shown)
 	return {
 		"total": len(people),
 		"people": [
-			{"employee": employee, "name": name}
-			for employee, name in list(people.items())[:MAX_OUT_OF_OFFICE_PEOPLE]
+			{
+				"employee": employee,
+				"name": name,
+				"image": users.get(employees[employee], {}).get("image"),
+			}
+			for employee, name in shown
 		],
 	}
 
 
 @frappe.whitelist(methods=["GET"])
 def get_applicants_to_review(limit: int = 4) -> dict:
-	"""The newest Open applications, and how many came in the last 7 days."""
+	"""The newest Open applications, and how many of them are new (the New window of
+	Next Hire Settings)."""
 	check_read(JOB_APPLICANT)
-	current = getdate(today())
+	if not is_hr_staff():
+		# A panel member reviews no applicants; the page hides the card too.
+		return {"new": 0, "rows": []}
 	open_status = ["status", "=", JOB_APPLICANT_OPEN]
+	since = fresh_since()
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=[
@@ -219,17 +292,27 @@ def get_applicants_to_review(limit: int = 4) -> dict:
 			"job_title",
 			"job_title.job_title as job_name",
 			"source",
-			"applicant_rating",
+			"custom_nh_match_score as match_score",
+			"custom_nh_match_details as match_details",
 			"creation",
 		],
 		filters=[open_status],
 		order_by="creation desc",
 		limit=page_size(limit, 10),
 	)
-	since = current - timedelta(days=6)
 	return {
-		"new": count(JOB_APPLICANT, [open_status, ["creation", ">=", f"{since} 00:00:00"]]),
-		"rows": rows,
+		"new": count(JOB_APPLICANT, [open_status, ["creation", ">=", since]]) if since else 0,
+		"rows": [_review_row(row, since) for row in rows],
+	}
+
+
+def _review_row(row: frappe._dict, since) -> dict:
+	details = row.pop("match_details")
+	return {
+		**row,
+		# No provider result means no score. A Percent column stores empty as 0.
+		"match_score": row.match_score if details else None,
+		"is_new": bool(since) and get_datetime(row.creation) >= since,
 	}
 
 
@@ -296,10 +379,19 @@ def get_offers(limit: int = 3) -> dict:
 	)
 	since = current - timedelta(days=OFFER_HISTORY_DAYS - 1)
 	history = count_by(JOB_OFFER, "status", [SUBMITTED, ["offer_date", ">=", since]])
+	settings = get_settings()
+	expiry_days = cint(settings.offer_expiry_days)
 	return {
 		"waiting": count(JOB_OFFER, awaiting),
+		"can_nudge": bool(settings.offer_reminder_template) and is_hr_staff(),
 		"rows": [
-			{**row, "days_waiting": (current - getdate(row.offer_date)).days if row.offer_date else None}
+			{
+				**row,
+				"days_waiting": (current - getdate(row.offer_date)).days if row.offer_date else None,
+				"expires_in": (getdate(row.offer_date) + timedelta(days=expiry_days) - current).days
+				if expiry_days and row.offer_date
+				else None,
+			}
 			for row in rows
 		],
 		"history_days": OFFER_HISTORY_DAYS,
@@ -318,20 +410,25 @@ def get_pending_feedback(limit: int = 5) -> dict:
 	check_read(INTERVIEW)
 	current = getdate(today())
 	interviews = _held_interviews()
-	submitted = _submitted_feedback([row.name for row in interviews])
-	panels = _panels([row.name for row in interviews])
+	submitted = submitted_feedback([row.name for row in interviews])
+	panels = interview_panels([row.name for row in interviews])
 
+	staff = is_hr_staff()
 	missing = [
 		(row, interviewer)
 		for row in interviews
 		for interviewer in panels.get(row.name, [])
 		if (row.name, interviewer) not in submitted
+		# A panel member sees the feedback they owe, not their colleagues'.
+		and (staff or interviewer == frappe.session.user)
 	]
 	missing.sort(key=lambda item: item[0].scheduled_on)
 	shown = missing[: page_size(limit, 20)]
 	people = user_info(interviewer for _row, interviewer in shown)
 	return {
 		"total": len(missing),
+		"can_remind": staff
+		and bool(frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")),
 		"overdue": sum(1 for row, _interviewer in missing if getdate(row.scheduled_on) < current),
 		"avg_days_to_submit": _average_feedback_days()
 		if frappe.has_permission(INTERVIEW_FEEDBACK, "read")
@@ -348,30 +445,87 @@ def get_pending_feedback(limit: int = 5) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def get_evaluations() -> dict:
-	"""Interviews that took place and wait for a decision, with how much of the panel
-	has submitted feedback. The newest first."""
+def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int = 0) -> dict:
+	"""One page of the interviews that took place and wait for a decision, with how much
+	of the panel has submitted feedback. The newest first. `tab` is "all", "waiting"
+	(feedback still due) or "ready" (the whole panel is in). The tab and the page are
+	applied in the query, so only the rows of the page are read."""
 	check_read(INTERVIEW)
-	interviews = _held_interviews()
-	names = [row.name for row in interviews]
-	submitted = _submitted_feedback(names)
-	panels = _panels(names)
-
-	rows = []
-	for row in reversed(interviews):
-		panel = panels.get(row.name, [])
-		rows.append(
+	if tab not in EVALUATION_TABS:
+		frappe.throw(_("Unknown evaluations tab: {0}").format(tab))
+	size = page_size(limit)
+	now = now_datetime()
+	current = now.date()
+	window = Period(current - timedelta(days=REVIEW_WINDOW_DAYS - 1), current)
+	interview = frappe.qb.DocType(INTERVIEW)
+	ended = (interview.scheduled_on < current) | (
+		(interview.scheduled_on == current) & (interview.to_time <= now.strftime("%H:%M:%S"))
+	)
+	tab_filter = []
+	if tab == "ready":
+		tab_filter = [interview.name.isin(_ready_interviews(window))]
+	elif tab == "waiting":
+		tab_filter = [interview.name.notin(_ready_interviews(window))]
+	interviews = frappe.get_list(
+		INTERVIEW,
+		fields=_INTERVIEW_FIELDS,
+		filters=[
+			window.date_filter("scheduled_on"),
+			["status", "in", INTERVIEW_UNDECIDED],
+			NOT_CANCELLED,
+			ended,
+			*_interview_scope(),
+			*tab_filter,
+		],
+		order_by="scheduled_on desc, to_time desc, name desc",
+		limit_start=max(cint(offset), 0),
+		# One more than the page, to know whether another page follows.
+		limit_page_length=size + 1,
+	)
+	page = interviews[:size]
+	names = [row.name for row in page]
+	submitted = submitted_feedback(names)
+	panels = interview_panels(names)
+	return {
+		"rows": [
 			{
 				**_interview_row(row),
-				"panel": len(panel),
-				"submitted": sum(1 for interviewer in panel if (row.name, interviewer) in submitted),
+				"panel": len(panels.get(row.name, [])),
+				"submitted": sum(
+					1 for interviewer in panels.get(row.name, []) if (row.name, interviewer) in submitted
+				),
 			}
-		)
-	ready = [row for row in rows if row["panel"] and row["submitted"] >= row["panel"]]
-	return {
-		"counts": {"all": len(rows), "waiting": len(rows) - len(ready), "ready": len(ready)},
-		"rows": rows[:MAX_EVALUATION_ROWS],
+			for row in page
+		],
+		"has_more": len(interviews) > size,
 	}
+
+
+def _ready_interviews(window: Period):
+	"""A subquery of the interviews in the window whose whole panel has submitted feedback.
+	Read without permissions: it only narrows the permitted list of `get_evaluations`."""
+	detail = frappe.qb.DocType(INTERVIEW_DETAIL)
+	feedback = frappe.qb.DocType(INTERVIEW_FEEDBACK)
+	held = frappe.qb.DocType(INTERVIEW).as_("held")
+	return (
+		frappe.qb.from_(detail)
+		.join(held)
+		.on(held.name == detail.parent)
+		.left_join(feedback)
+		.on(
+			(feedback.interview == detail.parent)
+			& (feedback.interviewer == detail.interviewer)
+			& (feedback.docstatus == DOCSTATUS_SUBMITTED)
+		)
+		.select(detail.parent)
+		.where(
+			(detail.parenttype == INTERVIEW)
+			& detail.interviewer.isnotnull()
+			& held.scheduled_on.between(window.start, window.end)
+		)
+		.groupby(detail.parent)
+		.having(Count(feedback.interviewer).distinct() == Count(detail.interviewer).distinct())
+	)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -381,7 +535,9 @@ def get_time_off() -> dict:
 	from hrms.hr.doctype.leave_application.leave_application import get_leave_details
 
 	# The user's own Employee record.
-	employee = frappe.db.get_value(EMPLOYEE, {"user_id": frappe.session.user, "status": "Active"}, "name")
+	employee = frappe.db.get_value(
+		EMPLOYEE, {"user_id": frappe.session.user, "status": EMPLOYEE_ACTIVE}, "name"
+	)
 	if not employee:
 		return {"employee": None, "rows": []}
 
@@ -397,6 +553,48 @@ def get_time_off() -> dict:
 			for leave_type, details in allocation.items()
 		],
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def nudge_offer(name: str) -> None:
+	"""Email the candidate the Job Offer Reminder Template of Next Hire Settings, about
+	an offer waiting for a reply. At most once a day per offer."""
+	frappe.has_permission(JOB_OFFER, "email", doc=name, throw=True)
+	_check_hr_staff()
+	template = get_settings().offer_reminder_template
+	if not template:
+		frappe.throw(_("Set a Job Offer Reminder Template in Next Hire Settings first"))
+	offer = frappe.get_doc(JOB_OFFER, name)
+	if offer.docstatus != 1 or offer.status != JOB_OFFER_AWAITING:
+		frappe.throw(_("Only an offer waiting for a reply can be nudged"))
+	if not offer.applicant_email:
+		frappe.throw(_("The offer has no candidate email"))
+	check_once_a_day(JOB_OFFER, name, offer.applicant_email, template)
+	send_template(template, [offer.applicant_email], offer.as_dict(), JOB_OFFER, name)
+
+
+@frappe.whitelist(methods=["POST"])
+def remind_feedback(interview: str, interviewer: str) -> None:
+	"""Email one panel member the stock HRMS feedback reminder template (HR Settings),
+	for an interview they have not given feedback on. At most once a day per person
+	and interview."""
+	frappe.has_permission(INTERVIEW, "email", doc=interview, throw=True)
+	_check_hr_staff()
+	if interviewer == frappe.session.user:
+		frappe.throw(_("You cannot send a reminder to yourself"))
+	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
+	if not template:
+		frappe.throw(_("Set the Interview Feedback Reminder template in HR Settings first"))
+	if interviewer not in interview_panels([interview]).get(interview, []):
+		frappe.throw(_("{0} is not on the panel of this interview").format(interviewer))
+	if (interview, interviewer) in submitted_feedback([interview]):
+		frappe.throw(_("{0} has already given feedback").format(interviewer))
+	email = frappe.db.get_value(USER, interviewer, "email")
+	if not email:
+		frappe.throw(_("{0} has no email address").format(interviewer))
+	check_once_a_day(INTERVIEW, interview, email, template)
+	doc = frappe.get_doc(INTERVIEW, interview)
+	send_template(template, [email], doc.as_dict(), INTERVIEW, interview)
 
 
 # Interview fields every interview row shows. The applicant name and job title come
@@ -436,56 +634,12 @@ def _held_interviews() -> list[frappe._dict]:
 			window.date_filter("scheduled_on"),
 			["status", "in", INTERVIEW_UNDECIDED],
 			NOT_CANCELLED,
+			*_interview_scope(),
 		],
 		order_by="scheduled_on asc, to_time asc",
 		limit=MAX_REVIEW_INTERVIEWS,
 	)
-	return [row for row in interviews if _ended(row, now)]
-
-
-def _ended(interview: frappe._dict, now: datetime) -> bool:
-	day = getdate(interview.scheduled_on)
-	if day != now.date():
-		return day < now.date()
-	end = _as_time(interview.to_time)
-	return end is not None and datetime.combine(day, end) <= now
-
-
-def _submitted_feedback(interview_names: list[str]) -> set[tuple[str, str]]:
-	"""The (interview, interviewer) pairs with submitted feedback.
-
-	Reads Interview Feedback without the doctype permissions: an interviewer can read
-	only their own feedback, so the panel progress would look incomplete to them. This
-	returns only who submitted, never the feedback, and only for interviews the user
-	can read.
-	"""
-	if not interview_names:
-		return set()
-	return {
-		(row.interview, row.interviewer)
-		for row in frappe.get_all(
-			INTERVIEW_FEEDBACK,
-			fields=["interview", "interviewer"],
-			filters=[["interview", "in", interview_names], SUBMITTED],
-		)
-	}
-
-
-def _panels(interview_names: list[str]) -> dict[str, list[str]]:
-	"""The interviewers of each interview, in the order of the panel table."""
-	if not interview_names:
-		return {}
-	panels = defaultdict(list)
-	for row in frappe.get_list(
-		INTERVIEW_DETAIL,
-		fields=["parent", "interviewer"],
-		filters=[["parent", "in", interview_names]],
-		parent_doctype=INTERVIEW,
-		order_by="idx asc",
-	):
-		if row.interviewer and row.interviewer not in panels[row.parent]:
-			panels[row.parent].append(row.interviewer)
-	return panels
+	return [row for row in interviews if interview_ended(row, now)]
 
 
 def _average_feedback_days() -> float | None:
@@ -532,7 +686,7 @@ def _my_open_tasks() -> list:
 
 
 def _task_title(description: str | None) -> str:
-	text = " ".join(strip_html(description or "").split())
+	text = " ".join(html.unescape(strip_html(description or "")).split())
 	return text if len(text) <= TASK_TITLE_LENGTH else text[: TASK_TITLE_LENGTH - 1] + "…"
 
 
@@ -549,14 +703,30 @@ def _count_applicants(period: Period) -> int:
 def _count_interviews(period: Period) -> int:
 	return count(
 		INTERVIEW,
-		[period.date_filter("scheduled_on"), ["status", "!=", INTERVIEW_CANCELLED], NOT_CANCELLED],
+		[
+			period.date_filter("scheduled_on"),
+			["status", "!=", INTERVIEW_CANCELLED],
+			NOT_CANCELLED,
+			*_interview_scope(),
+		],
 	)
+
+
+def _interview_scope() -> list:
+	"""The interviews Home shows: every one the user can read for HR staff; for a panel
+	member (an Interviewer), only the interviews they are on, whatever the role may read."""
+	return [] if is_hr_staff() else [on_my_panel()]
+
+
+def _check_hr_staff() -> None:
+	"""Remind and Nudge are HR's actions: a panel member cannot email colleagues or candidates from Home."""
+	if not is_hr_staff():
+		frappe.throw(_("Only HR can send reminders"), frappe.PermissionError)
 
 
 def _count_hires(period: Period) -> int:
-	return count(
-		JOB_OFFER, [["status", "=", JOB_OFFER_ACCEPTED], period.date_filter("offer_date"), SUBMITTED]
-	)
+	"""Candidates who joined in the period: an Employee linked to their Job Applicant."""
+	return count(EMPLOYEE, [["job_applicant", "is", "set"], period.date_filter("date_of_joining")])
 
 
 def _can_read(doctype: str) -> bool:
@@ -565,19 +735,3 @@ def _can_read(doctype: str) -> bool:
 
 def _metric(value, previous) -> dict:
 	return {"value": value, "previous": previous}
-
-
-def _as_time(value) -> time | None:
-	if value is None or value == "":
-		return None
-	if isinstance(value, time):
-		return value
-	if isinstance(value, timedelta):
-		return (datetime.min + value).time()
-	return get_datetime(f"2000-01-01 {value}").time()
-
-
-def _time(value) -> str | None:
-	"""A Time field as HH:MM."""
-	parsed = _as_time(value)
-	return parsed.strftime("%H:%M") if parsed else None

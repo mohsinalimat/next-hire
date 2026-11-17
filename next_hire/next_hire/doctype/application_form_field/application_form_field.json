@@ -1,0 +1,117 @@
+{
+ "actions": [],
+ "creation": "2026-10-20 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "label",
+  "fieldtype",
+  "required",
+  "placeholder",
+  "options",
+  "description",
+  "pattern",
+  "link_doctype",
+  "applicant_field",
+  "read_only"
+ ],
+ "fields": [
+  {
+   "fieldname": "label",
+   "fieldtype": "Small Text",
+   "label": "Label",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3,
+   "description": "The question or field name the candidate sees. For Section Break, H1 and H2, the heading text.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "fieldtype",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "Text\nURL\nText Area\nRadio Button\nLink\nCheck Box\nSelect\nSection Break\nH1\nH2",
+   "default": "Text",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "required",
+   "fieldtype": "Check",
+   "label": "Required",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "placeholder",
+   "fieldtype": "Data",
+   "label": "Placeholder",
+   "in_list_view": 1,
+   "columns": 2,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "options",
+   "fieldtype": "Small Text",
+   "label": "Options",
+   "description": "The choices of Select and Radio Button, one per line.",
+   "depends_on": "eval:['Select','Radio Button'].includes(doc.fieldtype)",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Hint",
+   "description": "Help text under the field.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "pattern",
+   "fieldtype": "Data",
+   "label": "Pattern",
+   "description": "A regular expression the answer must match.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "link_doctype",
+   "fieldtype": "Link",
+   "label": "Link DocType",
+   "options": "DocType",
+   "depends_on": "eval:doc.fieldtype=='Link'",
+   "description": "The records a Link field picks from.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "applicant_field",
+   "fieldtype": "Data",
+   "label": "Job Applicant Field",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "The Job Applicant field the answer is saved to. Empty: the answer is kept with the application only.",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "read_only",
+   "fieldtype": "Check",
+   "label": "Read Only",
+   "default": "0",
+   "allow_on_submit": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-10-20 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Next Hire",
+ "name": "Application Form Field",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

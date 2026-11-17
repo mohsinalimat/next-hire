@@ -1,0 +1,448 @@
+"""The Setup pages: the masters a job needs (Branch, Skill, Designation, Interview
+Type, Interview Question, Interview Pipeline Template, Email Template) and Staffing
+Plan, listed, created and edited in Next Hire, so HR never opens Desk for them. The
+same form opens a Job Offer or a ToDo in place from Home and the Candidate page.
+Submittable records also have Submit and Cancel.
+
+The form follows the doctype meta as Desk does: every field that is not hidden, in
+Desk's order, with its label, type, options, required mark, show-when rules and the
+columns of its child tables. Fields other apps add show too. Saves go through the
+document, so permissions, permission levels, validation and other apps' hooks apply.
+"""
+
+import frappe
+from frappe import _
+from frappe.utils import cint
+
+from next_hire.constants import (
+	APPOINTMENT_GROUP,
+	BRANCH,
+	DESIGNATION,
+	DOCSTATUS_SUBMITTED,
+	EMAIL_TEMPLATE,
+	INTERVIEW_PIPELINE_TEMPLATE,
+	INTERVIEW_QUESTION,
+	INTERVIEW_TYPE,
+	JOB_OFFER,
+	REJECTION_REASON,
+	SCHEDULER_LINK,
+	SKILL,
+	STAFFING_PLAN,
+	STAFFING_PLAN_DETAIL,
+	TODO,
+)
+from next_hire.integrations import frappe_appointment
+from next_hire.utils import (
+	MAX_LIST_ROWS,
+	as_time,
+	count,
+	field_filters,
+	like_pattern,
+	list_count,
+	page_size,
+	paged,
+)
+
+# The Setup pages' doctypes, in the sidebar's order.
+RECORD_DOCTYPES = (
+	BRANCH,
+	SKILL,
+	DESIGNATION,
+	INTERVIEW_TYPE,
+	INTERVIEW_QUESTION,
+	INTERVIEW_PIPELINE_TEMPLATE,
+	EMAIL_TEMPLATE,
+	REJECTION_REASON,
+)
+# Records the app opens in place, from Home and the Candidate page, with no page of their own.
+IN_PLACE_DOCTYPES = (JOB_OFFER, TODO)
+# The doctypes whose form these endpoints serve: the Setup records, the in-place records and Staffing Plan.
+FORM_DOCTYPES = (*RECORD_DOCTYPES, *IN_PLACE_DOCTYPES, STAFFING_PLAN)
+# Layout fields: a section or tab starts a titled group, a column break is ignored.
+GROUP_TYPES = ("Section Break", "Tab Break")
+LAYOUT_TYPES = (*GROUP_TYPES, "Column Break")
+TABLE_TYPES = ("Table", "Table MultiSelect")
+# Plural labels that are not the label plus "s".
+PLURALS = {BRANCH: "Branches"}
+# Field types that hold no value of their own.
+NO_VALUE_TYPES = (*LAYOUT_TYPES, "HTML", "Button", "Image", "Fold", "Heading")
+
+
+# Child tables whose rows show only the stock fields: Staffing Plan Detail carries
+# careers' own columns (pay range, status, applicant counts), which no Next Hire flow
+# uses. They stay in the database and in Desk.
+STOCK_ONLY_TABLES = (STAFFING_PLAN_DETAIL,)
+
+# The sorts a record list offers, with Desk's labels.
+RECORD_SORTS = ("modified", "creation", "name")
+# At most this many of a doctype's list view fields show as columns.
+MAX_LIST_COLUMNS = 4
+# Field types a list column can show as text.
+LIST_COLUMN_TYPES = (
+	"Data",
+	"Select",
+	"Link",
+	"Int",
+	"Float",
+	"Currency",
+	"Percent",
+	"Check",
+	"Date",
+	"Datetime",
+	"Small Text",
+	"Read Only",
+	"Duration",
+)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_records(
+	doctype: str,
+	search: str | None = None,
+	conditions: str | list | None = None,
+	sort: str = "modified",
+	order: str = "desc",
+	limit: int = 20,
+	offset: int = 0,
+) -> dict:
+	"""One page of a Setup list: the records that match `search` (part of the ID or the
+	title) and the Filter menu (`conditions`, as in Desk), sorted by `sort` (Last Updated On, Created On or
+	ID) in `order`. `columns` are the doctype's list view fields, as Desk shows them."""
+	_check_doctype(doctype)
+	frappe.has_permission(doctype, "read", throw=True)
+	if sort not in RECORD_SORTS or order not in ("asc", "desc"):
+		frappe.throw(_("Unknown sort: {0} {1}").format(sort, order))
+	meta = frappe.get_meta(doctype)
+	title = _title_field(meta)
+	columns = _list_columns(meta, title)
+	fields = [
+		"name",
+		"modified",
+		*([f"{title} as title"] if title else []),
+		*(c["fieldname"] for c in columns),
+	]
+	limit = page_size(limit, MAX_LIST_ROWS)
+	rows = frappe.get_list(
+		doctype,
+		fields=list(dict.fromkeys(fields)),
+		filters=_record_filters(doctype, conditions),
+		or_filters=_record_search(meta, search),
+		order_by=f"{sort} {order}, name {order}",
+		start=max(cint(offset), 0),
+		limit=limit + 1,
+	)
+	return {**paged(rows, limit), "columns": columns}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_records_count(
+	doctype: str, search: str | None = None, conditions: str | list | None = None, exact: bool = False
+) -> dict:
+	"""The number of records `get_records` lists with the same filters. See `list_count`."""
+	_check_doctype(doctype)
+	frappe.has_permission(doctype, "read", throw=True)
+	return list_count(
+		doctype,
+		_record_filters(doctype, conditions),
+		or_filters=_record_search(frappe.get_meta(doctype), search),
+		exact=exact,
+	)
+
+
+def _record_search(meta, search: str | None) -> list | None:
+	if not search or not search.strip():
+		return None
+	pattern = like_pattern(search.strip())
+	title = _title_field(meta)
+	return [["name", "like", pattern], *([[title, "like", pattern]] if title else [])]
+
+
+def _record_filters(doctype: str, conditions) -> list:
+	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions
+	return field_filters(doctype, rows)
+
+
+def _title_field(meta) -> str | None:
+	return meta.title_field if meta.title_field and meta.title_field != "name" else None
+
+
+def _list_columns(meta, title: str | None) -> list[dict]:
+	"""The doctype's In List View fields the user can read, after the title, as Desk's
+	list view shows them. A `status` Select comes first, as Desk's status indicator."""
+	readable = meta.get_permlevel_access("read")
+	# A doctype named after a field ("field:question") shows that field as the Name already.
+	named_by = (
+		(meta.autoname or "").removeprefix("field:") if (meta.autoname or "").startswith("field:") else None
+	)
+	status = meta.get_field("status")
+	shown = [
+		df
+		for df in meta.fields
+		if df.in_list_view
+		and df.fieldname not in (title, named_by, "status")
+		and df.fieldtype in LIST_COLUMN_TYPES
+		and df.permlevel in readable
+	]
+	if status and status.fieldtype == "Select" and status.permlevel in readable:
+		shown.insert(0, status)
+	return [
+		{"fieldname": df.fieldname, "label": _(df.label), "fieldtype": df.fieldtype}
+		for df in shown[:MAX_LIST_COLUMNS]
+	]
+
+
+@frappe.whitelist(methods=["GET"])
+def get_record_form(doctype: str, name: str | None = None, defaults: str | dict | None = None) -> dict:
+	"""The form of a record, or of a new one: its fields as Desk shows them and its values.
+
+	`fields` is in Desk's order. A Section Break or Tab Break item starts a titled group.
+	A table field has `columns`, the fields of its rows. `needs_name` is true for a new
+	record whose doctype asks for its name (Email Template). `defaults` fills a new
+	record's fields (a Job Offer starts with its candidate); only fields the form shows
+	and the user may change are taken, as on save."""
+	_check_doctype(doctype)
+	if name:
+		frappe.has_permission(doctype, "read", doc=name, throw=True)
+		doc = frappe.get_doc(doctype, name)
+	else:
+		frappe.has_permission(doctype, "create", throw=True)
+		doc = frappe.new_doc(doctype)
+	meta = frappe.get_meta(doctype)
+	fields = _form_fields(meta, doc)
+	if not name and defaults:
+		defaults = frappe.parse_json(defaults) if isinstance(defaults, str) else defaults
+		if not isinstance(defaults, dict):
+			frappe.throw(_("defaults must be an object"))
+		_apply_defaults(doc, fields, defaults)
+	values = {}
+	for field in fields:
+		fieldname = field.get("fieldname")
+		if not fieldname or field["fieldtype"] in NO_VALUE_TYPES:
+			continue
+		if field["fieldtype"] in TABLE_TYPES:
+			columns = field["columns"]
+			values[fieldname] = [
+				{column["fieldname"]: _form_value(column, row.get(column["fieldname"])) for column in columns}
+				for row in doc.get(fieldname)
+			]
+		else:
+			values[fieldname] = _form_value(field, doc.get(fieldname))
+	draft = not name or doc.docstatus == 0
+	return {
+		"name": doc.name if name else None,
+		"fields": fields,
+		"values": values,
+		"needs_name": not name and (meta.autoname or "").lower() == "prompt",
+		# A submitted or cancelled record is read only, as in Desk.
+		"can_write": draft and (bool(doc.has_permission("write")) if name else True),
+		"can_delete": bool(name and draft and doc.has_permission("delete")),
+		"docstatus": doc.docstatus if name else 0,
+		"is_submittable": bool(meta.is_submittable),
+		"can_submit": bool(name and meta.is_submittable and draft and doc.has_permission("submit")),
+		"can_cancel": bool(name and doc.docstatus == DOCSTATUS_SUBMITTED and doc.has_permission("cancel")),
+	}
+
+
+def _apply_defaults(doc, fields: list[dict], defaults: dict) -> None:
+	"""Set the new record's fields from `defaults`, skipping read-only fields. A table
+	takes its rows, each with the columns the form shows."""
+	for field in fields:
+		fieldname = field.get("fieldname")
+		if (
+			not fieldname
+			or fieldname not in defaults
+			or field["fieldtype"] in NO_VALUE_TYPES
+			or field["read_only"]
+		):
+			continue
+		value = defaults[fieldname]
+		if field["fieldtype"] in TABLE_TYPES:
+			columns = [column["fieldname"] for column in field["columns"]]
+			rows = [row for row in (value or []) if isinstance(row, dict)] if isinstance(value, list) else []
+			doc.set(fieldname, [{column: row.get(column) for column in columns} for row in rows])
+		else:
+			doc.set(fieldname, value)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_record(
+	doctype: str, values: str | dict, name: str | None = None, new_name: str | None = None
+) -> str:
+	"""Create the record, or save `name`, from the form's values, and return its name.
+	Only fields the form shows and the user may change are set. `new_name` names a new
+	record whose doctype asks for it."""
+	_check_doctype(doctype)
+	values = frappe.parse_json(values) if isinstance(values, str) else values
+	if name:
+		doc = frappe.get_doc(doctype, name)
+	else:
+		frappe.has_permission(doctype, "create", throw=True)
+		doc = frappe.new_doc(doctype)
+	meta = frappe.get_meta(doctype)
+	for field in _form_fields(meta, doc):
+		fieldname = field.get("fieldname")
+		if (
+			not fieldname
+			or field["fieldtype"] in NO_VALUE_TYPES
+			or field["read_only"]
+			or fieldname not in values
+		):
+			continue
+		value = values[fieldname]
+		if field["fieldtype"] in TABLE_TYPES:
+			columns = [column["fieldname"] for column in field["columns"] if not column["read_only"]]
+			rows = [row for row in (value or []) if any(row.get(column) for column in columns)]
+			_check_required_cells(field, rows)
+			doc.set(fieldname, [{column: row.get(column) for column in columns} for row in rows])
+		else:
+			doc.set(fieldname, value)
+	if doctype in BEFORE_SAVE:
+		BEFORE_SAVE[doctype](doc)
+	if name:
+		doc.save()
+	else:
+		if (meta.autoname or "").lower() == "prompt" and not (new_name or "").strip():
+			frappe.throw(_("Name is required"))
+		doc.insert(set_name=(new_name or "").strip() or None)
+	return doc.name
+
+
+@frappe.whitelist(methods=["POST"])
+def submit_record(doctype: str, name: str) -> None:
+	"""Submit a saved draft of a submittable record. Frappe checks the submit permission."""
+	_check_doctype(doctype)
+	frappe.get_doc(doctype, name).submit()
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_record(doctype: str, name: str) -> None:
+	"""Cancel a submitted record. Frappe checks the cancel permission and the links to it."""
+	_check_doctype(doctype)
+	frappe.get_doc(doctype, name).cancel()
+
+
+def _staffing_counts(doc) -> None:
+	"""Each row's current employees and open jobs of its designation, as Desk's form
+	fills them when a designation is picked. HRMS adds them to the planned vacancies."""
+	from hrms.hr.doctype.staffing_plan.staffing_plan import get_designation_counts
+
+	for row in doc.get("staffing_details") or []:
+		counts = (
+			get_designation_counts(row.designation, doc.company) if row.designation and doc.company else None
+		)
+		row.current_count = cint(counts.get("employee_count")) if counts else 0
+		row.current_openings = cint(counts.get("job_openings")) if counts else 0
+
+
+# Read-only values a doctype's Desk form fills on the client, filled here before a save.
+BEFORE_SAVE = {STAFFING_PLAN: _staffing_counts}
+
+
+def form_doctypes() -> tuple[str, ...]:
+	"""The doctypes these endpoints serve: FORM_DOCTYPES, and frappe_appointment's
+	booking pages and interviewer availability when it is installed."""
+	return (*FORM_DOCTYPES, *frappe_appointment.app_doctypes())
+
+
+def _check_doctype(doctype: str) -> None:
+	if doctype not in form_doctypes():
+		frappe.throw(_("{0} is not a hiring record").format(doctype), frappe.PermissionError)
+
+
+def _check_required_cells(field: dict, rows: list[dict]) -> None:
+	"""Refuse a row with a required cell left empty, with the row and the column. Desk
+	checks it after the doctype's own validate, which may fail on the empty cell first
+	(frappe_appointment reads every slot's times)."""
+	for index, row in enumerate(rows, start=1):
+		for column in field["columns"]:
+			if (
+				column["reqd"]
+				and column["fieldtype"] != "Check"
+				and row.get(column["fieldname"]) in (None, "")
+			):
+				frappe.throw(
+					_("{0}: {1} is required in row {2}").format(_(field["label"]), column["label"], index),
+					frappe.MandatoryError,
+				)
+
+
+def _form_value(field: dict, value):
+	"""A value as the form edits it. The database returns a Time as a timedelta, which
+	JSON writes as "9:00:00": the form gets "09:00:00"."""
+	if field["fieldtype"] == "Time" and value not in (None, ""):
+		parsed = as_time(value)
+		return parsed.strftime("%H:%M:%S") if parsed else None
+	return value
+
+
+def _form_fields(meta, doc) -> list[dict]:
+	"""The fields Desk shows, in its order, without layout-only fields and groups left empty.
+	A field shows once: a site's Custom Field that repeats a field's name (Email Template's
+	`reference_doctype`) puts it in the meta twice."""
+	fields = []
+	seen = set()
+	for df in meta.fields:
+		# A Button runs Desk form code, which Next Hire does not have.
+		if df.hidden or df.fieldtype in ("Column Break", "Button") or df.fieldname in seen:
+			continue
+		seen.add(df.fieldname)
+		if df.fieldtype in GROUP_TYPES:
+			# A group starts at its break; drop the previous one if nothing followed it.
+			if fields and fields[-1]["fieldtype"] in GROUP_TYPES:
+				fields.pop()
+			if df.label:
+				fields.append({"fieldtype": df.fieldtype, "label": _(df.label)})
+			continue
+		field = _field(df, doc)
+		if (
+			df.fieldname == SCHEDULER_LINK
+			and meta.name == INTERVIEW_TYPE
+			and frappe_appointment.installed()
+			and frappe.has_permission(APPOINTMENT_GROUP, "read")
+		):
+			# Pick a booking page instead of pasting its link. Users who cannot read
+			# appointment groups keep the link field.
+			field.update(
+				fieldtype="Select",
+				options=frappe_appointment.booking_page_options(doc.get(SCHEDULER_LINK) if doc else None),
+			)
+		if df.fieldtype in TABLE_TYPES:
+			child_meta = frappe.get_meta(df.options)
+			stock_only = df.options in STOCK_ONLY_TABLES
+			field["columns"] = [
+				_field(child, None)
+				for child in child_meta.fields
+				if not child.hidden
+				and child.fieldtype not in NO_VALUE_TYPES
+				and not (stock_only and child.get("is_custom_field"))
+			]
+		fields.append(field)
+	if fields and fields[-1]["fieldtype"] in GROUP_TYPES:
+		fields.pop()
+	return fields
+
+
+def _field(df, doc) -> dict:
+	read_only = bool(df.read_only)
+	if doc is not None and not read_only:
+		read_only = not doc.has_permlevel_access_to(df.fieldname, df, permission_type="write")
+	return {
+		"fieldname": df.fieldname,
+		"label": _(df.label) if df.label else df.fieldname,
+		"fieldtype": df.fieldtype,
+		"options": [option for option in (df.options or "").split("\n") if option]
+		if df.fieldtype == "Select"
+		else df.options,
+		"reqd": bool(df.reqd),
+		"read_only": read_only,
+		"description": _(df.description) if df.description else None,
+		"depends_on": df.depends_on or None,
+		"mandatory_depends_on": df.mandatory_depends_on or None,
+		"read_only_depends_on": df.read_only_depends_on or None,
+		# "link_field.target": Desk fills this field from the linked record when the link changes.
+		"fetch_from": df.fetch_from or None,
+		"fetch_if_empty": bool(df.fetch_if_empty),
+		# Desk's grid shows a child table's `in_list_view` columns, `columns` wide (1 to 10).
+		"in_list_view": bool(df.in_list_view),
+		"columns_width": cint(df.columns) or None,
+	}

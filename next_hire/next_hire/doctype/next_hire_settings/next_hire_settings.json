@@ -1,0 +1,392 @@
+{
+ "actions": [],
+ "creation": "2026-10-14 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "candidates_section",
+  "fresh_days",
+  "candidates_column",
+  "stage_email_mode",
+  "closed_statuses",
+  "offers_section",
+  "offer_expiry_days",
+  "offers_column",
+  "offer_reminder_template",
+  "email_section",
+  "email_account",
+  "email_column",
+  "rejection_email_template",
+  "scheduling_section",
+  "interview_day_start",
+  "interview_day_end",
+  "scheduling_column",
+  "slot_interval",
+  "feedback_alerts",
+  "jobs_section",
+  "hiring_manager_role",
+  "jobs_column",
+  "default_pipeline_template",
+  "assignments_section",
+  "assignment_stage",
+  "assignments_column",
+  "assignment_status",
+  "careers_section",
+  "careers_site_url",
+  "careers_job_path",
+  "careers_column",
+  "referral_parameter",
+  "ai_section",
+  "ai_match",
+  "ai_provider",
+  "ai_base_url",
+  "ai_model",
+  "ai_api_key",
+  "ai_column",
+  "ai_match_weight",
+  "ai_daily_limit",
+  "ai_max_tokens",
+  "ai_data_section",
+  "ai_job_fields",
+  "ai_data_column",
+  "ai_candidate_fields"
+ ],
+ "fields": [
+  {
+   "fieldname": "candidates_section",
+   "fieldtype": "Section Break",
+   "label": "Candidates"
+  },
+  {
+   "fieldname": "fresh_days",
+   "fieldtype": "Int",
+   "label": "New For (Working Days)",
+   "default": "1",
+   "non_negative": 1,
+   "description": "An applicant counts as new for this many working days (Monday to Friday) after they apply. 1 means the last 24 hours, and an application from Friday stays new until Monday."
+  },
+  {
+   "fieldname": "candidates_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stage_email_mode",
+   "fieldtype": "Select",
+   "label": "Stage Emails",
+   "options": "Ask before sending\nSend automatically",
+   "default": "Ask before sending",
+   "description": "What happens when a candidate moves to a stage that has email templates. Ask before sending: the person who moves the candidate chooses whether to send. The first stage of a job always sends automatically, because a candidate who applies on the website enters it with nobody to ask."
+  },
+  {
+   "fieldname": "closed_statuses",
+   "fieldtype": "Small Text",
+   "label": "Closed Statuses",
+   "description": "Job Applicant statuses that also end a candidate's process, one per line. A candidate with a closed status is left out of the active counts and lists, the overdue reminders and match scoring. The statuses HRMS sets on hiring and rejection are always closed and are not listed here."
+  },
+  {
+   "fieldname": "offers_section",
+   "fieldtype": "Section Break",
+   "label": "Job Offers"
+  },
+  {
+   "fieldname": "offer_expiry_days",
+   "fieldtype": "Int",
+   "label": "Job Offer Expiry (Days)",
+   "non_negative": 1,
+   "description": "Days a job offer stays valid after its offer date. Leave empty for offers that do not expire."
+  },
+  {
+   "fieldname": "offers_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "offer_reminder_template",
+   "fieldtype": "Link",
+   "label": "Job Offer Reminder Template",
+   "options": "Email Template",
+   "description": "Sent to the candidate by the Nudge button on offers waiting for a reply. Rendered with the Job Offer."
+  },
+  {
+   "fieldname": "email_section",
+   "fieldtype": "Section Break",
+   "label": "Email"
+  },
+  {
+   "description": "Every email Next Hire sends goes out from this account: stage emails, reminders, rejections, offers and emails written on the Candidate page, where it is the From to start with. Empty uses the site's default outgoing account.",
+   "fieldname": "email_account",
+   "fieldtype": "Link",
+   "label": "Outgoing Email Account",
+   "options": "Email Account"
+  },
+  {
+   "fieldname": "email_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rejection_email_template",
+   "fieldtype": "Link",
+   "label": "Rejection Email Template",
+   "options": "Email Template",
+   "description": "The email a rejected candidate gets when their rejection reason has none of its own."
+  },
+  {
+   "fieldname": "scheduling_section",
+   "fieldtype": "Section Break",
+   "label": "Interviews"
+  },
+  {
+   "fieldname": "interview_day_start",
+   "fieldtype": "Time",
+   "label": "Day Starts",
+   "default": "09:00:00",
+   "reqd": 1,
+   "description": "The first start time Schedule interview and Reschedule offer."
+  },
+  {
+   "fieldname": "interview_day_end",
+   "fieldtype": "Time",
+   "label": "Day Ends",
+   "default": "19:00:00",
+   "reqd": 1,
+   "description": "Interviews end by this time."
+  },
+  {
+   "fieldname": "scheduling_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "slot_interval",
+   "fieldtype": "Select",
+   "label": "Start Times Every (Minutes)",
+   "options": "15\n30\n60",
+   "default": "30",
+   "reqd": 1,
+   "description": "The gap between the start times offered."
+  },
+  {
+   "fieldname": "feedback_alerts",
+   "fieldtype": "Check",
+   "label": "Feedback Alerts",
+   "default": "1",
+   "description": "When the last interviewer of the panel submits feedback, the candidate's owner (else the job's hiring managers) gets one email with each recommendation, asking them to mark the interview Cleared or Rejected."
+  },
+  {
+   "fieldname": "jobs_section",
+   "fieldtype": "Section Break",
+   "label": "Jobs"
+  },
+  {
+   "default": "HR Manager",
+   "description": "The Hiring Manager picker on a job lists only users with this role. Leave empty to list every desk user.",
+   "fieldname": "hiring_manager_role",
+   "fieldtype": "Link",
+   "label": "Hiring Manager Role",
+   "options": "Role"
+  },
+  {
+   "fieldname": "jobs_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_pipeline_template",
+   "fieldtype": "Link",
+   "label": "Default Pipeline Template",
+   "options": "Interview Pipeline Template",
+   "description": "A new job without stages gets the stages of this template."
+  },
+  {
+   "fieldname": "assignments_section",
+   "fieldtype": "Section Break",
+   "label": "Assignments",
+   "collapsible": 1,
+   "collapsible_depends_on": "assignment_stage"
+  },
+  {
+   "fieldname": "assignment_stage",
+   "fieldtype": "Link",
+   "label": "Assignment Stage",
+   "options": "Interview Stage",
+   "description": "Entering this stage starts the job's assignment: the candidate gets the status below and a deadline of the job's Days to Complete. Leave empty for no assignment step."
+  },
+  {
+   "fieldname": "assignments_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "assignment_status",
+   "fieldtype": "Data",
+   "label": "Assignment Status",
+   "depends_on": "assignment_stage",
+   "description": "The Job Applicant status a candidate gets on entering the assignment stage, for example Waiting For Response. Leave empty to keep the status."
+  },
+  {
+   "fieldname": "careers_section",
+   "fieldtype": "Section Break",
+   "label": "Careers Site",
+   "collapsible": 1,
+   "collapsible_depends_on": "careers_site_url"
+  },
+  {
+   "fieldname": "careers_site_url",
+   "fieldtype": "Data",
+   "options": "URL",
+   "label": "Careers Site URL",
+   "description": "Where candidates see your jobs, for example https://careers.example.com. A job page then links to its post there and offers a referral link. Leave empty to hide both."
+  },
+  {
+   "fieldname": "careers_job_path",
+   "fieldtype": "Data",
+   "label": "Job Page Path",
+   "default": "/job/{name}/",
+   "depends_on": "careers_site_url",
+   "description": "The path of a job's post on the careers site. {name} is the Job Opening ID and {route} its route."
+  },
+  {
+   "fieldname": "careers_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "referral_parameter",
+   "fieldtype": "Data",
+   "label": "Referral Parameter",
+   "default": "ref",
+   "depends_on": "careers_site_url",
+   "description": "The query parameter of a referral link. Its value is the referring Employee's ID, which the careers site saves as the applicant's Source Name."
+  },
+  {
+   "fieldname": "ai_section",
+   "fieldtype": "Section Break",
+   "label": "Match Scoring",
+   "collapsible": 1,
+   "collapsible_depends_on": "ai_match"
+  },
+  {
+   "fieldname": "ai_match",
+   "fieldtype": "Check",
+   "label": "Score Candidates with AI",
+   "default": "0",
+   "description": "Score how well each candidate fits their job with a language model, next to the skills match. The fields picked below are sent to the API as JSON; the candidate's name, email and phone never are."
+  },
+  {
+   "fieldname": "ai_provider",
+   "fieldtype": "Select",
+   "label": "Provider",
+   "options": "Anthropic\nOpenAI Compatible",
+   "default": "Anthropic",
+   "depends_on": "ai_match",
+   "description": "Anthropic calls Claude through the official anthropic SDK. OpenAI Compatible calls any API with OpenAI's chat completions, such as OpenAI, Azure OpenAI, OpenRouter or Ollama."
+  },
+  {
+   "fieldname": "ai_base_url",
+   "fieldtype": "Data",
+   "label": "API Base URL",
+   "default": "https://api.openai.com/v1",
+   "depends_on": "eval:doc.ai_match && doc.ai_provider == \"OpenAI Compatible\"",
+   "description": "An OpenAI-compatible API, for example https://api.openai.com/v1, or http://localhost:11434/v1 for a self-hosted Ollama."
+  },
+  {
+   "fieldname": "ai_model",
+   "fieldtype": "Data",
+   "label": "Model",
+   "depends_on": "ai_match",
+   "mandatory_depends_on": "ai_match",
+   "description": "For Anthropic, a Claude model ID such as claude-opus-5-5."
+  },
+  {
+   "fieldname": "ai_api_key",
+   "fieldtype": "Password",
+   "label": "API Key",
+   "depends_on": "ai_match",
+   "length": 512,
+   "description": "Required for Anthropic. Leave empty for an OpenAI-compatible API that needs no key, such as a local Ollama."
+  },
+  {
+   "fieldname": "ai_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ai_match_weight",
+   "fieldtype": "Float",
+   "label": "AI Match Weight",
+   "default": "1",
+   "non_negative": 1,
+   "depends_on": "ai_match",
+   "description": "How much the AI assessment counts in the match score next to the skills match, which counts 1. 1 counts both the same."
+  },
+  {
+   "fieldname": "ai_daily_limit",
+   "fieldtype": "Int",
+   "label": "Daily Limit of Model Calls",
+   "non_negative": 1,
+   "depends_on": "ai_match",
+   "description": "The most calls to the model in a day, over every job. Reused answers and retries of a failed call do not count. Empty or 0 means no limit."
+  },
+  {
+   "fieldname": "ai_max_tokens",
+   "fieldtype": "Int",
+   "label": "Max Tokens",
+   "default": "64000",
+   "non_negative": 1,
+   "depends_on": "eval:doc.ai_match && doc.ai_provider == 'Anthropic'",
+   "description": "The most tokens Claude may use for its thinking and its answer, per candidate, up to 128000. Only the tokens used are billed. Raise it when a score fails with \"Claude stopped\"."
+  },
+  {
+   "fieldname": "ai_data_section",
+   "fieldtype": "Section Break",
+   "label": "Data Sent",
+   "depends_on": "ai_match"
+  },
+  {
+   "fieldname": "ai_job_fields",
+   "fieldtype": "Small Text",
+   "label": "Job Fields",
+   "default": "job_title\ndesignation\ndepartment\nemployment_type\ncustom_nh_work_mode\nlocation\ncustom_nh_required_skills\ncustom_nh_summary\ndescription",
+   "description": "Job Opening fields sent as the job, one field name per line, in order."
+  },
+  {
+   "fieldname": "ai_data_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "ai_candidate_fields",
+   "fieldtype": "Small Text",
+   "label": "Candidate Fields",
+   "default": "custom_nh_current_title\ncustom_nh_current_company\ncountry\ncustom_nh_skills\ncover_letter\ncustom_nh_resume_text",
+   "description": "Job Applicant fields sent as the candidate, one field name per line, in order. Name, email and phone fields cannot be sent; text has the candidate's name, email and phone removed."
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-12 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Next Hire",
+ "name": "Next Hire Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "role": "System Manager",
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "read": 1,
+   "role": "HR Manager",
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "read": 1,
+   "role": "HR User",
+   "print": 1,
+   "email": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

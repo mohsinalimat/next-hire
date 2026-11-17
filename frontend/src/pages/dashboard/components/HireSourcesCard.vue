@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { Badge } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonTable from "../../../components/skeleton/SkeletonTable.vue";
 import { useDashboardCall, type HireSources, type Period } from "../utils/api";
-import { seriesColor } from "../utils/chart";
+import { seriesColor } from "../../../data/chart";
 import { labelOf, share } from "../utils/format";
 
 const props = defineProps<{ period: Period }>();
@@ -18,12 +19,14 @@ const total = computed(() => sources.data?.total ?? 0);
 
 const all = computed(() =>
 	(sources.data?.rows ?? []).map((row, index) => ({
+		key: `${row.kind ?? "source"}:${row.source ?? ""}`,
 		label: labelOf(row.source),
+		campaign: row.kind === "campaign",
 		hires: row.hires,
 		applicants: row.applicants,
 		share: share(row.hires, total.value),
 		applicantShare: share(row.applicants, sources.data?.applicants ?? 0),
-		// Of the applicants from this source in the period, the share with an accepted offer.
+		// Of the applicants from this source in the period, the share who joined.
 		rate: row.applicants ? Math.round((row.hired_applicants / row.applicants) * 100) : null,
 		color: seriesColor(index, row.source),
 	}))
@@ -62,7 +65,7 @@ const insight = computed(() => {
 				<div class="flex h-2.5 gap-0.5 overflow-hidden rounded-1" aria-hidden="true">
 					<span
 						v-for="row in rows"
-						:key="row.label"
+						:key="row.key"
 						:style="{ flexGrow: row.hires, background: row.color }"
 					/>
 				</div>
@@ -76,11 +79,14 @@ const insight = computed(() => {
 				<div class="-mt-1 flex flex-col gap-2.5">
 					<span
 						v-for="row in rows"
-						:key="row.label"
+						:key="row.key"
 						class="sources-grid items-center text-xs tabular-nums"
 					>
 						<span class="size-2.5 rounded-1" :style="{ background: row.color }" />
-						<span class="truncate text-ink-gray-7">{{ row.label }}</span>
+						<span class="flex min-w-0 items-center gap-1.5 text-ink-gray-7">
+							<span class="truncate">{{ row.label }}</span>
+							<Badge v-if="row.campaign" size="sm" label="campaign" />
+						</span>
 						<span class="text-right text-ink-gray-9">{{ row.hires }}</span>
 						<span class="text-right text-ink-gray-5">{{ row.share }}</span>
 						<span
@@ -97,7 +103,7 @@ const insight = computed(() => {
 				</div>
 				<span
 					v-if="insight"
-					class="mt-auto flex items-start gap-1.5 border-t border-outline-gray-1 pt-2.5 text-xs leading-normal text-ink-gray-6"
+					class="mt-auto flex items-start gap-1.5 border-t border-outline-gray-1 pt-2.5 text-xs text-ink-gray-6"
 				>
 					<span class="lucide-info mt-px size-3.5 shrink-0" aria-hidden="true" />
 					<span>

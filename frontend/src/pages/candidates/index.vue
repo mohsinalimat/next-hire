@@ -1,133 +1,98 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import {
-	Breadcrumbs,
-	Button,
-	call,
-	debounce,
-	Dropdown,
-	PageHeader,
-	Spinner,
-	TabButtons,
-	TextInput,
-} from "frappe-ui";
-import ShareCareersButton from "../../components/ShareCareersButton.vue";
+import SortControl from "../../components/SortControl.vue";
+import RefreshButton from "../../components/RefreshButton.vue";
+import { useSort } from "../../data/sort";
+import { computed, ref, type Ref } from "vue";
+import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
+import TopMatches from "./components/TopMatches.vue";
+import { refreshAll } from "../../data/call";
+import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
+import BulkEditDialog from "./components/BulkEditDialog.vue";
+import BulkScheduleDialog from "./components/BulkScheduleDialog.vue";
+import RejectDialog from "../../components/candidates/RejectDialog.vue";
+import SelectionBar from "../../components/SelectionBar.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
-import CandidatesTable from "./components/CandidatesTable.vue";
-import BoardColumn from "./components/BoardColumn.vue";
+import DebouncedInput from "../../components/DebouncedInput.vue";
+import CandidatesTable from "../../components/candidates/CandidatesTable.vue";
+import CandidateBoard from "../../components/candidates/CandidateBoard.vue";
 import {
-	CONDITION_FIELDS,
+	forgetCandidateLists,
+	MAX_BULK_CANDIDATES,
 	SORTS,
 	useCandidatesCall,
-	type Candidate,
-	type SortValue,
 	type JobOptions,
 	type Stages,
-} from "./utils/api";
-import { DocType, JOB_APPLICANT_SOURCE, JobApplicantStatus } from "../../constants";
-import { setApplicantStatus } from "../../data/applicant";
+} from "../../data/candidates";
+import { DocType, JobApplicantStatus } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
-import { deskUrl } from "../../data/desk";
 import { plural } from "../../data/format";
-import { useQueryJson, useQueryState } from "../../data/query";
+import { useQueryState } from "../../data/query";
 import {
+	useFilterConditions,
+	useFilterMeta,
 	useFilterRows,
 	type FilterField,
-	type FilterOption,
-	type FilterRow,
 } from "../../data/filters";
 import { showError } from "../../data/notify";
 
-const SEARCH_DELAY_MS = 300;
-
 const job = useQueryState("job");
-const stage = useQueryState("stage");
+// The Overdue quick filter: candidates past their stage's time limit.
+const overdue = useQueryState<"" | "1">("overdue", "", ["", "1"]);
 const view = useQueryState("view", "list", ["list", "board"]);
-const sort = useQueryState<SortValue>(
-	"sort",
-	"last_activity",
-	SORTS.map((option) => option.value)
-);
+const { sort, order } = useSort(SORTS, "last_activity");
 
 const search = useQueryState("q");
-const typed = ref(search.value);
-const commitSearch = debounce((value: string) => (search.value = value.trim()), SEARCH_DELAY_MS);
-watch(typed, (value) => commitSearch(value));
-watch(search, (value) => {
-	if (value !== typed.value.trim()) typed.value = value;
-});
 
-type SavedRow = [string, string, string];
-const savedFilters = useQueryJson<SavedRow[]>("filters", [], isSavedRows);
-
-function isSavedRows(value: unknown): value is SavedRow[] {
-	return (
-		Array.isArray(value) &&
-		value.every(
-			(row) =>
-				Array.isArray(row) &&
-				row.length === 3 &&
-				row.every((part) => typeof part === "string")
-		)
-	);
-}
-const conditions = ref<FilterRow[]>(toRows(savedFilters.value));
-
-// Only rows with a value are sent, so picking a field or an operator does not reload.
-const complete = computed(() =>
-	conditions.value
-		.filter((row) => row.value)
-		.map((row) => [row.field, row.operator, row.value] as SavedRow)
-);
-watch(complete, (rows) => (savedFilters.value = rows));
-// Back and forward change the URL. Load its filters when they differ from the menu.
-watch(savedFilters, (rows) => {
-	if (JSON.stringify(rows) !== JSON.stringify(complete.value)) conditions.value = toRows(rows);
-});
-
-function toRows(rows: SavedRow[]): FilterRow[] {
-	return rows.map(([field, operator, value]) => ({ field, operator, value }));
+// The quick filters (search, job menu, Overdue) and the Filter menu with every Job
+// Applicant field Desk's filter offers, Status included. The job has its own
+// parameter (`job`), so the menu leaves that field out.
+const meta = useFilterMeta(DocType.JOB_APPLICANT, ["job_title"]);
+const { rows: conditions, complete } = useFilterConditions();
+// Older links (`?stage=Open`) meant the status: turn them into a Status row, unless
+// the link already has one.
+const legacyStatus = useQueryState("stage");
+if (legacyStatus.value) {
+	if (!conditions.value.some((row) => row.field === "status"))
+		conditions.value = [
+			...conditions.value,
+			{ field: "status", operator: "=", value: legacyStatus.value },
+		];
+	legacyStatus.value = "";
 }
 
 const filterRows = useFilterRows(
 	{
-		q: { value: typed, operator: "like" },
+		q: { value: search, operator: "like" },
 		job: { value: job, operator: "=" },
-		stage: { value: stage, operator: "=" },
 	},
 	conditions
 );
 
-const sources = ref<FilterOption[]>([]);
-const loadingSources = ref(false);
-async function loadSources() {
-	if (sources.value.length || loadingSources.value) return;
-	loadingSources.value = true;
-	try {
-		// Job Applicant Source is a small master.
-		const rows = await call<{ name: string }[]>("frappe.client.get_list", {
-			doctype: JOB_APPLICANT_SOURCE,
-			fields: ["name"],
-			order_by: "name asc",
-			limit_page_length: 100,
-		});
-		sources.value = rows.map((row) => ({ label: row.name, value: row.name }));
-	} catch (error) {
-		showError(error, "Could not load the sources");
-	} finally {
-		loadingSources.value = false;
-	}
-}
-
-// The filters every call shares. The list adds the stage, a board column its status.
+// The filters every call shares. A board column adds its status.
 const params = computed(() => ({
 	job: job.value || undefined,
 	search: search.value || undefined,
 	conditions: complete.value.length ? JSON.stringify(complete.value) : undefined,
+	overdue: overdue.value || undefined,
 }));
+// A "Status is X" row in the Filter menu: the board shows only that column.
+const statusFilter = computed(
+	() =>
+		complete.value.find(([field, operator]) => field === "status" && operator === "=")?.[2] ??
+		""
+);
 
-const stages = useCandidatesCall<Stages>("get_stages", () => params.value);
+const isList = computed(() => view.value === "list");
+// True once the list has shown its first rows.
+const listLoaded = ref(false);
+// The stage counts give the subtitle numbers and the board columns. The board needs
+// them at once; the list shows its rows first and counts after.
+const stages = useCandidatesCall<Stages>(
+	"get_stages",
+	() => params.value,
+	() => !isList.value || listLoaded.value
+);
 // From the job menu's own call: the open job count and the jobs it lists.
 const jobOptions = ref<JobOptions | null>(null);
 
@@ -152,29 +117,12 @@ const filterFields = computed<FilterField[]>(() => [
 			value: row.name,
 		})),
 	},
-	{
-		key: "stage",
-		label: "Stage",
-		control: "combobox",
-		single: true,
-		placeholder: "Pick a stage",
-		operators: [{ label: "is", value: "=" }],
-		options: (stages.data?.stages ?? []).map((row) => ({
-			label: `${row.status} (${row.count})`,
-			value: row.status,
-		})),
-	},
-	...CONDITION_FIELDS.map((field) =>
-		field.key === "source"
-			? { ...field, options: sources.value, loading: loadingSources.value }
-			: field
-	),
+	...meta.fields.value,
 ]);
-const isList = computed(() => view.value === "list");
 const listParams = computed(() => ({
 	...params.value,
-	status: stage.value || undefined,
 	sort: sort.value,
+	order: order.value,
 }));
 
 // True while results for the current search, job, filters or sort load: the
@@ -189,18 +137,26 @@ const views = [
 	{ label: "List", value: "list", iconLeft: "lucide-list" },
 	{ label: "Board", value: "board", iconLeft: "lucide-columns-3" },
 ];
-const sortOptions = SORTS.map((option) => ({
-	label: option.label,
-	onClick: () => (sort.value = option.value),
-}));
-const sortLabel = computed(() => SORTS.find((option) => option.value === sort.value)?.label);
 
 const jobTitle = computed(
 	() => jobOptions.value?.jobs.find((row) => row.name === job.value)?.title ?? job.value
 );
 const title = computed(() => (job.value ? jobTitle.value : "All Candidates"));
+
+/** See all ranked on the Top matches strip: that job's list by match score, with the
+ * other filters cleared, since the strip counts the job's active candidates only. */
+function seeAllRanked(ranked: string) {
+	job.value = ranked;
+	search.value = "";
+	overdue.value = "";
+	conditions.value = [];
+	sort.value = "match";
+	order.value = "desc";
+	view.value = "list";
+}
 const scope = computed(() => {
 	if (job.value) return "One job";
+	if (search.value) return "All jobs";
 	const total = jobOptions.value?.total;
 	return total == null ? "All open jobs" : `All open jobs · ${plural(total, "role")}`;
 });
@@ -208,67 +164,53 @@ const rejected = computed(
 	() => stages.data?.stages.find((row) => row.status === JobApplicantStatus.REJECTED)?.count ?? 0
 );
 
-const hasFilters = computed(() => Boolean(search.value || complete.value.length));
+const hasFilters = computed(() => Boolean(search.value || overdue.value || complete.value.length));
 
-// Board columns: every stage the site's Job Applicant status has, in its order with
-// Rejected last (the API orders them). A "Stage is …" filter shows only that column.
-const columns = computed(() =>
-	(stages.data?.stages ?? []).filter((row) => !stage.value || row.status === stage.value)
-);
+/** The list or the board on screen, for Refresh. */
+const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | null>(null);
+const topMatches = ref<{ reload: () => Promise<unknown> } | null>(null);
 
-const allStatuses = computed(() => (stages.data?.stages ?? []).map((row) => row.status));
-type ColumnHandle = {
-	reload: () => void;
-	take: (name: string) => Candidate | null;
-	put: (row: Candidate) => void;
-};
-const columnRefs: Record<string, ColumnHandle | null> = {};
-function setColumnRef(status: string, element: unknown) {
-	columnRefs[status] = element as ColumnHandle | null;
-}
-
-// Column counts moved by the board before the server confirms. New stage counts reset them.
-const countOffsets = ref<Record<string, number>>({});
-watch(
-	() => stages.data,
-	() => (countOffsets.value = {})
-);
-function shiftCount(status: string, by: number) {
-	countOffsets.value = {
-		...countOffsets.value,
-		[status]: (countOffsets.value[status] ?? 0) + by,
-	};
-}
-
-// The candidate whose new stage is being saved. Its card shows a spinner.
-const moving = ref<string | null>(null);
-// Moves still saving. While one saves, no column loads more (see BoardColumn).
-const saving = ref(0);
-
-/**
- * Optimistic move: the card goes to the new column and the counts change at once,
- * then the status is saved. On success nothing more happens. On failure the card
- * goes back to its old place, the counts go back, and the error toast shows.
- */
-async function move(candidate: Candidate, from: string, to: string) {
-	const source = columnRefs[from];
-	const target = columnRefs[to];
-	const row = source?.take(candidate.name) ?? candidate;
-	target?.put({ ...row, status: to });
-	shiftCount(from, -1);
-	shiftCount(to, 1);
-	moving.value = candidate.name;
-	saving.value++;
-	try {
-		if (await setApplicantStatus(candidate.name, to)) return;
-		target?.take(candidate.name);
-		source?.put(row);
-		shiftCount(from, 1);
-		shiftCount(to, -1);
-	} finally {
-		saving.value--;
-		if (moving.value === candidate.name) moving.value = null;
+// Bulk actions on the checked rows of the list.
+const selection = ref<string[]>([]);
+const editOpen = ref(false);
+const scheduleOpen = ref(false);
+const rejectOpen = ref(false);
+const canSchedule = canWrite(DocType.INTERVIEW);
+function bulk(open: Ref<boolean>) {
+	if (selection.value.length > MAX_BULK_CANDIDATES) {
+		showError(
+			`Pick at most ${MAX_BULK_CANDIDATES} candidates for one bulk action.`,
+			"Too many candidates"
+		);
+		return;
 	}
+	open.value = true;
+}
+const bulkActions = computed(() => [
+	{ label: "Edit stage or status", icon: "lucide-pencil", onClick: () => bulk(editOpen) },
+	{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
+	...(canSchedule
+		? [
+				{
+					label: "Schedule interviews",
+					icon: "lucide-calendar-plus",
+					onClick: () => bulk(scheduleOpen),
+				},
+		  ]
+		: []),
+]);
+const allSelected = computed(() => {
+	const names = shown.value?.names?.() ?? [];
+	return names.length > 0 && names.every((name) => selection.value.includes(name));
+});
+function afterBulk() {
+	selection.value = [];
+	refresh();
+}
+/** Refresh: the counts per status, the Top matches strip, and the list or board on screen. */
+function refresh() {
+	forgetCandidateLists();
+	return Promise.all([stages.reload(), topMatches.value?.reload(), shown.value?.reload()]);
 }
 </script>
 
@@ -276,89 +218,92 @@ async function move(candidate: Candidate, from: string, to: string) {
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
 		<div class="flex items-center gap-2">
-			<ShareCareersButton />
-			<Button
-				v-if="canAdd"
-				variant="solid"
-				icon-left="lucide-plus"
-				label="Add candidate"
-				:href="deskUrl(DocType.JOB_APPLICANT)"
-			/>
+			<AddCandidateMenu v-if="canAdd" :job="job || null" @added="refreshAll()" />
 		</div>
 	</PageHeader>
 
 	<div class="flex shrink-0 flex-wrap items-end justify-between gap-4 px-5 pb-4 pt-5">
-		<div class="flex min-w-0 flex-col gap-1">
-			<h1 class="truncate text-3xl font-semibold text-ink-gray-9">{{ title }}</h1>
+		<div class="flex max-w-full shrink-0 flex-col gap-1">
+			<h1 class="max-w-md truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
 			<p class="min-h-4.5 text-sm text-ink-gray-5">
+				{{ scope }} ·
 				<template v-if="stages.data">
-					{{ scope }} ·
 					<span class="text-ink-gray-8">{{ stages.data.active }} active</span>,
 					{{ rejected }} rejected
 				</template>
+				<span
+					v-else-if="!stages.error"
+					class="inline-block h-3 w-32 rounded-1 bg-surface-gray-2 align-middle motion-safe:animate-pulse"
+					aria-label="Loading the candidate counts"
+				/>
 			</p>
 		</div>
-		<div
-			class="flex min-w-0 flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap"
-		>
-			<TextInput
-				v-model="typed"
+		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
+			<RefreshButton :refresh="refresh" />
+			<DebouncedInput
+				v-model="search"
+				icon
+				:loading="busy && Boolean(search)"
 				placeholder="Search candidates"
 				class="min-w-30 flex-[0_1_13.75rem]"
-				aria-label="Search candidates"
-			>
-				<template #suffix>
-					<Spinner
-						v-if="busy && search"
-						class="size-3.5 text-ink-gray-5"
-						aria-label="Searching"
-					/>
-				</template>
-				<template #prefix>
-					<span class="lucide-search size-3.5 text-ink-gray-5" aria-hidden="true" />
-				</template>
-			</TextInput>
-			<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
-			<FilterMenu
-				v-model="filterRows"
-				:fields="filterFields"
-				:busy="busy"
-				@open="loadSources"
 			/>
-			<Dropdown :options="sortOptions" align="end">
-				<Button icon-left="lucide-arrow-up-down" :label="`Sort: ${sortLabel}`" />
-			</Dropdown>
+			<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
+			<Button
+				:theme="overdue ? 'red' : 'gray'"
+				icon-left="lucide-clock"
+				:aria-pressed="Boolean(overdue)"
+				@click="overdue = overdue ? '' : '1'"
+			>
+				Overdue
+			</Button>
+			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
+			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
 			<TabButtons v-model="view" :options="views" aria-label="View" />
 		</div>
 	</div>
 
+	<TopMatches ref="topMatches" v-model:job="job" @see-all="seeAllRanked" />
+
 	<CandidatesTable
 		v-if="isList"
+		ref="shown"
 		v-model:busy="listBusy"
+		v-model:loaded="listLoaded"
+		v-model:selection="selection"
+		:selectable="canMove"
 		:params="listParams"
-		:empty-title="stage ? `No ${stage} candidates` : 'No candidates'"
+		:empty-title="overdue ? 'No overdue candidates' : 'No candidates'"
 		:empty-description="
 			hasFilters
 				? 'No candidate matches these filters.'
 				: 'Applications for open jobs will show here.'
 		"
+	>
+		<SelectionBar
+			:count="selection.length"
+			noun="candidate"
+			:actions="bulkActions"
+			:all-selected="allSelected"
+			@select-all="selection = shown?.names?.() ?? []"
+			@clear="selection = []"
+		/>
+	</CandidatesTable>
+
+	<CandidateBoard
+		v-else
+		ref="shown"
+		:stages="stages.data?.stages ?? []"
+		:params="{ ...params, sort, order }"
+		:stage="statusFilter"
+		:draggable="canMove"
 	/>
 
-	<div v-else class="min-h-0 flex-1 overflow-x-auto px-5 pb-4 pt-1">
-		<div class="flex h-full w-max items-start gap-3">
-			<BoardColumn
-				v-for="column in columns"
-				:key="column.status"
-				:ref="(element) => setColumnRef(column.status, element)"
-				:status="column.status"
-				:count="column.count + (countOffsets[column.status] ?? 0)"
-				:params="{ ...params, sort }"
-				:draggable="canMove"
-				:statuses="allStatuses"
-				:moving="moving"
-				:saving="saving > 0"
-				@drop="move"
-			/>
-		</div>
-	</div>
+	<BulkEditDialog v-model:open="editOpen" :names="selection" @done="afterBulk" />
+	<RejectDialog v-model:open="rejectOpen" :names="selection" @done="afterBulk" />
+	<BulkScheduleDialog
+		v-if="canSchedule"
+		v-model:open="scheduleOpen"
+		:names="selection"
+		@done="afterBulk"
+	/>
 </template>

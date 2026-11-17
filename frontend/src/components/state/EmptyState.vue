@@ -12,7 +12,7 @@ defineProps<{
 			class="absolute inset-0"
 			:style="{
 				backgroundImage:
-					'radial-gradient(ellipse at center, var(--surface-base) 10%, color-mix(in srgb, var(--surface-base) 90%, transparent) 25%, transparent 70%)',
+					'radial-gradient(ellipse at center, var(--nh-card-bg,var(--surface-base)) 10%, color-mix(in srgb, var(--nh-card-bg,var(--surface-base)) 90%, transparent) 25%, transparent 70%)',
 			}"
 		/>
 		<div class="relative flex max-w-64 flex-col items-center gap-1 text-center">

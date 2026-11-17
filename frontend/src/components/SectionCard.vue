@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Tooltip } from "frappe-ui";
+import InfoTip from "./InfoTip.vue";
+import { ChartCard } from "frappe-ui/charts";
 
 defineProps<{
 	title: string;
@@ -17,21 +18,15 @@ defineSlots<{
 </script>
 
 <template>
-	<section
-		class="flex min-w-0 flex-col gap-3 rounded-6 border border-outline-gray-2 bg-surface-base p-3.5"
+	<ChartCard
+		class="flex flex-col gap-3"
+		:style="{ '--nh-card-bg': 'var(--surface-elevation-2)' }"
 	>
 		<header class="flex min-h-7 flex-wrap items-center justify-between gap-2">
 			<div class="flex flex-col gap-1">
 				<h2 class="flex items-center gap-1.5 text-md font-semibold text-ink-gray-9">
 					{{ title }}
-					<Tooltip v-if="info" :text="info">
-						<span
-							class="lucide-info size-3.5 cursor-pointer text-ink-gray-5 hover:text-ink-gray-7"
-							role="img"
-							tabindex="0"
-							:aria-label="info"
-						/>
-					</Tooltip>
+					<InfoTip v-if="info" :text="info" />
 					<slot name="badge" />
 				</h2>
 				<p v-if="subtitle" class="text-xs text-ink-gray-5">{{ subtitle }}</p>
@@ -43,5 +38,5 @@ defineSlots<{
 		<div class="flex min-h-0 flex-1 flex-col text-base">
 			<slot />
 		</div>
-	</section>
+	</ChartCard>
 </template>

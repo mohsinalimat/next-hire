@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends Record<string, unknown>">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, type Directive } from "vue";
 import { Spinner } from "frappe-ui";
 import { List, ListCell, ListHeader, ListHeaderCell, ListRow, ListRows } from "frappe-ui/list";
 import EmptyState from "./state/EmptyState.vue";
@@ -17,17 +17,32 @@ export type DataTableColumn = {
 	width: string;
 	/** The narrowest this column can be resized to, in px, for content that must fit (stars). */
 	minWidth?: number;
-	align?: "left" | "right";
+	/**
+	 * Numbers are "right" (counts, amounts, days, sizes) or "center" (a short visual
+	 * such as stars). Text and dates stay "left". Right and center cells use tabular figures.
+	 */
+	align?: "left" | "right" | "center";
 };
+
+const JUSTIFY = {
+	left: "",
+	right: "justify-end text-right tabular-nums",
+	center: "justify-center text-center tabular-nums",
+};
+const SKELETON_JUSTIFY = { left: "", right: "justify-self-end", center: "justify-self-center" };
 
 const props = withDefaults(
 	defineProps<{
 		columns: DataTableColumn[];
 		rows: T[];
 		rowKey?: string;
-		/** Where a row leads: a route object for an app page, or a URL string (Desk), which opens in a new tab. */
-		rowRoute?: (row: T) => string | object;
-		/** The accessible name of the row link. Default: the first column's value. */
+		/** Where a row leads: a route object for an app page, or a URL string (Desk), which
+		 * opens in a new tab. Gets the row's place in `rows` too. */
+		rowRoute?: (row: T, index: number) => string | object;
+		/**
+		 * The accessible name of the row link and checkbox. Default: the first column's
+		 * value, else the `rowKey` value.
+		 */
 		rowLabel?: (row: T) => string;
 		/** Remembers resized widths in this browser, under this key. */
 		storageKey?: string;
@@ -35,7 +50,14 @@ const props = withDefaults(
 		minWidth?: number;
 		/** The table's minimum width, so narrow windows scroll sideways. */
 		minTableWidth?: string;
+		/** Classes of every row. Default: `h-12`, or none with `rowHeight`. */
 		rowClass?: string;
+		/**
+		 * A fixed row height in px. It turns on virtual rows: only the rows near the
+		 * visible part mount, so a list of 2500 rows draws as fast as one of 20. Use
+		 * it for a long list whose rows have one height. Without it, `rowClass` sizes rows.
+		 */
+		rowHeight?: number;
 		loading?: boolean;
 		refreshing?: boolean;
 		error?: string | null;
@@ -45,6 +67,8 @@ const props = withDefaults(
 		skeletonRows?: number;
 		/** Skeleton row height in px, close to the real rows. */
 		skeletonRowHeight?: number;
+		/** A checkbox on every row and select-all in the header. Bind `v-model:selection`. */
+		selectable?: boolean;
 	}>(),
 	{
 		rowKey: "name",
@@ -53,13 +77,18 @@ const props = withDefaults(
 		storageKey: undefined,
 		minWidth: 48,
 		minTableWidth: "100%",
-		rowClass: "h-12",
+		rowClass: undefined,
+		rowHeight: undefined,
 		error: null,
 		emptyDescription: undefined,
 		skeletonRows: 30,
 		skeletonRowHeight: 48,
+		selectable: false,
 	}
 );
+
+/** The `rowKey` values of the checked rows, when `selectable`. */
+const selection = defineModel<string[]>("selection", { default: () => [] });
 
 defineSlots<{
 	/** One cell. Put `class="relative"` on a button inside it, so it sits above the row link. */
@@ -111,6 +140,7 @@ const tracks = computed(() => {
 
 const COLUMN_GAP_PX = 16;
 const ROW_PADDING_PX = 24;
+const CHECKBOX_PX = 32;
 const REM_PX = 16;
 
 function minimumPx(track: string): number {
@@ -122,7 +152,10 @@ function minimumPx(track: string): number {
 
 const tableMinWidth = computed(() => {
 	const columns = tracks.value.reduce((sum, track) => sum + minimumPx(track), 0);
-	const gaps = COLUMN_GAP_PX * Math.max(tracks.value.length - 1, 0) + ROW_PADDING_PX;
+	const gaps =
+		COLUMN_GAP_PX * Math.max(tracks.value.length - 1, 0) +
+		ROW_PADDING_PX +
+		(props.selectable ? CHECKBOX_PX : 0);
 	return `max(100%, ${props.minTableWidth}, ${Math.ceil(columns + gaps)}px)`;
 });
 
@@ -161,32 +194,75 @@ function resetWidth(key: string) {
 	saveWidths();
 }
 
-function linkLabel(row: T): string {
+function rowName(row: T): string {
 	if (props.rowLabel) return props.rowLabel(row);
-	return String((row as Record<string, unknown>)[props.columns[0].key] ?? "");
+	return String(row[props.columns[0].key] || row[props.rowKey] || "");
+}
+
+const vCheckboxLabel: Directive<HTMLElement, string> = {
+	mounted: setCheckboxLabel,
+	updated: setCheckboxLabel,
+};
+function setCheckboxLabel(el: HTMLElement, { value }: { value: string }) {
+	el.querySelector(":scope > [data-slot='list-row-checkbox']")?.setAttribute(
+		"aria-label",
+		value
+	);
+}
+
+const routes = computed(() =>
+	props.rowRoute
+		? new Map(
+				props.rows.map((row, index) => [
+					row[props.rowKey as keyof T],
+					props.rowRoute!(row, index),
+				])
+		  )
+		: null
+);
+function routeOf(row: T): string | object {
+	return routes.value?.get(row[props.rowKey as keyof T]) ?? "";
 }
 
 function isUrl(route: string | object): route is string {
 	return typeof route === "string";
 }
 
+const scroller = ref<HTMLElement | null>(null);
+watch(
+	() => [props.rows.length, String(props.rows[0]?.[props.rowKey] ?? "")] as const,
+	([length, first], [oldLength, oldFirst]) => {
+		if (scroller.value && (length < oldLength || first !== oldFirst)) {
+			scroller.value.scrollTop = 0;
+		}
+	}
+);
+
 const showSkeleton = computed(() => props.loading || Boolean(props.error) || !props.rows.length);
 const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 </script>
 
 <template>
-	<div class="flex min-h-0 flex-1 flex-col overflow-auto">
+	<div
+		ref="scroller"
+		tabindex="0"
+		class="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-outline-gray-3"
+	>
 		<List
+			v-model:selection="selection"
+			:selectable="selectable"
 			:columns="tracks"
+			:row-height="rowHeight"
 			class="shrink-0 text-base list-gap-4 list-row-px-3"
 			:style="{ minWidth: tableMinWidth }"
 		>
-			<ListHeader class="sticky top-0 z-10 bg-surface-base">
+			<ListHeader class="sticky top-0 z-10 bg-[var(--nh-card-bg,var(--surface-base))]">
 				<ListHeaderCell
 					v-for="column in columns"
 					:key="column.key"
+					:title="column.label || undefined"
 					class="group/cell relative overflow-visible"
-					:class="column.align === 'right' ? 'justify-end' : ''"
+					:class="JUSTIFY[column.align ?? 'left']"
 				>
 					{{ column.label }}
 					<span
@@ -210,35 +286,45 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 				</ListHeaderCell>
 			</ListHeader>
 
-			<ListRows v-if="!showSkeleton" v-slot="{ item }" :items="rows" :row-key="rowKey">
+			<ListRows
+				v-if="!showSkeleton"
+				v-slot="{ item, value }"
+				:items="rows"
+				:row-key="rowKey"
+				:virtual="Boolean(rowHeight)"
+			>
 				<ListRow
-					class="rounded-[10px] text-ink-gray-7 transition-opacity"
+					v-checkbox-label="`Select ${rowName(item as T)}`"
+					:value="selectable ? value : undefined"
+					class="rounded-4 text-ink-gray-7 transition-opacity"
 					:class="[
-						rowClass,
+						rowClass ?? (rowHeight ? '' : 'h-12'),
 						rowRoute ? 'hover:bg-surface-gray-1 active:bg-surface-gray-2' : '',
 						refreshing ? 'opacity-40' : '',
 					]"
 				>
 					<template v-if="rowRoute">
 						<a
-							v-if="isUrl(rowRoute(item as T))"
-							:href="rowRoute(item as T) as string"
+							v-if="isUrl(routeOf(item as T))"
+							:href="routeOf(item as T) as string"
 							target="_blank"
 							rel="noopener"
-							class="absolute inset-0 rounded-[10px]"
-							:aria-label="linkLabel(item as T)"
+							class="absolute inset-0 rounded-4"
+							:aria-label="rowName(item as T)"
+							@click.stop
 						/>
 						<RouterLink
 							v-else
-							:to="rowRoute(item as T)"
-							class="absolute inset-0 rounded-[10px]"
-							:aria-label="linkLabel(item as T)"
+							:to="routeOf(item as T)"
+							class="absolute inset-0 rounded-4"
+							:aria-label="rowName(item as T)"
+							@click.stop
 						/>
 					</template>
 					<ListCell
 						v-for="column in columns"
 						:key="column.key"
-						:class="column.align === 'right' ? 'justify-end' : ''"
+						:class="JUSTIFY[column.align ?? 'left']"
 					>
 						<slot name="cell" :column="column" :row="item as T">
 							<span class="truncate">{{ item[column.key] ?? "—" }}</span>
@@ -265,14 +351,18 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 					class="grid items-center gap-4 border-b border-outline-gray-1 px-3"
 					:style="{
 						gridTemplateColumns: tracks.join(' '),
-						height: `${skeletonRowHeight}px`,
+						height: `${rowHeight ?? skeletonRowHeight}px`,
 					}"
 				>
 					<span
 						v-for="(column, cell) in columns"
 						:key="column.key"
 						class="h-3 rounded-1 bg-surface-gray-2"
-						:class="BAR_WIDTHS[(index + cell) % BAR_WIDTHS.length]"
+						:class="
+							column.align && column.align !== 'left'
+								? ['w-8', SKELETON_JUSTIFY[column.align]]
+								: BAR_WIDTHS[(index + cell) % BAR_WIDTHS.length]
+						"
 					/>
 				</div>
 			</div>

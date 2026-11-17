@@ -15,7 +15,7 @@ required_apps = ["frappe/erpnext", "frappe/hrms"]
 add_to_apps_screen = [
 	{
 		"name": "next_hire",
-		"logo": f"/assets/{app_name}/frontend/images/favicon-32x32.png",
+		"logo": f"/assets/{app_name}/frontend/images/logo.svg",
 		"title": "Next Hire",
 		"route": APP_ROUTE,
 	}
@@ -44,6 +44,9 @@ add_to_apps_screen = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {
+	"Job Applicant": "public/js/job_applicant.js",
+}
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -87,6 +90,8 @@ add_to_apps_screen = [
 
 # before_install = "next_hire.install.before_install"
 # after_install = "next_hire.install.after_install"
+after_install = "next_hire.setup.after_install"
+after_migrate = "next_hire.setup.after_migrate"
 
 # Uninstallation
 # ------------
@@ -132,13 +137,16 @@ add_to_apps_screen = [
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+# A Stage Log or Status Log follows its Job Applicant: a user reads only the logs of applicants they can read.
+permission_query_conditions = {
+	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.get_permission_query_conditions",
+	"Status Log": "next_hire.next_hire.doctype.status_log.status_log.get_permission_query_conditions",
+}
+
+has_permission = {
+	"Stage Log": "next_hire.next_hire.doctype.stage_log.stage_log.has_permission",
+	"Status Log": "next_hire.next_hire.doctype.stage_log.stage_log.has_permission",
+}
 
 # Document Events
 # ---------------
@@ -152,8 +160,83 @@ add_to_apps_screen = [
 # 	}
 # }
 
+# A site can make Job Opening or Job Applicant submittable, so the same checks run on an update after submit.
+_applicant_updated = ["next_hire.pipeline.on_applicant_update", "next_hire.resume.on_applicant_update"]
+doc_events = {
+	"Job Opening": {
+		"validate": "next_hire.pipeline.validate_job_opening",
+		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
+		"on_update": "next_hire.resume.on_job_update",
+		"on_update_after_submit": "next_hire.resume.on_job_update",
+	},
+	"Job Applicant": {
+		"after_insert": "next_hire.referrals.create_referral",
+		"validate": "next_hire.pipeline.validate_applicant",
+		"before_update_after_submit": "next_hire.pipeline.validate_applicant",
+		"on_update": _applicant_updated,
+		"on_update_after_submit": _applicant_updated,
+		"on_trash": "next_hire.pipeline.on_applicant_trash",
+	},
+	# One open offer per candidate, job and designation (Create job offer on the Candidate
+	# page). Before validate, so the message names the job and designation ahead of
+	# HRMS's own check by email.
+	"Job Offer": {
+		"before_validate": "next_hire.offer.validate_job_offer",
+	},
+	# Feedback alerts: tell the candidate's owner, remind the rest of the panel (Next Hire Settings).
+	"Interview Feedback": {
+		"on_submit": "next_hire.feedback.on_feedback_submit",
+	},
+	# HRMS sets the hired applicant to Accepted without saving it: log that status change.
+	"Employee": {
+		"before_insert": "next_hire.pipeline.remember_applicant_status",
+		"after_insert": "next_hire.pipeline.log_hired_status",
+	},
+	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
+	# An interview's Event saved with nothing changed (Frappe's pull from Google) is not sent back to Google.
+	"Event": {
+		"after_insert": "next_hire.integrations.frappe_appointment.link_booking",
+		"before_save": "next_hire.integrations.calendar_push.hold_unchanged_push",
+		"on_update": [
+			"next_hire.integrations.frappe_appointment.link_booking",
+			"next_hire.integrations.calendar_push.release_push",
+		],
+	},
+}
+
 # Scheduled Tasks
 # ---------------
+
+scheduler_events = {
+	"daily": ["next_hire.pipeline.send_overdue_reminders"],
+	# Feedback reminders to the panel of interviews that ended (HR Settings' switch).
+	"hourly": ["next_hire.feedback.send_feedback_reminders"],
+	# Who accepted the upcoming interviews' invites, read from Google.
+	"cron": {"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"]},
+}
+
+# Next Hire extension points
+# --------------------------
+
+# Functions that score how well a candidate matches their job. See next_hire/matching.py.
+# `ai_match` scores nothing until AI Match is on in Next Hire Settings (next_hire/ai.py).
+next_hire_match_providers = ["next_hire.matching.skill_match", "next_hire.ai.ai_match"]
+
+# Functions called with (text, file_url) that read Add candidate fields from a resume:
+# return {"values": {...}, "check": [...]} or a dict of values. See next_hire/resume.py.
+# next_hire_resume_parsers = ["my_app.recruiting.parse_resume"]
+
+# Functions called with (applicant, from_stage, to_stage) after a stage change.
+# See next_hire/pipeline.py.
+# next_hire_stage_changed = ["my_app.recruiting.on_stage_changed"]
+
+# Functions called with (applicant, stage_row, context) that return extra values for
+# the stage and reminder email templates. See next_hire/pipeline.py.
+# next_hire_email_context = ["my_app.recruiting.email_context"]
+
+# Functions called with (email_template, context) that return `sender` and
+# `send_after` for an email Next Hire sends. See next_hire/email.py.
+# next_hire_email_options = ["my_app.recruiting.email_options"]
 
 # scheduler_events = {
 # 	"all": [

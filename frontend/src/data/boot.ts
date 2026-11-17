@@ -7,6 +7,19 @@ export const boot = {
   get fullName(): string {
     return window.full_name ?? window.user ?? "";
   },
+  /** The site's time zone, which interview dates and times are in. */
+  get timeZone(): string | undefined {
+    return window.time_zone;
+  },
+  /** The user has an HR role (HR Manager, HR User, System Manager). A user without one
+   * is a panel member: Home shows their own interviews, without the hiring cards. */
+  get hrStaff(): boolean {
+    return Boolean(window.hr_staff);
+  },
+  /** frappe_appointment is installed: candidate booking pages and Zoom meetings. */
+  get frappeAppointment(): boolean {
+    return Boolean(window.frappe_appointment);
+  },
 };
 
 // Set before the app mounts, when the server refuses the boot data with a
@@ -39,6 +52,18 @@ export function canWrite(doctype: DocTypeName): boolean {
 
 export function canCreate(doctype: DocTypeName): boolean {
   return window.can_create?.includes(doctype) ?? false;
+}
+
+export function canDelete(doctype: DocTypeName): boolean {
+  return window.can_delete?.includes(doctype) ?? false;
+}
+
+export function canSubmit(doctype: DocTypeName): boolean {
+  return window.can_submit?.includes(doctype) ?? false;
+}
+
+export function canCancel(doctype: DocTypeName): boolean {
+  return window.can_cancel?.includes(doctype) ?? false;
 }
 
 /** True when the user can read every doctype, like an API that checks each one. */

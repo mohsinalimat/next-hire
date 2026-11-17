@@ -12,6 +12,8 @@ const funnel = useDashboardCall<FunnelStage[]>("get_funnel", () => ({ ...props.p
 
 const stages = computed(() => funnel.data ?? []);
 const applied = computed(() => stages.value[0]?.count ?? 0);
+// The API sends no steps when no Funnel Step exists.
+const hasSteps = computed(() => stages.value.length > 0);
 
 const RAMP = [7, 6, 5, 4, 3, 2, 1].map((step) => `var(--chart-sequential-${step})`);
 const LAST_COLOR = "var(--chart-categorical-3)";
@@ -34,29 +36,36 @@ const rows = computed(() =>
 );
 
 const biggestDrop = computed(() => {
-	let drop: { from: string; to: string; percent: number } | null = null;
+	type Drop = { from: string; to: string; ratio: number; percent: string };
+	let drop: Drop | null = null;
 	stages.value.forEach((stage, index) => {
 		const next = stages.value[index + 1];
 		if (!next || !stage.count) return;
-		const percent = Math.round(((stage.count - next.count) / stage.count) * 100);
-		if (!drop || percent > drop.percent) drop = { from: stage.label, to: next.label, percent };
+		const lost = stage.count - next.count;
+		const ratio = lost / stage.count;
+		if (!drop || ratio > drop.ratio)
+			drop = { from: stage.label, to: next.label, ratio, percent: share(lost, stage.count) };
 	});
-	return drop as { from: string; to: string; percent: number } | null;
+	return drop as Drop | null;
 });
 </script>
 
 <template>
 	<SectionCard
 		title="Recruitment funnel"
-		info="Candidates who reached each step in this period."
+		info="Candidates who applied in this period and reached each step. The steps are set in Settings, Recruitment funnel."
 	>
 		<DataState
 			:loading="funnel.pending"
 			:refreshing="funnel.refreshing"
 			:error="funnel.error?.message"
-			:empty="!applied"
-			title="No candidates in the funnel"
-			description="How many candidates reach each stage will show here."
+			:empty="!hasSteps || !applied"
+			:title="hasSteps ? 'No candidates in the funnel' : 'No funnel steps'"
+			:description="
+				hasSteps
+					? 'How many candidates reach each step will show here.'
+					: 'Add the funnel steps in Recruitment funnel. Each step groups one or more interview stages.'
+			"
 		>
 			<template #skeleton><SkeletonBars :rows="5" shape="funnel" /></template>
 			<div class="flex flex-1 flex-col gap-2.5">
@@ -83,12 +92,13 @@ const biggestDrop = computed(() => {
 					</div>
 				</div>
 				<span
-					v-if="biggestDrop && biggestDrop.percent > 0"
+					v-if="biggestDrop && biggestDrop.ratio > 0"
 					class="mt-auto border-t border-outline-gray-1 pt-2.5 text-xs text-ink-gray-6"
 				>
 					Biggest drop: {{ biggestDrop.from }} → {{ biggestDrop.to }} ({{
 						biggestDrop.percent
-					}}% don't pass)
+					}}
+					don't pass)
 				</span>
 			</div>
 		</DataState>

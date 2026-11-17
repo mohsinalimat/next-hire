@@ -21,7 +21,7 @@ const logoUrl = `${import.meta.env.BASE_URL}${LOGO_PATH}`;
 		<template #default="{ open }">
 			<button
 				type="button"
-				class="flex h-12 items-center rounded-5 py-2 duration-300 ease-in-out"
+				class="flex h-12 items-center rounded-4 py-2 duration-300 ease-in-out"
 				:class="
 					collapsed
 						? 'w-auto px-0'
@@ -39,10 +39,8 @@ const logoUrl = `${import.meta.env.BASE_URL}${LOGO_PATH}`;
 							: 'ms-2 w-auto opacity-100'
 					"
 				>
-					<div class="truncate text-base-medium leading-none text-ink-gray-9">
-						NextHire
-					</div>
-					<div class="mt-1 truncate text-sm leading-none text-ink-gray-7">
+					<div class="truncate text-base-medium text-ink-gray-9">NextHire</div>
+					<div class="mt-1 truncate text-sm text-ink-gray-7">
 						{{ userName }}
 					</div>
 				</div>

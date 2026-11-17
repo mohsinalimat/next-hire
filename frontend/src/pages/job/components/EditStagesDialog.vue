@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { Button, call, Dialog, toast } from "frappe-ui";
+import DialogBody from "../../../components/DialogBody.vue";
+import StagesEditor from "../../../components/jobs/StagesEditor.vue";
+import { refreshAll } from "../../../data/call";
+import { showError } from "../../../data/notify";
+import type { StageRow } from "../../../data/jobForm";
+import type { JobStage } from "../utils/api";
+
+// The Hiring plan's Edit stages: the job form's stage editor (`StagesEditor`), with the
+// candidates in each stage now. Saved as the job form saves its Stages tab
+// (`jobs.update_job`), so the job's validation applies.
+const props = defineProps<{ job: string; stages: JobStage[] }>();
+const open = defineModel<boolean>("open", { required: true });
+
+/** The stage's own columns, without the counts. */
+function stageRow(stage: JobStage | StageRow): StageRow {
+	return {
+		stage: stage.stage,
+		time_limit: stage.time_limit,
+		interview_type: stage.interview_type,
+		team: stage.team,
+		candidate_email_template: stage.candidate_email_template,
+		team_email_template: stage.team_email_template,
+	};
+}
+
+const rows = ref<StageRow[]>([]);
+// Mounted again each time it opens, so an earlier selection or removal does not stay.
+const editorKey = ref(0);
+watch(open, (isOpen) => {
+	if (!isOpen) return;
+	rows.value = props.stages.map(stageRow);
+	editorKey.value++;
+});
+
+const counts = computed(() =>
+	Object.fromEntries(props.stages.map((stage) => [stage.stage, stage.candidates]))
+);
+const snapshot = (list: (JobStage | StageRow)[]) => JSON.stringify(list.map(stageRow));
+const changed = computed(() => snapshot(rows.value) !== snapshot(props.stages));
+const ready = computed(() => rows.value.length > 0 && rows.value.every((row) => row.stage));
+
+const saving = ref(false);
+async function save() {
+	saving.value = true;
+	try {
+		await call("next_hire.api.jobs.update_job", {
+			name: props.job,
+			values: { custom_nh_stages: rows.value.map(stageRow) },
+		});
+		toast.success("Stages saved");
+		open.value = false;
+		refreshAll();
+	} catch (error) {
+		showError(error, "Could not save the stages");
+	} finally {
+		saving.value = false;
+	}
+}
+</script>
+
+<template>
+	<Dialog v-model:open="open" title="Edit stages" size="4xl" :dismissible="!saving">
+		<Dialog.Description class="-mt-2 mb-3 text-p-base text-ink-gray-6">
+			Reorder, add or remove stages and set their time limits. Changes apply to this job
+			only.
+		</Dialog.Description>
+		<DialogBody>
+			<StagesEditor :key="editorKey" v-model="rows" :counts="counts" />
+		</DialogBody>
+		<template #actions>
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<span class="me-auto text-sm text-ink-gray-5">{{
+					changed ? "Unsaved changes" : ""
+				}}</span>
+				<Button label="Cancel" :disabled="saving" @click="open = false" />
+				<Button
+					variant="solid"
+					label="Save"
+					:loading="saving"
+					:disabled="!changed || !ready"
+					@click="save"
+				/>
+			</div>
+		</template>
+	</Dialog>
+</template>

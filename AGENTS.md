@@ -86,6 +86,8 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - **Attribute candidate activity to the real Website User**, not "Guest" / "Administrator".
 - **Compute derived scores**, don't let users enter both overall and per-question.
 - **Use frappe-ui components and design tokens.** No hardcoded colors/spacing in Vue.
+- **Use frappe-ui components as they ship.** Where a design and a component differ, the component wins. frappe-ui has no Kanban, so boards copy CRM's KanbanView. Corners stay at `rounded-4` or less, and text stays on the frappe-ui scale (no `leading-*`, `tracking-*` or `font-bold`). See [docs/frontend.md](docs/frontend.md#border-radius).
+- **Right-align every number in a table.** Counts, amounts, days and sizes take `align: "right"`. Rating stars take `"center"`. Text and dates stay left. See [docs/frontend.md](docs/frontend.md#tables).
 - **Keep page state in the URL.** Tabs, filters, search, sort, date ranges and views use `useQueryState` / `useQueryJson`, so every view can be shared. See [docs/frontend.md](docs/frontend.md#page-state-in-the-url).
 - **Keep every list bounded.** Paged lists, menus that load the top 10 and search the rest, grouped queries. See [docs/performance.md](docs/performance.md).
 - **Show every wait and every error.** A loading state gets a skeleton, a spinner or a button's `loading`. A failed request shows a toast through `showError`. See [docs/frontend.md](docs/frontend.md#wait-states-and-errors).
@@ -95,7 +97,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Don't edit **Frappe / ERPNext / HRMS core** files — override via hooks / doctype customization.
 - Don't commit `site_config.json`, `.env`, API keys, or any secrets.
 - Don't change **migrations or fixtures** without review.
-- Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`.
+- Don't add a hard dependency on apps outside `frappe`, `erpnext`, `hrms`. A plain Python package from PyPI is fine when it is imported only where it is used, so the app installs and runs without it being set up (for example the `anthropic` SDK, imported only when Match scoring calls Claude).
 - Don't depend on private or company-specific apps. Optional integrations use open-source apps only (for example `frappe_appointment`), behind a `frappe.get_installed_apps()` check.
 - Don't short-circuit permissions with raw SQL or `ignore_permissions=True` without justification.
 - Don't hardcode interview stages, roles, or workflow states anywhere in UI or API.
@@ -106,6 +108,7 @@ Add a skill: `npx skills add frappe/skills --skill <name>` from the repo root.
 - Frontend: Vue 3 `<script setup>` + TS, frappe-ui components first, Tailwind for custom layout.
 - Frontend folders: `src/components/` holds only components that more than one page uses. A page with its own parts is a folder, `src/pages/<page>/index.vue`, with its `components/` and `utils/` beside it (see `src/pages/dashboard/`). Move code to the shared folders only when a second page needs it. See [docs/architecture.md](docs/architecture.md#where-frontend-code-goes).
 - Constants (doctype names, routes, fixed values) live in `next_hire/constants.py` and `frontend/src/constants.ts`. Import them; do not repeat the literal string. See [docs/architecture.md](docs/architecture.md#constants).
+- Naming: custom fields on Frappe, ERPNext or HRMS doctypes use the `custom_nh_` prefix. Next Hire's own doctypes and their fields use plain names (`Stage Log`, `stage`, `email`, `type`). See [docs/architecture.md](docs/architecture.md#naming).
 - Commit messages: Conventional-ish (`feat:`, `fix:`, `chore:`). pre-commit will stop you otherwise.
 
 ## 7. Git & PR rules

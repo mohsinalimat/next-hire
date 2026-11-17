@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Avatar, Badge, Button, TabButtons } from "frappe-ui";
+import { computed, ref } from "vue";
+import { Badge, Button, TabButtons } from "frappe-ui";
+import UserAvatar from "../../../components/UserAvatar.vue";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { useHomeCall, type Evaluations } from "../utils/api";
-import { DocType } from "../../../constants";
-import { deskUrl } from "../../../data/desk";
+import { type Evaluations } from "../utils/api";
+import { usePagedCall } from "../../../data/paged";
+import { evaluationRoute } from "../utils/routes";
 import { useQueryState } from "../../../data/query";
 
 type Row = Evaluations["rows"][number];
-
-const evaluations = useHomeCall<Evaluations>("get_evaluations");
 
 const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all", [
 	"all",
@@ -24,15 +23,17 @@ const tabs = [
 	{ label: "Ready to decide", value: "ready" },
 ];
 
+const PAGE = 5;
+const evaluations = usePagedCall<Evaluations>(
+	"next_hire.api.home.get_evaluations",
+	() => ({ tab: filter.value }),
+	ref(PAGE)
+);
+const rows = computed(() => evaluations.data?.rows ?? []);
+
 function isReady(row: Row): boolean {
 	return row.panel > 0 && row.submitted >= row.panel;
 }
-
-const rows = computed(() =>
-	(evaluations.data?.rows ?? []).filter(
-		(row) => filter.value === "all" || (filter.value === "ready") === isReady(row)
-	)
-);
 
 const emptyText = computed(() =>
 	filter.value === "ready"
@@ -62,13 +63,13 @@ const emptyText = computed(() =>
 			:description="emptyText.description"
 		>
 			<template #skeleton><SkeletonList :rows="5" lead="avatar" /></template>
-			<div class="flex flex-col">
+			<div class="flex max-h-80 flex-col overflow-y-auto">
 				<div
 					v-for="row in rows"
 					:key="row.name"
 					class="flex items-center gap-3 border-b border-outline-gray-1 p-3 last:border-b-0"
 				>
-					<Avatar :label="row.applicant_name" size="lg" />
+					<UserAvatar :label="row.applicant_name" size="lg" />
 					<span class="flex min-w-0 grow flex-col gap-1">
 						<span class="truncate text-base font-medium text-ink-gray-9">{{
 							row.applicant_name
@@ -90,11 +91,19 @@ const emptyText = computed(() =>
 						variant="subtle"
 						icon-left="lucide-circle-check"
 						label="Ready to decide"
-						:href="deskUrl(DocType.INTERVIEW, row.name)"
+						:route="evaluationRoute(row)"
 					/>
 					<Badge v-else-if="!row.panel" label="No panel" />
 					<Badge v-else theme="amber" label="Waiting for panel" />
 				</div>
+				<Button
+					v-if="evaluations.hasMore"
+					variant="ghost"
+					label="Load more"
+					class="m-2 self-start"
+					:loading="evaluations.loadingMore"
+					@click="evaluations.loadMore()"
+				/>
 			</div>
 		</DataState>
 	</SectionCard>

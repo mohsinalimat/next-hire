@@ -5,7 +5,7 @@ import DataState from "../../../components/state/DataState.vue";
 import SkeletonBars from "../../../components/skeleton/SkeletonBars.vue";
 import ChangeNote from "./ChangeNote.vue";
 import { useDashboardCall, type Period, type TimeToHire } from "../utils/api";
-import { niceTicks } from "../utils/chart";
+import { niceTicks } from "../../../data/chart";
 import { formatDays, labelOf, percentChange } from "../utils/format";
 
 const props = defineProps<{ period: Period; periodLabel: string; compareLabel: string }>();
@@ -47,7 +47,7 @@ function capitalize(text: string): string {
 <template>
 	<SectionCard
 		title="Average Time to Hire by Department"
-		info="Days from the application to the accepted job offer."
+		info="Days from the application to the joining date."
 	>
 		<template #actions>
 			<span class="flex gap-4 text-xs text-ink-gray-7">
@@ -62,7 +62,7 @@ function capitalize(text: string): string {
 			:error="tth.error?.message"
 			:empty="!rows.length"
 			title="No hires"
-			description="Days from application to accepted offer, per department, will show here."
+			description="Days from application to joining, per department, will show here."
 		>
 			<template #skeleton><SkeletonBars :rows="7" /></template>
 			<div class="flex flex-col gap-2">

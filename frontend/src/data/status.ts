@@ -6,6 +6,7 @@ import {
   JobApplicantStatus,
   JobOfferStatus,
   JobOpeningStatus,
+  InterviewStatus,
   type DocTypeName,
 } from "../constants";
 
@@ -23,6 +24,12 @@ const THEMES: Partial<Record<DocTypeName, Record<string, StatusTheme>>> = {
   [DocType.JOB_OPENING]: {
     [JobOpeningStatus.OPEN]: "green",
     [JobOpeningStatus.CLOSED]: "gray",
+  },
+  [DocType.INTERVIEW]: {
+    [InterviewStatus.PENDING]: "amber",
+    [InterviewStatus.UNDER_REVIEW]: "blue",
+    [InterviewStatus.CLEARED]: "green",
+    [InterviewStatus.REJECTED]: "red",
   },
   [DocType.JOB_OFFER]: {
     [JobOfferStatus.AWAITING_RESPONSE]: "amber",
@@ -43,7 +50,31 @@ export const JOB_STATES: Record<
   JobStateName,
   { label: string; theme: StatusTheme }
 > = {
-  [JobState.PUBLISHED]: { label: "Published", theme: "green" },
-  [JobState.NOT_PUBLISHED]: { label: "Not published", theme: "gray" },
+  [JobState.OPEN]: { label: "Open", theme: "green" },
   [JobState.CLOSED]: { label: "Closed", theme: "gray" },
+};
+
+export type StageKind = "first" | "step" | "interview";
+export const STAGE_THEMES: Record<StageKind, StatusTheme> = {
+  first: "gray",
+  step: "blue",
+  interview: "violet",
+};
+
+export const JOB_TYPES: Record<string, { theme: StatusTheme; icon: string }> = {
+  Public: {
+    theme: "blue",
+    icon: "lucide-users",
+  },
+  Private: {
+    theme: "violet",
+    icon: "lucide-shield",
+  },
+};
+
+export const JOB_PRIORITIES: Record<string, StatusTheme> = {
+  Urgent: "red",
+  High: "amber",
+  Medium: "blue",
+  Low: "gray",
 };

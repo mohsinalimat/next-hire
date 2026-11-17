@@ -6,6 +6,7 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import { APP_ROUTE, DocType, LOGIN_ROUTE, type DocTypeName } from "./constants";
+import { SETUP_PAGES, type SetupPage } from "./data/setup";
 import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
 import { showErrorPage } from "./data/error";
 
@@ -21,10 +22,27 @@ declare module "vue-router" {
     fill?: boolean;
     /** Show the route in the sidebar. */
     nav?: { label: string; icon: string; section?: string };
+    /** The sidebar item to mark active on a page that has none, by route name. */
+    navParent?: string;
+    /** A Setup page: the doctype it lists (`pages/setup/index.vue`). */
+    setup?: SetupPage;
   }
 }
 
-const ComingSoon = () => import("./pages/ComingSoon.vue");
+function recordPageRoute(page: SetupPage): RouteRecordRaw {
+  return {
+    path: `/setup/${page.path}`,
+    name: page.name,
+    component: () => import("./pages/setup/index.vue"),
+    meta: {
+      doctype: page.doctype,
+      title: page.doctype,
+      fill: true,
+      setup: page,
+      nav: { label: page.doctype, icon: page.icon, section: page.section },
+    },
+  };
+}
 
 const routes: RouteRecordRaw[] = [
   {
@@ -54,6 +72,17 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: "/jobs/:name",
+    name: "Job",
+    component: () => import("./pages/job/index.vue"),
+    meta: {
+      doctype: DocType.JOB_OPENING,
+      title: "Job",
+      fill: true,
+      navParent: "Jobs",
+    },
+  },
+  {
     path: "/candidates",
     name: "Candidates",
     component: () => import("./pages/candidates/index.vue"),
@@ -65,43 +94,50 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: "/candidates/:name",
+    name: "Candidate",
+    component: () => import("./pages/candidate/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Candidate",
+      fill: true,
+      navParent: "Candidates",
+    },
+  },
+  {
     path: "/calendar",
     name: "Calendar",
-    component: ComingSoon,
+    component: () => import("./pages/calendar/index.vue"),
     meta: {
       doctype: DocType.INTERVIEW,
       title: "Calendar",
+      fill: true,
       nav: { label: "Calendar", icon: "lucide-calendar" },
     },
   },
   {
-    path: "/tasks",
-    name: "Tasks",
-    component: ComingSoon,
+    path: "/staffing-plans",
+    name: "StaffingPlans",
+    component: () => import("./pages/staffing-plans/index.vue"),
     meta: {
-      doctype: DocType.TODO,
-      title: "Tasks",
-      nav: { label: "Tasks", icon: "lucide-list-checks" },
-    },
-  },
-  {
-    // Messages are with candidates, so they need the candidate permission.
-    path: "/messages",
-    name: "Messages",
-    component: ComingSoon,
-    meta: {
-      doctype: DocType.JOB_APPLICANT,
-      title: "Messages",
-      nav: { label: "Messages", icon: "lucide-message-square-text" },
+      doctype: DocType.STAFFING_PLAN,
+      title: DocType.STAFFING_PLAN,
+      fill: true,
+      nav: {
+        label: DocType.STAFFING_PLAN,
+        icon: "lucide-clipboard-list",
+        section: "Planning",
+      },
     },
   },
   {
     path: "/job-pipeline",
     name: "JobPipeline",
-    component: ComingSoon,
+    component: () => import("./pages/job-pipeline/index.vue"),
     meta: {
       doctype: DocType.JOB_APPLICANT,
       title: "Job pipeline",
+      fill: true,
       nav: {
         label: "Job pipeline",
         icon: "lucide-route",
@@ -109,6 +145,37 @@ const routes: RouteRecordRaw[] = [
       },
     },
   },
+  {
+    path: "/candidate-source",
+    name: "CandidateSource",
+    component: () => import("./pages/candidate-source/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Candidate source",
+      fill: true,
+      nav: {
+        label: "Candidate source",
+        icon: "lucide-git-fork",
+        section: "Analytics",
+      },
+    },
+  },
+  {
+    path: "/time-to-hire",
+    name: "TimeToHire",
+    component: () => import("./pages/time-to-hire/index.vue"),
+    meta: {
+      doctype: DocType.JOB_APPLICANT,
+      title: "Time to hire",
+      fill: true,
+      nav: {
+        label: "Time to hire",
+        icon: "lucide-timer",
+        section: "Analytics",
+      },
+    },
+  },
+  ...SETUP_PAGES.map(recordPageRoute),
   {
     path: "/:path(.*)*",
     name: "NotFound",
