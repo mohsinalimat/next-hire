@@ -195,6 +195,7 @@ const html = computed(() => (typeof props.field.options === "string" ? props.fie
 		<RichTextField
 			v-else-if="kind === 'rich'"
 			v-model="text"
+			:label="field.label"
 			:disabled="disabled"
 			min-height="min-h-40"
 			@edited="emit('edited')"

@@ -100,7 +100,7 @@ export const SORTS: readonly SortOption<SortValue>[] = [
 
 export type CandidateList = { params: Record<string, unknown>; index: number };
 
-/** The `get_candidates` parameters a list keeps in the candidate's URL (`?list=`). */
+/** The `get_candidates` parameters a list passes to the candidate it opens (`?list=`). */
 const LIST_PARAMS = [
   "job",
   "status",
@@ -124,8 +124,74 @@ export function candidateRoute(
   );
   return {
     ...route,
-    query: { list: JSON.stringify(params), i: String(list.index) },
+    query: { list: rememberList(params), i: String(list.index) },
   };
+}
+
+// The list a candidate was opened from is kept in this browser, and the URL holds only
+// its short key (`?list=k3f9a`), so the link stays readable. Someone without the key
+// (another person, cleared storage) sees the candidate without Previous and Next.
+const LISTS_KEY = "next-hire:candidate-lists";
+const MAX_LISTS = 50;
+/** Lists kept for this page load only, when storage refuses them. */
+const sessionLists: Record<string, Record<string, unknown>> = {};
+
+function readLists(): Record<string, Record<string, unknown>> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LISTS_KEY) ?? "null");
+    if (saved && typeof saved === "object" && !Array.isArray(saved))
+      return saved;
+  } catch {
+    // Blocked or broken storage: no list is known.
+  }
+  return {};
+}
+
+/** A short key for a list's parameters: the same list always gets the same key. */
+function listKey(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  // A letter first: an all-digit key would sort ahead of the others and break the order.
+  return "l" + (hash >>> 0).toString(36);
+}
+
+/** Keep a list's parameters in this browser and return its key; the newest 50 are kept. */
+export function rememberList(params: Record<string, unknown>): string {
+  const key = listKey(JSON.stringify(params));
+  const lists = readLists();
+  delete lists[key];
+  lists[key] = params;
+  const keys = Object.keys(lists);
+  for (const old of keys.slice(0, Math.max(0, keys.length - MAX_LISTS)))
+    delete lists[old];
+  try {
+    localStorage.setItem(LISTS_KEY, JSON.stringify(lists));
+  } catch {
+    // Storage full or blocked: Previous and Next work until the page reloads.
+    sessionLists[key] = params;
+  }
+  return key;
+}
+
+/**
+ * The list parameters behind `?list=`: a key kept in this browser, or the JSON that older
+ * links carry. Null when neither is known.
+ */
+export function recallList(value: string): Record<string, unknown> | null {
+  if (value.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return readLists()[value] ?? sessionLists[value] ?? null;
 }
 
 /** GET a list's parameters, `start` and `limit`: a page of its candidates, names only. */

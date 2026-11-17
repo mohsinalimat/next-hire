@@ -110,10 +110,12 @@ const hasHistory = computed(
 					<Button
 						v-if="offers.data?.can_nudge"
 						class="relative shrink-0"
-						label="Nudge"
 						icon-left="lucide-bell-ring"
+						:aria-label="`Nudge ${row.applicant_name}`"
 						@click="askNudge(row)"
-					/>
+					>
+						Nudge
+					</Button>
 				</div>
 				<div v-if="history && hasHistory" class="mt-auto flex flex-col gap-1.5 pt-3">
 					<span

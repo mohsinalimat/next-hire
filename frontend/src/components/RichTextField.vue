@@ -14,11 +14,19 @@ import {
 	type TiptapEditor,
 } from "frappe-ui/editor";
 
-withDefaults(defineProps<{ disabled?: boolean; placeholder?: string; minHeight?: string }>(), {
-	disabled: false,
-	placeholder: "",
-	minHeight: "min-h-60",
-});
+withDefaults(
+	defineProps<{
+		label: string;
+		disabled?: boolean;
+		placeholder?: string;
+		minHeight?: string;
+	}>(),
+	{
+		disabled: false,
+		placeholder: "",
+		minHeight: "min-h-60",
+	}
+);
 const emit = defineEmits<{ edited: [] }>();
 const value = defineModel<string | null>({ required: true });
 
@@ -58,6 +66,9 @@ const toolbar = [
 		<div
 			class="rounded-4 border border-outline-gray-2"
 			@beforeinput="emit('edited')"
+			@keydown.capture="emit('edited')"
+			@cut.capture="emit('edited')"
+			@drop.capture="emit('edited')"
 			@paste.capture="pasteWithSpaces($event, editor)"
 		>
 			<EditorFixedMenu
@@ -67,6 +78,10 @@ const toolbar = [
 				@mousedown="emit('edited')"
 			/>
 			<EditorContent
+				role="textbox"
+				aria-multiline="true"
+				:aria-label="label"
+				:aria-readonly="disabled || undefined"
 				class="prose prose-sm max-h-[50vh] max-w-none overflow-y-auto px-3 py-2"
 				:class="minHeight"
 			/>

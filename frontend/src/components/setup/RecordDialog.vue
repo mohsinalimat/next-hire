@@ -44,6 +44,7 @@ const form = useRecordForm(
 );
 const {
 	values,
+	toSave,
 	newName,
 	markEdited,
 	editable,
@@ -95,7 +96,7 @@ function save() {
 		const name = await call<string>(SAVE_RECORD, {
 			doctype: props.doctype,
 			name: current.value ?? undefined,
-			values: values.value,
+			values: toSave(),
 			new_name: isNew.value ? newName.value.trim() : undefined,
 		});
 		toast.success(isNew.value ? `Created ${name}` : `Saved ${name}`);

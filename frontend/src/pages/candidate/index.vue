@@ -32,7 +32,7 @@ import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import { DocType, JobApplicantStatus } from "../../constants";
 import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
 import { canWrite } from "../../data/boot";
-import { candidateRoute } from "../../data/candidates";
+import { candidateRoute, recallList, rememberList } from "../../data/candidates";
 import { useListNeighbors, type Neighbor } from "./utils/neighbors";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
@@ -42,6 +42,7 @@ import { deskUrl } from "../../data/desk";
 import { openRecord } from "../../data/recordDialog";
 import { jobRoute } from "../../data/jobs";
 import { useQueryState } from "../../data/query";
+import { useRecordTitle } from "../../data/pageTitle";
 import {
 	CANDIDATE_TABS,
 	GET_OFFER_DEFAULTS,
@@ -59,23 +60,37 @@ const name = computed(() => String(route.params.name));
 const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
 const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
 const tab = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+useRecordTitle(() => candidate.data?.applicant_name);
 
 // Bumped after a note, an email, a status or a stage change, so the activity reloads.
 const activityKey = ref(0);
 // Bumped by Refresh: the open tab mounts again and reloads quietly (its cached rows stay).
 const tabsKey = ref(0);
 
-// Previous and Next: the candidates around this one in the list it was opened from, with that list's filters and sort (`?list=` and `?i=`, set by the Candidates list and board). Without them the buttons are hidden.
+// Previous and Next: the candidates around this one in the list it was opened from, with that list's filters and sort (`?list=`, a short key to the list kept in this browser, and `?i=`, set by the Candidates list and board). Without them, or when this browser does not know the key, the buttons are hidden.
 const list = computed<Record<string, unknown> | null>(() => {
 	const value = route.query.list;
-	if (typeof value !== "string") return null;
-	try {
-		const parsed = JSON.parse(value);
-		return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
-	} catch {
-		return null;
-	}
+	return typeof value === "string" ? recallList(value) : null;
 });
+// Keep the URL clean: a key this browser does not know is dropped with `?i=`, and an older
+// link's JSON list becomes its short key. Replace, so Back does not return to it.
+watch(
+	() => route.query.list,
+	(value) => {
+		if (typeof value !== "string") return;
+		const known = list.value;
+		if (known && !value.startsWith("{")) return;
+		const query = { ...route.query };
+		if (known) {
+			query.list = rememberList(known);
+		} else {
+			delete query.list;
+			delete query.i;
+		}
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
 const neighbors = useListNeighbors(
 	list,
 	computed(() => Number(route.query.i) || 0),
@@ -424,7 +439,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 			/>
 		</aside>
 
-		<main class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
+		<div class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
 			<CandidateJourney
 				:journey="candidate.data.journey"
 				:applied="candidate.data.creation"
@@ -496,7 +511,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					</TabPanel>
 				</div>
 			</Tabs>
-		</main>
+		</div>
 	</div>
 
 	<Dialog

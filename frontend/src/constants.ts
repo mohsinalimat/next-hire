@@ -1,3 +1,4 @@
+export const APP_NAME = "NextHire";
 export const APP_ROUTE = "/next-hire";
 export const LOGIN_ROUTE = "/login";
 export const DESK_ROUTE = "/desk";

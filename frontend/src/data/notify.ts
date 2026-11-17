@@ -1,15 +1,27 @@
 import { toast } from "frappe-ui";
+import {
+  isSessionEnded,
+  SESSION_ENDED_MESSAGE,
+  showSessionEnded,
+} from "./session";
 
 // The same message within this time shows once, so many cards failing together
 // (for example when the site is down) do not stack up toasts.
 const REPEAT_MS = 4000;
 const recent = new Map<string, number>();
 
-/** Shows a failed request as an error toast. Every API error in the app goes through here. */
+/**
+ * Shows a failed request as an error toast. Every API error in the app goes through here.
+ * A request refused because the session ended shows one "Log in" toast instead.
+ */
 export function showError(
   error: unknown,
   fallback = "Something went wrong"
 ): void {
+  if (isSessionEnded(error)) {
+    showSessionEnded();
+    return;
+  }
   const message = errorMessage(error) || fallback;
   const now = Date.now();
   if (now - (recent.get(message) ?? 0) < REPEAT_MS) return;
@@ -33,6 +45,7 @@ type RequestError = {
 export function errorMessage(error: unknown): string {
   if (typeof error === "string") return plainText(error);
   if (!error || typeof error !== "object") return "";
+  if (isSessionEnded(error)) return SESSION_ENDED_MESSAGE;
   const { message, messages, type } = error as RequestError;
 
   const serverMessages = (messages ?? []).filter(

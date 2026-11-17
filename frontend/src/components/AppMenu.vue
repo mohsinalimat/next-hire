@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import { Dropdown, sidebarCollapsedKey, type DropdownOptions } from "frappe-ui";
-import { LOGO_PATH } from "../constants";
+import { APP_NAME, LOGO_PATH } from "../constants";
 
 defineProps<{
 	userName?: string;
@@ -30,7 +30,7 @@ const logoUrl = `${import.meta.env.BASE_URL}${LOGO_PATH}`;
 						: 'w-full px-2 hover:bg-surface-gray-2'
 				"
 			>
-				<img :src="logoUrl" alt="NextHire" class="size-8 shrink-0 rounded-4" />
+				<img :src="logoUrl" :alt="APP_NAME" class="size-8 shrink-0 rounded-4" />
 				<div
 					class="flex flex-1 flex-col truncate text-start duration-300 ease-in-out"
 					:class="
@@ -39,7 +39,7 @@ const logoUrl = `${import.meta.env.BASE_URL}${LOGO_PATH}`;
 							: 'ms-2 w-auto opacity-100'
 					"
 				>
-					<div class="truncate text-base-medium text-ink-gray-9">NextHire</div>
+					<div class="truncate text-base-medium text-ink-gray-9">{{ APP_NAME }}</div>
 					<div class="mt-1 truncate text-sm text-ink-gray-7">
 						{{ userName }}
 					</div>

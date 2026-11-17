@@ -31,11 +31,10 @@ import { deskUrl } from "../../data/desk";
 import { useJobFormDialog, type JobFormTab } from "../../data/jobForm";
 import { shortDate } from "../../data/format";
 import { useQueryState } from "../../data/query";
+import { useRecordTitle } from "../../data/pageTitle";
 import { JOB_PRIORITIES, JOB_STATES } from "../../data/status";
 import { JOB_TABS, type Job, type JobTab } from "./utils/api";
 
-// A panel fills the space under the tabs only while it is open. A plain `flex`
-// would override the `hidden` attribute of the closed panels.
 const PANEL = "hidden min-h-0 flex-1 flex-col data-[state=active]:flex";
 
 const route = useRoute();
@@ -54,10 +53,6 @@ const {
 	component: JobFormDialog,
 	show: edit,
 } = useJobFormDialog();
-// A link can open the job form on a tab: `?edit=stages` (the Candidate page uses it
-// for a job without stages). The tab's key or its name as shown works, in any case and
-// with spaces, hyphens or underscores (`?edit=application`, `?edit=application form`).
-// Any other value opens Details. The parameter is removed once the form is open.
 const EDIT_TABS: Record<string, JobFormTab> = {
 	details: "details",
 	description: "description",
@@ -118,6 +113,7 @@ watch(name, stopRenameChecks);
 onBeforeUnmount(stopRenameChecks);
 
 const title = computed(() => job.data?.title ?? jobName.value);
+useRecordTitle(() => job.data?.title);
 const meta = computed(() => {
 	const data = job.data;
 	if (!data) return [];

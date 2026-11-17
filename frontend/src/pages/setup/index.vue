@@ -220,9 +220,11 @@ function rowRoute(row: RecordListRow) {
 					class="relative z-[1]"
 					size="sm"
 					icon-left="lucide-clipboard-list"
-					label="Evaluation form"
+					:aria-label="`Evaluation form for ${row.title || row.name}`"
 					@click="setUpForm(row.name)"
-				/>
+				>
+					Evaluation form
+				</Button>
 				<span v-else class="truncate">{{ cell(row, column.key) }}</span>
 			</template>
 		</DataTable>

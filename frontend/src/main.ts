@@ -3,6 +3,7 @@ import { Button, frappeRequest } from "frappe-ui";
 import App from "./App.vue";
 import { denyAppAccess } from "./data/boot";
 import { installErrorHandler } from "./data/error";
+import { installPageTitle } from "./data/pageTitle";
 import { router } from "./router";
 import "./style.css";
 
@@ -12,6 +13,7 @@ installErrorHandler(app);
 app.component("Button", Button);
 
 function start() {
+  installPageTitle(router);
   app.use(router).mount("#app");
 }
 

@@ -38,6 +38,9 @@ watch(open, (isOpen) => {
 const counts = computed(() =>
 	Object.fromEntries(props.stages.map((stage) => [stage.stage, stage.candidates]))
 );
+const overdue = computed(() =>
+	Object.fromEntries(props.stages.map((stage) => [stage.stage, stage.overdue]))
+);
 const snapshot = (list: (JobStage | StageRow)[]) => JSON.stringify(list.map(stageRow));
 const changed = computed(() => snapshot(rows.value) !== snapshot(props.stages));
 const ready = computed(() => rows.value.length > 0 && rows.value.every((row) => row.stage));
@@ -68,7 +71,7 @@ async function save() {
 			only.
 		</Dialog.Description>
 		<DialogBody>
-			<StagesEditor :key="editorKey" v-model="rows" :counts="counts" />
+			<StagesEditor :key="editorKey" v-model="rows" :counts="counts" :overdue="overdue" />
 		</DialogBody>
 		<template #actions>
 			<div class="flex flex-wrap items-center justify-end gap-2">

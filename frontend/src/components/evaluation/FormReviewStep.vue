@@ -53,9 +53,11 @@ function remove(skill: string, question: string) {
 					class="ms-auto"
 					variant="ghost"
 					icon-left="lucide-pencil"
-					label="Edit"
+					:aria-label="`Edit ${row.skill}`"
 					@click="emit('edit', row.skill)"
-				/>
+				>
+					Edit
+				</Button>
 			</div>
 			<p
 				v-if="!row.questions.length"
