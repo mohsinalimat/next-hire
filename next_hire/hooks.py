@@ -161,7 +161,11 @@ has_permission = {
 # }
 
 # A site can make Job Opening or Job Applicant submittable, so the same checks run on an update after submit.
-_applicant_updated = ["next_hire.pipeline.on_applicant_update", "next_hire.resume.on_applicant_update"]
+_applicant_updated = [
+	"next_hire.pipeline.on_applicant_update",
+	"next_hire.resume.on_applicant_update",
+	"next_hire.interviews.cancel_on_rejection",
+]
 doc_events = {
 	"Job Opening": {
 		"validate": "next_hire.pipeline.validate_job_opening",
