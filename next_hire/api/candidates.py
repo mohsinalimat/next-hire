@@ -645,19 +645,19 @@ def bulk_schedule(
 	return {"scheduled": scheduled, "failed": failed}
 
 
-# Rejection reasons the Reject dialog lists. A site has a few dozen at most.
-MAX_REJECTION_REASONS = 100
 # Rolls back one candidate's rejection when it fails, keeping the others.
 REJECT_SAVEPOINT = "next_hire_reject"
 
 
 @frappe.whitelist(methods=["GET"])
 def get_rejection_options(name: str | None = None, reason: str | None = None) -> dict:
-	"""What the Reject dialog offers: the rejection reasons, each with its email
-	template, the default rejection email of Next Hire Settings, whether the user may
-	email candidates (`can_email`), and, for one candidate (`name`) and a `reason`, the
-	email they would get (`email`, rendered, with the `reason` it is for). The email shows
-	the candidate's address, so it needs the email permission, as sending does."""
+	"""What the Reject dialog needs besides the reason picker, which searches Rejection
+	Reason itself: whether any reason exists (`has_reasons`), whether the user may email
+	candidates (`can_email`), for a `reason` the email template it sends (`template`, the
+	reason's own, else Next Hire Settings' rejection email), and, for one candidate
+	(`name`), the email they would get (`email`, rendered). `reason` comes back so the
+	dialog can tell which pick an answer is for. The email shows the candidate's address,
+	so it needs the email permission, as sending does."""
 	frappe.has_permission(JOB_APPLICANT, "write", throw=True)
 	can_email = bool(
 		frappe.has_permission(JOB_APPLICANT, "email", doc=name)
@@ -666,29 +666,24 @@ def get_rejection_options(name: str | None = None, reason: str | None = None) ->
 	)
 	result = {
 		"can_email": can_email,
-		"reasons": frappe.get_list(
-			REJECTION_REASON,
-			fields=["name", "email_template"],
-			order_by="name asc",
-			limit=MAX_REJECTION_REASONS,
-		),
-		"default_template": get_settings().rejection_email_template,
+		"has_reasons": bool(frappe.get_list(REJECTION_REASON, pluck="name", limit=1)),
+		"reason": reason,
+		"template": _rejection_template(reason) if reason else None,
 		"email": None,
 	}
-	if name and reason and can_email:
+	if name and can_email and (template := result["template"]):
 		doc = frappe.get_doc(JOB_APPLICANT, name)
 		doc.check_permission("read")
-		if template := _rejection_template(reason):
-			email = frappe.get_doc(EMAIL_TEMPLATE, template).get_formatted_email(_rejection_context(doc))
-			result["email"] = {
-				"reason": reason,
-				"to": doc.email_id,
-				"template": template,
-				"subject": email["subject"],
-				# Rendered with what the candidate typed on the careers site: shown as HTML
-				# in the dialog, so it is sanitized.
-				"message": sanitize_html(email["message"]),
-			}
+		email = frappe.get_doc(EMAIL_TEMPLATE, template).get_formatted_email(_rejection_context(doc))
+		result["email"] = {
+			"reason": reason,
+			"to": doc.email_id,
+			"template": template,
+			"subject": email["subject"],
+			# Rendered with what the candidate typed on the careers site: shown as HTML
+			# in the dialog, so it is sanitized.
+			"message": sanitize_html(email["message"]),
+		}
 	return result
 
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Button, call, Select, Spinner, Dialog, toast } from "frappe-ui";
+import { Button, call, Spinner, Dialog, toast } from "frappe-ui";
 import DialogBody from "../DialogBody.vue";
+import LinkCombobox from "../LinkCombobox.vue";
 import SettingsField from "../settings/SettingsField.vue";
 import { useCachedCall } from "../../data/call";
 import {
@@ -16,12 +17,6 @@ import { showError } from "../../data/notify";
 import { DocType } from "../../constants";
 import { canRead } from "../../data/boot";
 
-/**
- * Reject one candidate or many (the Candidate page's Reject, the Candidates list's bulk
- * action), the design's "Disqualify" dialog: a reason only the hiring team sees, and
- * the email the candidate gets (the reason's template, else the default rejection
- * email of Settings). "Reject only" sends nothing.
- */
 const props = defineProps<{
 	names: string[];
 	/** The candidate's name, when one is rejected: the title and the email preview. */
@@ -39,27 +34,23 @@ const single = computed(() => props.names.length === 1);
 const options = useCachedCall<RejectionOptions>(
 	GET_REJECTION_OPTIONS,
 	() => ({
-		...(single.value && reason.value ? { name: props.names[0], reason: reason.value } : {}),
+		...(reason.value ? { reason: reason.value } : {}),
+		...(single.value && reason.value ? { name: props.names[0] } : {}),
 	}),
 	() => open.value
 );
-const reasonOptions = computed(() =>
-	(options.data?.reasons ?? []).map((row) => ({ label: row.name, value: row.name }))
-);
-// The email the reason sends: its own template, else the default one.
-const template = computed(() => {
-	const row = options.data?.reasons.find((item) => item.name === reason.value);
-	return row?.email_template || options.data?.default_template || null;
-});
-// The preview of the reason now picked. A newer pick keeps the last answer until its
-// own arrives, so a preview for another reason is never shown.
-const preview = computed(() =>
-	options.data?.email && options.data.email.reason === reason.value ? options.data.email : null
-);
-const previewLoading = computed(
-	() => single.value && Boolean(reason.value) && !preview.value && !options.error
-);
+
+const answered = computed(() => (options.data?.reason ?? null) === reason.value);
+const template = computed(() => (answered.value ? options.data?.template ?? null : null));
+const preview = computed(() => (answered.value ? options.data?.email ?? null : null));
 const canEmail = computed(() => Boolean(options.data?.can_email));
+const emailLoading = computed(
+	() =>
+		Boolean(reason.value) &&
+		!options.error &&
+		(!answered.value ||
+			(single.value && canEmail.value && Boolean(template.value) && !preview.value))
+);
 const firstName = computed(() => props.applicantName?.split(" ")[0] ?? "");
 const title = computed(() =>
 	props.applicantName
@@ -118,15 +109,20 @@ async function reject(sendEmail: boolean) {
 			</div>
 			<div v-else class="flex flex-col gap-4">
 				<SettingsField label="Reason" description="Only your team sees this" required>
-					<Select
+					<LinkCombobox
 						v-model="reason"
-						:options="reasonOptions"
-						:placeholder="reasonOptions.length ? 'Pick a reason' : 'No reasons yet'"
+						:doctype="DocType.REJECTION_REASON"
+						:limit="5"
+						required
+						:actions="false"
+						:placeholder="
+							options.data?.has_reasons ? 'Pick a reason' : 'No reasons yet'
+						"
 						aria-label="Reason"
 					/>
 				</SettingsField>
 				<RouterLink
-					v-if="!reasonOptions.length && canRead(DocType.REJECTION_REASON)"
+					v-if="!options.data?.has_reasons && canRead(DocType.REJECTION_REASON)"
 					:to="{ name: 'RejectionReasons' }"
 					class="self-start text-sm text-ink-gray-8 underline"
 					@click="open = false"
@@ -142,6 +138,9 @@ async function reject(sendEmail: boolean) {
 							>Pick a reason to see the email.</span
 						>
 					</template>
+					<div v-else-if="emailLoading" class="flex h-16 items-center justify-center">
+						<Spinner class="size-4 text-ink-gray-5" aria-label="Loading the email" />
+					</div>
 					<template v-else-if="!canEmail">
 						<span class="text-sm text-ink-gray-6">
 							You cannot email candidates. Reject only leaves the email out.
@@ -153,9 +152,6 @@ async function reject(sendEmail: boolean) {
 							or on the reason.
 						</span>
 					</template>
-					<div v-else-if="previewLoading" class="flex h-16 items-center justify-center">
-						<Spinner class="size-4 text-ink-gray-5" aria-label="Loading the email" />
-					</div>
 					<template v-else-if="single && preview">
 						<span class="text-sm text-ink-gray-6">
 							To {{ preview.to || "no email address" }} · {{ preview.subject }}
@@ -191,7 +187,7 @@ async function reject(sendEmail: boolean) {
 					theme="red"
 					:label="emailLabel"
 					:disabled="
-						!reason || !template || !canEmail || previewLoading || Boolean(saving)
+						!reason || !template || !canEmail || emailLoading || Boolean(saving)
 					"
 					:loading="saving === 'email'"
 					@click="reject(true)"

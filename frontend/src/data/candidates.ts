@@ -234,15 +234,18 @@ export const GET_BULK_OPTIONS = API + "get_bulk_options";
 export const BULK_UPDATE = API + "bulk_update";
 /** POST `names`, `stage`, `scheduled_on`, `from_time`, `to_time`, `send_emails`. */
 export const BULK_SCHEDULE = API + "bulk_schedule";
-/** GET the rejection reasons, and with `name` and `reason` the email that candidate gets. */
+/** GET with `reason` its email template, and with `name` too the email that candidate gets. */
 export const GET_REJECTION_OPTIONS = API + "get_rejection_options";
 /** POST `names`, `reason`, `send_email`: status Rejected with the reason. */
 export const REJECT = API + "reject";
 
 export type RejectionOptions = {
-  reasons: { name: string; email_template: string | null }[];
-  /** Next Hire Settings' rejection email, for reasons without their own. */
-  default_template: string | null;
+  /** Any rejection reason exists; the picker searches them itself. */
+  has_reasons: boolean;
+  /** The reason this answer is for. */
+  reason: string | null;
+  /** The reason's email template, else Next Hire Settings' rejection email. */
+  template: string | null;
   /** The user may email candidates: the email preview and "Reject and email". */
   can_email: boolean;
   email: {
