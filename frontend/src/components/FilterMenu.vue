@@ -5,6 +5,7 @@ import {
 	Combobox,
 	DatePicker,
 	DateRangePicker,
+	DateTimePicker,
 	MultiSelect,
 	Popover,
 	Select,
@@ -287,6 +288,14 @@ function clear() {
 								placeholder="Pick a date"
 								class="w-full"
 								aria-label="Date"
+								@update:model-value="(value) => update(index, { value })"
+							/>
+							<DateTimePicker
+								v-else-if="controlOf(row) === 'datetime'"
+								:model-value="row.value"
+								placeholder="Pick a date and time"
+								class="w-full"
+								aria-label="Date and time"
 								@update:model-value="(value) => update(index, { value })"
 							/>
 							<TextInput

@@ -15,9 +15,17 @@ export type FilterField = {
   /**
    * The value control. The operator can override it: "is" picks set or not set,
    * "timespan" a period, "between" a date range, "in" and "not in" several values,
-   * and the tree operators one record. A "link" field searches `doctype`.
+   * and the tree operators one record. A "link" field searches `doctype`. A
+   * "datetime" field picks a date and a time, as Desk does.
    */
-  control: "text" | "number" | "select" | "combobox" | "link" | "date";
+  control:
+    | "text"
+    | "number"
+    | "select"
+    | "combobox"
+    | "link"
+    | "date"
+    | "datetime";
   options?: FilterOption[];
   /** The doctype a "link" field searches. */
   doctype?: string;
@@ -168,7 +176,12 @@ export function toFilterField(field: DocFilterField): FilterField {
   return {
     key: field.fieldname,
     label: field.label,
-    control: field.kind === "check" ? "select" : field.kind,
+    control:
+      field.kind === "check"
+        ? "select"
+        : field.fieldtype === "Datetime"
+        ? "datetime"
+        : field.kind,
     operators: field.operators.map((operator) => ({
       value: operator,
       label:

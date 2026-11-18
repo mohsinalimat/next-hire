@@ -698,11 +698,12 @@ UNFILTERABLE_FIELDS = ("_comments",)
 
 
 def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
-	"""The fields of `doctype` the Filter menu offers, as Desk's list filter does: the
-	standard fields, every field with a value (hidden ones too, as in Desk) on a
-	permission level the user can read, sorted by label, then the fields of each child
-	table as "Label (Table)". A child field's key is "Child Doctype.fieldname". `skip`
-	leaves out fields the page filters in its own controls."""
+	"""The fields of `doctype` the Filter menu offers: the standard fields, every visible
+	field with a value on a permission level the user can read, sorted by label, then the
+	visible fields of each child table as "Label (Table)". A child field's key is
+	"Child Doctype.fieldname". Unlike Desk, hidden fields are left out: a site hides
+	fields it replaced, and their labels repeat the visible ones. `skip` leaves out
+	fields the page filters in its own controls."""
 	meta = frappe.get_meta(doctype)
 	readable = meta.get_permlevel_access("read")
 	own, tables = [], []
@@ -719,6 +720,7 @@ def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 	for df in meta.fields:
 		if (
 			df.is_virtual
+			or df.hidden
 			or df.fieldname in skip
 			or df.fieldname in UNFILTERABLE_FIELDS
 			or df.permlevel not in readable
@@ -734,7 +736,7 @@ def filter_fields(doctype: str, skip: tuple = ()) -> list[dict]:
 		children = [
 			df
 			for df in frappe.get_meta(table.options).fields
-			if not df.is_virtual and df.fieldtype not in no_value_fields
+			if not df.is_virtual and not df.hidden and df.fieldtype not in no_value_fields
 		]
 		if table.fieldtype == "Table MultiSelect":
 			children = [df for df in children if df.fieldtype == "Link"][:1]
@@ -812,9 +814,10 @@ def _field_filter(field: dict, operator: str, value) -> list:
 
 
 def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
-	"""A date condition. The menu picks days, so on a Datetime field a day means the
-	whole day: "between" covers both days, "after" starts the next day, "on or before"
-	ends that day. A Date field compares the day as it is."""
+	"""A date condition. On a Datetime field the menu picks a date and a time, which is
+	compared as it is, as in Desk. A day without a time (a range, or an older link)
+	means the whole day: "between" covers both days, "after" starts the next day, "on
+	or before" ends that day. A Date field compares the day as it is."""
 	if operator == "between":
 		parts = value if isinstance(value, list | tuple) else str(value).split(",")
 		if len(parts) != 2 or not all(parts):
@@ -828,6 +831,8 @@ def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
 	day = getdate(value)
 	if fieldtype != "Datetime":
 		return [fieldname, operator, str(day)]
+	if len(str(value).strip()) > len("YYYY-MM-DD"):
+		return [fieldname, operator, str(get_datetime(value))]
 	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
 	return {
 		">": [fieldname, ">", end],

@@ -11,7 +11,7 @@ from frappe.utils import add_years, today
 
 from next_hire.api import candidate, candidates, jobs, records, sourcing
 from next_hire.constants import COMMENT, EMPLOYEE, JOB_APPLICANT, JOB_OPENING, STATUS_LOG
-from next_hire.utils import filter_fields, renamed_job
+from next_hire.utils import field_filters, filter_fields, renamed_job
 
 SOURCE_DOCTYPE = "Job Applicant Source"
 
@@ -143,6 +143,25 @@ class TestFilterFields(IntegrationTestCase):
 
 		self.assertNotIn("_comments", fields)
 		self.assertIn("name", fields)
+
+	def test_hidden_fields_are_not_offered(self):
+		df = frappe.get_meta(JOB_OPENING).get_field("description")
+		with patch.object(df, "hidden", 1):
+			fields = [field["fieldname"] for field in filter_fields(JOB_OPENING)]
+
+		self.assertNotIn("description", fields)
+		self.assertIn("job_title", fields)
+
+	def test_a_datetime_with_a_time_is_compared_as_desk_does(self):
+		self.assertEqual(
+			field_filters(JOB_OPENING, [["modified", "<=", "2024-09-20 00:00:00"]]),
+			[["modified", "<=", "2024-09-20 00:00:00"]],
+		)
+		# A day without a time, as older links send it, still means the whole day.
+		self.assertEqual(
+			field_filters(JOB_OPENING, [["modified", "<=", "2024-09-20"]]),
+			[["modified", "<=", "2024-09-20 23:59:59.999999"]],
+		)
 
 
 class TestRecordFormFields(IntegrationTestCase):
