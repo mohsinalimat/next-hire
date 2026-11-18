@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { placeLabel } from "../../../data/jobs";
 import { computed } from "vue";
-import { Badge, Button } from "frappe-ui";
+import { Badge, Button, Tooltip } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import { LAYOUT_TYPES } from "../../../data/jobForm";
 import type { Job } from "../utils/api";
@@ -90,15 +90,17 @@ const meta = computed(() =>
 						:key="index"
 						class="flex items-center justify-between gap-3 border-t border-outline-gray-1 py-2 first:border-t-0"
 					>
-						<span
-							class="min-w-0 truncate"
-							:class="
-								LAYOUT_TYPES.includes(question.fieldtype)
-									? 'text-sm font-medium text-ink-gray-9'
-									: 'text-base text-ink-gray-8'
-							"
-							>{{ question.label }}</span
-						>
+						<Tooltip :text="question.label" :hover-delay="300">
+							<span
+								class="min-w-0 truncate"
+								:class="
+									LAYOUT_TYPES.includes(question.fieldtype)
+										? 'text-sm font-medium text-ink-gray-9'
+										: 'text-base text-ink-gray-8'
+								"
+								>{{ question.label }}</span
+							>
+						</Tooltip>
 						<Badge
 							v-if="!LAYOUT_TYPES.includes(question.fieldtype)"
 							:theme="question.required ? 'amber' : 'gray'"
