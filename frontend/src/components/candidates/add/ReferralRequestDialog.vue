@@ -34,6 +34,7 @@ watch(open, (isOpen) => {
 const audience = useCachedCall<{ count: number; no_email: string[] }>(
 	SOURCING_API + "count_referral_recipients",
 	() => ({
+		job: props.context.job,
 		departments: JSON.stringify(departments.value),
 		employees: JSON.stringify(employees.value),
 	}),

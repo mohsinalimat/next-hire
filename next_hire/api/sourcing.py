@@ -326,12 +326,13 @@ def add_from_pool(
 
 @frappe.whitelist(methods=["GET"])
 def count_referral_recipients(
-	departments: str | list | None = None, employees: str | list | None = None
+	job: str, departments: str | list | None = None, employees: str | list | None = None
 ) -> dict:
-	"""How many people a referral request would email, and who of the picked cannot be
-	emailed (no email address)."""
+	"""How many people a referral request for `job` would email, and who of the picked
+	cannot be emailed (no email address). Needs what sending needs."""
+	frappe.has_permission(JOB_OPENING, "write", doc=job, throw=True)
 	frappe.has_permission(EMPLOYEE, "read", throw=True)
-	people = _referral_people(_list(departments), _list(employees))
+	people = _referral_people(_names(departments), _names(employees))
 	return {
 		"count": sum(1 for row in people if row.email),
 		"no_email": [row.employee_name for row in people if not row.email][:10],
@@ -359,7 +360,7 @@ def send_referral_request(
 	if not (message or "").strip():
 		frappe.throw(_("Write a message"))
 
-	people = [person for person in _referral_people(_list(departments), _list(employees)) if person.email]
+	people = [person for person in _referral_people(_names(departments), _names(employees)) if person.email]
 	if len(people) > MAX_REFERRAL_RECIPIENTS:
 		frappe.throw(_("Pick at most {0} people at a time").format(MAX_REFERRAL_RECIPIENTS))
 	recent = _recently_asked(job, [person.email for person in people])
@@ -608,7 +609,11 @@ def _pool_referrals(txt: str, in_job: set[str]) -> list[dict]:
 
 def _referral_people(departments: list[str], employees: list[str]) -> list[frappe._dict]:
 	"""Active Employees of the departments and the picked Employees, each once, with the
-	address to email: their user, else their company email, else their own."""
+	address to email: their user, else their company email, else their own.
+
+	Ignores user permissions, as the Employee picker does (`people.search_employees`):
+	HRMS limits an employee's user to their own Employee record, so an HR user would
+	otherwise reach only themselves. Callers check access first."""
 	if not departments and not employees:
 		return []
 	or_filters = []
@@ -616,7 +621,7 @@ def _referral_people(departments: list[str], employees: list[str]) -> list[frapp
 		or_filters.append(["department", "in", departments])
 	if employees:
 		or_filters.append(["name", "in", employees])
-	rows = frappe.get_list(
+	rows = frappe.get_all(
 		EMPLOYEE,
 		fields=["name", "employee_name", "user_id", "company_email", "personal_email"],
 		filters=[["status", "=", EMPLOYEE_ACTIVE]],
@@ -698,6 +703,12 @@ def _cell(value) -> str:
 def _error_text(error: Exception) -> str:
 	text = str(error) or error.__class__.__name__
 	return re.sub(r"<[^>]+>", "", text).strip()
+
+
+def _names(value) -> list[str]:
+	"""Record names from a JSON list: non-empty strings only, so a value cannot become a
+	filter condition or match the records with no department."""
+	return [item for item in _list(value) if isinstance(item, str) and item.strip()]
 
 
 def _list(value) -> list:
