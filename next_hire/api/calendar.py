@@ -17,6 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, formatdate, get_datetime, getdate, now_datetime
 
+from next_hire import interviews
 from next_hire.api.integrations import connected_calendars
 from next_hire.constants import (
 	APPOINTMENT_GROUP,
@@ -851,12 +852,7 @@ def cancel_interview(interview: str, reason: str) -> None:
 	check_interview_change(doc)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be cancelled"))
-	doc.status = INTERVIEW_CANCELLED
-	doc.save()
-	doc.add_comment("Info", _("Cancelled. Reason: {0}").format(reason.strip()))
-	name = _interview_event(doc.name)
-	if name:
-		frappe.delete_doc(EVENT, name, ignore_permissions=True)
+	interviews.cancel(doc, reason.strip())
 
 
 @frappe.whitelist(methods=["POST"])

@@ -545,6 +545,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		@done="
 			() => {
 				candidate.reload();
+				interviews.reload();
 				activityKey++;
 			}
 		"
