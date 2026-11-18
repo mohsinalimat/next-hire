@@ -30,8 +30,6 @@ function isLink(line: string): boolean {
 	return line.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(line);
 }
 
-// The resume link and the assignment links are listed with the files. An assignment
-// link to an attached file marks that file's row, instead of a second row.
 const rows = computed<Row[]>(() => {
 	const data = documents.data;
 	if (!data) return [];
@@ -63,16 +61,6 @@ const rows = computed<Row[]>(() => {
 				link: true,
 			})
 		);
-	if (data.resume_link)
-		rows.push({
-			name: "resume_link",
-			label: data.resume_link,
-			url: data.resume_link,
-			type: "Link",
-			added: null,
-			size: null,
-			link: true,
-		});
 	return rows;
 });
 
@@ -98,7 +86,7 @@ const TYPE_THEMES: Record<string, "blue" | "green" | "gray"> = {
 			:error="documents.error?.message"
 			:skeleton-rows="3"
 			empty-title="No documents"
-			empty-description="Files attached to the candidate, the resume link and the assignment links show here."
+			empty-description="Files attached to the candidate and the assignment links show here."
 		>
 			<template #cell="{ column, row }">
 				<span v-if="column.key === 'name'" class="flex min-w-0 items-center gap-2">

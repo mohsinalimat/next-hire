@@ -279,7 +279,6 @@ export type Document = {
 };
 
 export type Documents = {
-  resume_link: string | null;
   assignment_links: string[];
   rows: Document[];
 };

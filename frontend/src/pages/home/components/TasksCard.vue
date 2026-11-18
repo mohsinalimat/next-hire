@@ -21,7 +21,13 @@ const canLoadMore = computed(
 );
 const loadingMore = computed(() => tasks.fetching && limit.value > shown.value);
 function loadMore() {
+	if (!canLoadMore.value || tasks.fetching) return;
 	limit.value = Math.min(limit.value + TASKS_PAGE, MAX_TASKS);
+}
+
+function onScroll(event: Event) {
+	const list = event.target as HTMLElement;
+	if (list.scrollHeight - list.scrollTop - list.clientHeight < 40) loadMore();
 }
 
 const deskList = `${DESK_ROUTE}/todo?${new URLSearchParams({
@@ -120,7 +126,7 @@ async function addTask() {
 			description="ToDos assigned to you will show here."
 		>
 			<template #skeleton><SkeletonList :rows="4" lead="icon" /></template>
-			<div class="flex flex-col">
+			<div class="flex max-h-80 flex-col overflow-y-auto" @scroll.passive="onScroll">
 				<div
 					v-for="task in tasks.data?.rows"
 					:key="task.name"

@@ -318,17 +318,14 @@ def _empty_forms(types: set[str]) -> list[str]:
 
 @frappe.whitelist(methods=["GET"])
 def get_documents(name: str) -> dict:
-	"""Files attached to the candidate, newest first, the resume link and the
-	assignment links.
+	"""Files attached to the candidate, newest first, and the assignment links.
 
 	Reads File without its doctype permissions, the same as the Desk form sidebar
 	(`frappe.desk.form.load.get_attachments`): attachments follow the permission of
 	the document they are attached to, which `_check_applicant` checked.
 	"""
 	_check_applicant(name)
-	resume = frappe.db.get_value(
-		JOB_APPLICANT, name, ["resume_attachment", "resume_link", *ASSIGNMENT_FIELDS], as_dict=True
-	)
+	resume = frappe.db.get_value(JOB_APPLICANT, name, ["resume_attachment", *ASSIGNMENT_FIELDS], as_dict=True)
 	files = frappe.get_all(
 		FILE,
 		fields=["name", "file_name", "file_url", "file_size", "is_private", "creation", "owner"],
@@ -337,7 +334,6 @@ def get_documents(name: str) -> dict:
 		limit=MAX_DOCUMENTS,
 	)
 	return {
-		"resume_link": resume.resume_link or None,
 		"assignment_links": _assignment(resume)["links"],
 		"rows": [
 			{
