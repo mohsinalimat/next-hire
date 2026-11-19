@@ -94,7 +94,7 @@ function meta(card: LibrarySkill): string {
 				:class="
 					picked.has(card.skill)
 						? 'border-outline-gray-4 bg-surface-gray-1'
-						: 'border-outline-gray-1 hover:border-outline-gray-2'
+						: 'border-outline-gray-2 hover:border-outline-gray-3'
 				"
 			>
 				<Checkbox

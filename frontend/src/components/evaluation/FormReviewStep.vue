@@ -23,7 +23,7 @@ function remove(skill: string, question: string) {
 <template>
 	<div class="flex flex-col gap-4">
 		<dl
-			class="grid grid-cols-3 divide-x divide-outline-gray-1 rounded-4 border border-outline-gray-1"
+			class="grid grid-cols-3 divide-x divide-outline-gray-2 rounded-4 border border-outline-gray-3"
 		>
 			<div class="flex flex-col gap-0.5 px-4 py-3">
 				<dt class="text-sm text-ink-gray-6">Skills</dt>
@@ -44,7 +44,7 @@ function remove(skill: string, question: string) {
 		<section
 			v-for="row in skills"
 			:key="row.skill"
-			class="flex flex-col gap-2 rounded-4 border border-outline-gray-1 p-3"
+			class="flex flex-col gap-2 rounded-4 border border-outline-gray-2 p-3"
 		>
 			<div class="flex items-center gap-2">
 				<span class="text-base font-medium text-ink-gray-9">{{ row.skill }}</span>
