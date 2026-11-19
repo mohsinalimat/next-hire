@@ -1,5 +1,5 @@
 import { cachedAt, useCachedCall } from "../../../data/call";
-import { isoDate } from "../../../data/format";
+import { isoDate, parseDate, siteToday } from "../../../data/format";
 
 const API = "next_hire.api.dashboard.";
 
@@ -109,7 +109,7 @@ export function fetchedAt(
 }
 
 export function periodFromDays(days: number): Period {
-  const to = new Date();
+  const to = parseDate(siteToday());
   const from = new Date(to);
   from.setDate(to.getDate() - (days - 1));
   return { from_date: isoDate(from), to_date: isoDate(to) };

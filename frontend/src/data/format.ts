@@ -57,7 +57,7 @@ export function siteToday(): string {
 /** Whole days from the date to today. Negative for a future date. */
 export function daysAgo(value: string): number {
   const start = parseDate(value.slice(0, 10)).getTime();
-  const today = parseDate(isoDate(new Date())).getTime();
+  const today = parseDate(siteToday()).getTime();
   return Math.round((today - start) / DAY_MS);
 }
 

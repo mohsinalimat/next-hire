@@ -12,7 +12,7 @@ import { DocType } from "../../../constants";
 import { canRead } from "../../../data/boot";
 import { candidateRoute } from "../../../data/candidates";
 import { interviewRoute } from "../../../data/interviews";
-import { isoDate, longDate, plural, timeRange } from "../../../data/format";
+import { longDate, plural, siteNow, siteToday, timeRange } from "../../../data/format";
 import { typeColor } from "../../../data/typeColors";
 
 const MAX_PANEL_AVATARS = 3;
@@ -61,7 +61,7 @@ function feedbackRoute(applicant: string) {
 }
 const outOfOffice = showOutOfOffice ? useHomeCall<OutOfOffice>("get_out_of_office") : null;
 
-const today = isoDate(new Date());
+const today = siteToday();
 const title = computed(() => longDate(when.value === "day" ? day.value : today));
 
 // The month the mini calendar moved to, so a shared link shows the same month.
@@ -80,7 +80,10 @@ const selectedDay = computed({
 
 const nextName = computed(() => {
 	if (when.value !== "today") return null;
-	const now = new Date().toTimeString().slice(0, 5);
+	const { minutes } = siteNow();
+	const now = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(
+		minutes % 60
+	).padStart(2, "0")}`;
 	return interviews.data?.rows.find((row) => !row.to_time || row.to_time >= now)?.name ?? null;
 });
 </script>
