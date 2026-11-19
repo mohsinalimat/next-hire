@@ -1,10 +1,13 @@
 # Run on a test site:
 #   bench --site <test-site> run-tests --module next_hire.tests.test_calendar_push
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from next_hire.constants import EVENT
+from next_hire.api import calendar
+from next_hire.constants import EVENT, GOOGLE_CALENDAR
 from next_hire.integrations import calendar_push
 from next_hire.tests.test_invite_replies import candidate, make_event
 
@@ -60,3 +63,45 @@ class TestCalendarPush(IntegrationTestCase):
 		frappe.db.set_value(EVENT, self.event.name, "sync_with_google_calendar", 0, update_modified=False)
 		calendar_push.release_push(frappe.get_doc(EVENT, self.event.name))
 		self.assertEqual(frappe.db.get_value(EVENT, self.event.name, "sync_with_google_calendar"), 0)
+
+
+class TestInsertInGoogle(IntegrationTestCase):
+	def setUp(self):
+		self.calendar = frappe.get_doc(
+			{
+				"doctype": GOOGLE_CALENDAR,
+				"user": "Administrator",
+				"calendar_name": "nh-test-insert",
+				"enable": 1,
+				"push_to_google_calendar": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.delete_doc, GOOGLE_CALENDAR, self.calendar.name, force=True)
+
+	def event(self, **values):
+		return make_event(
+			"nh-int-insert",
+			[candidate()],
+			google_calendar=self.calendar.name,
+			google_calendar_id="primary",
+			sync_with_google_calendar=1,
+			**values,
+		)
+
+	def test_event_made_without_invites_is_inserted(self):
+		# frappe_appointment marks every saved Event as pulled from Google, so Frappe's
+		# update hook does not insert one whose sync is turned on later.
+		event = frappe.get_doc(EVENT, self.event(pulled_from_google_calendar=1).name)
+		seen = {}
+
+		def insert(doc):
+			seen["pulled"] = doc.pulled_from_google_calendar
+			frappe.db.set_value(EVENT, doc.name, "google_calendar_event_id", "nh-new-id")
+
+		with patch(
+			"frappe.integrations.doctype.google_calendar.google_calendar.insert_event_in_google_calendar",
+			side_effect=insert,
+		):
+			calendar._insert_in_google(event)
+		self.assertEqual(seen["pulled"], 0)
+		self.assertEqual(event.google_calendar_event_id, "nh-new-id")

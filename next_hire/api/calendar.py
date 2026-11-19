@@ -835,8 +835,10 @@ def reschedule_interview(
 	)
 	notify = bool(cint(notify))
 	event = _sync_event(doc, meeting_type, location, notify, notify=notify)
-	# Google sends the update for a synced Event, and frappe_appointment for a booked one.
-	if notify and not (event and (event.sync_with_google_calendar or frappe_appointment.is_booked(event))):
+	# Google sends the update for an Event in Google, and frappe_appointment for a booked one.
+	if notify and not (
+		event and (event.get("google_calendar_event_id") or frappe_appointment.is_booked(event))
+	):
 		_email_new_time(doc, before, after, note)
 	return {"interview": doc.name, "date": str(doc.scheduled_on)}
 
@@ -940,6 +942,8 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 			"ends_on": datetime.combine(day, as_time(doc.to_time)),
 			"reference_doctype": INTERVIEW,
 			"reference_docname": doc.name,
+			# Frappe's morning digest would email the scheduler about each interview again.
+			"send_reminder": 0,
 		}
 	)
 	# No meeting type is "Not set": the place is cleared.
@@ -980,7 +984,22 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 		_save_quietly(event)
 	else:
 		event.save()
+		if invite and calendar and not frappe.db.get_value(EVENT, event.name, "google_calendar_event_id"):
+			_insert_in_google(event)
 	return event
+
+
+def _insert_in_google(event) -> None:
+	"""Send Google an Event that was made without invites. Frappe's update hook inserts
+	such an Event once its sync is on, but not one marked as pulled from Google, and
+	frappe_appointment marks every Event it saves so."""
+	from frappe.integrations.doctype.google_calendar.google_calendar import (
+		insert_event_in_google_calendar,
+	)
+
+	event.pulled_from_google_calendar = 0
+	insert_event_in_google_calendar(event)
+	event.google_calendar_event_id = frappe.db.get_value(EVENT, event.name, "google_calendar_event_id")
 
 
 def _save_quietly(event) -> None:
