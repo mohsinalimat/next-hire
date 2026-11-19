@@ -233,10 +233,10 @@ def read_spreadsheet(file_url: str) -> dict:
 	elif extension in ("xlsx", "xls"):
 		from frappe.utils.xlsxutils import read_xls_file_from_attached_file, read_xlsx_file_from_attached_file
 
-		reader = (
-			read_xlsx_file_from_attached_file if extension == "xlsx" else read_xls_file_from_attached_file
-		)
-		table = reader(fcontent=content)
+		if extension == "xlsx":
+			table = read_xlsx_file_from_attached_file(fcontent=content)
+		else:
+			table = read_xls_file_from_attached_file(content)
 	else:
 		frappe.throw(_("Upload a CSV or Excel file"))
 	table = [[_cell(value) for value in line] for line in table]
