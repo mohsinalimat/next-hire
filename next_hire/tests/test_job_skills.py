@@ -1,0 +1,235 @@
+# Run every test in this file, on a test site:
+#   bench --site <test-site> run-tests --module next_hire.tests.test_job_skills
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from next_hire import resume, setup
+from next_hire.api import calendar, candidate, candidates, home
+from next_hire.constants import (
+	DESIGNATION_SKILL,
+	INTERVIEW,
+	INTERVIEW_UNDECIDED,
+	JOB_OPENING,
+	JOB_OPENING_STAGE,
+	REQUIRED_SKILLS_FIELD,
+)
+from next_hire.matching import designation_skills, job_skills, skill_match
+from next_hire.pipeline import fill_required_skills
+from next_hire.settings import closed_statuses
+
+
+def _job_with_designation_skills() -> tuple[str, str] | None:
+	"""A job whose designation has skills, and that designation."""
+	for job, designation in frappe.get_all(
+		JOB_OPENING, filters={"designation": ("is", "set")}, fields=["name", "designation"], as_list=True
+	):
+		if designation_skills(designation):
+			return job, designation
+	return None
+
+
+class TestRequiredSkills(IntegrationTestCase):
+	def test_a_new_job_starts_with_its_designations_skills(self):
+		doc = frappe.new_doc(JOB_OPENING)
+		doc.designation = "Any"
+		with patch("next_hire.matching.designation_skills", return_value=["Python", "SQL"]):
+			fill_required_skills(doc)
+		self.assertEqual([row.skill for row in doc.get(REQUIRED_SKILLS_FIELD)], ["Python", "SQL"])
+
+	def test_a_new_job_keeps_the_skills_it_was_given(self):
+		doc = frappe.new_doc(JOB_OPENING)
+		doc.designation = "Any"
+		doc.set(REQUIRED_SKILLS_FIELD, [{"skill": "Go"}])
+		with patch("next_hire.matching.designation_skills", return_value=["Python"]):
+			fill_required_skills(doc)
+		self.assertEqual([row.skill for row in doc.get(REQUIRED_SKILLS_FIELD)], ["Go"])
+
+	def _changed_designation(self, skills: list[str]):
+		"""A saved job moved from designation "Old" to "New", holding `skills`."""
+		job = frappe.db.get_value(JOB_OPENING, {}, "name")
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		before = frappe.get_doc(JOB_OPENING, job)
+		before.designation = "Old"
+		doc = frappe.get_doc(JOB_OPENING, job)
+		doc.designation = "New"
+		doc.set(REQUIRED_SKILLS_FIELD, [{"skill": skill} for skill in skills])
+		doc.get_doc_before_save = lambda: before
+		return doc
+
+	def test_untouched_skills_follow_a_new_designation(self):
+		doc = self._changed_designation(["Python"])
+		skills = {"Old": ["Python"], "New": ["Java", "Spring"]}
+		with patch("next_hire.matching.designation_skills", side_effect=skills.get):
+			fill_required_skills(doc)
+		self.assertEqual([row.skill for row in doc.get(REQUIRED_SKILLS_FIELD)], ["Java", "Spring"])
+
+	def test_skills_hr_changed_are_kept_on_a_new_designation(self):
+		doc = self._changed_designation(["Python", "Docker"])
+		skills = {"Old": ["Python"], "New": ["Java"]}
+		with patch("next_hire.matching.designation_skills", side_effect=skills.get):
+			fill_required_skills(doc)
+		self.assertEqual([row.skill for row in doc.get(REQUIRED_SKILLS_FIELD)], ["Python", "Docker"])
+
+	def test_the_backfill_fills_empty_jobs_once(self):
+		found = _job_with_designation_skills()
+		if not found:
+			self.skipTest("No job whose designation has skills")
+		job, designation = found
+		frappe.db.delete(
+			DESIGNATION_SKILL,
+			{"parent": job, "parenttype": JOB_OPENING, "parentfield": REQUIRED_SKILLS_FIELD},
+		)
+		setup.fill_required_skills()
+		self.assertEqual(job_skills(job), designation_skills(designation))
+		# Run again, it adds nothing: the job has skills now.
+		setup.fill_required_skills()
+		self.assertEqual(job_skills(job), designation_skills(designation))
+
+
+class TestSkillMatch(IntegrationTestCase):
+	def test_a_candidate_is_matched_on_the_jobs_skills(self):
+		applicant = frappe._dict(name="x", job_title="J", designation="D")
+		with (
+			patch("next_hire.matching.job_skills", return_value=["Python", "Go"]),
+			patch("next_hire.matching.designation_skills", return_value=["Java"]),
+			patch("next_hire.resume.applicant_skills", return_value=["python"]),
+		):
+			result = skill_match(applicant)
+		self.assertEqual(result["score"], 50)
+		self.assertEqual((result["matched"], result["missing"]), (["Python"], ["Go"]))
+
+	def test_a_job_without_skills_gives_no_score(self):
+		applicant = frappe._dict(name="x", job_title="J", designation="D")
+		with (
+			patch("next_hire.matching.job_skills", return_value=[]),
+			patch("next_hire.matching.designation_skills", return_value=["Java"]),
+		):
+			self.assertIsNone(skill_match(applicant))
+
+	def test_a_candidate_without_a_job_is_matched_on_their_designation(self):
+		applicant = frappe._dict(name="x", job_title=None, designation="D")
+		with (
+			patch("next_hire.matching.designation_skills", return_value=["Java"]),
+			patch("next_hire.resume.applicant_skills", return_value=["Java"]),
+		):
+			self.assertEqual(skill_match(applicant)["score"], 100)
+
+
+class TestRematch(IntegrationTestCase):
+	def test_a_run_stops_when_a_newer_one_was_asked_for(self):
+		key = resume._rematch_key("NH Test Job")
+		frappe.cache.set_value(key, "newer")
+		try:
+			with (
+				patch(
+					"next_hire.resume.frappe.get_all",
+					return_value=[
+						frappe._dict(name="A", creation="2026-01-02"),
+						frappe._dict(name="B", creation="2026-01-01"),
+					],
+				),
+				patch("next_hire.resume.process_applicant") as process,
+			):
+				resume.rematch_job("NH Test Job", revision="older")
+				process.assert_not_called()
+				resume.rematch_job("NH Test Job", revision="newer")
+				self.assertEqual(process.call_count, 2)
+		finally:
+			frappe.cache.delete_value(key)
+
+	def test_an_active_only_run_leaves_out_accepted_and_rejected_candidates(self):
+		with (
+			patch("next_hire.resume.frappe.get_all", return_value=[]) as get_all,
+			patch("next_hire.resume.process_applicant"),
+		):
+			resume.rematch_job("NH Test Job", active_only=True)
+		self.assertEqual(
+			get_all.call_args.kwargs["filters"],
+			{"job_title": "NH Test Job", "status": ("not in", closed_statuses())},
+		)
+
+	def test_install_scores_only_the_active_candidates_of_open_jobs(self):
+		with (
+			patch("next_hire.resume.frappe.get_all", return_value=["Open Job"]) as get_all,
+			patch("next_hire.resume.enqueue_rematch") as enqueue,
+		):
+			resume.enqueue_rematch_active()
+		self.assertEqual(get_all.call_args.kwargs["filters"], {"status": "Open"})
+		enqueue.assert_called_once_with("Open Job", active_only=True)
+
+
+class TestReminders(IntegrationTestCase):
+	def test_nobody_reminds_themselves_about_feedback(self):
+		with patch("next_hire.api.home.frappe.has_permission", return_value=True):
+			with self.assertRaises(frappe.ValidationError):
+				home.remind_feedback("Any interview", frappe.session.user)
+
+	def test_the_panel_reminder_leaves_out_the_sender(self):
+		interview = frappe._dict(
+			name="X",
+			docstatus=0,
+			status=next(iter(INTERVIEW_UNDECIDED)),
+			interview_details=[frappe._dict(interviewer=frappe.session.user)],
+		)
+		with (
+			patch("next_hire.api.calendar.frappe.has_permission", return_value=True),
+			patch("next_hire.api.calendar.frappe.db.get_single_value", return_value="Template"),
+			patch("next_hire.api.calendar.frappe.get_doc", return_value=interview),
+			patch("next_hire.api.calendar.send_template") as send,
+		):
+			with self.assertRaises(frappe.ValidationError):
+				calendar.remind_panel(INTERVIEW)
+		send.assert_not_called()
+
+
+class TestCandidateLists(IntegrationTestCase):
+	def test_name_pages_follow_the_list_order(self):
+		rows = [row["name"] for row in candidates.get_candidates(limit=10)["rows"]]
+		if len(rows) < 4:
+			self.skipTest("Too few candidates on this site")
+		first = [row.name for row in candidates.get_candidate_names(start=0, limit=2)]
+		second = [row.name for row in candidates.get_candidate_names(start=2, limit=2)]
+		self.assertEqual(first + second, rows[:4])
+
+	def test_an_unknown_sort_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			candidates.get_candidate_names(sort="creation; drop table x")
+
+	def test_the_first_stage_and_interview_stages_have_their_kind(self):
+		job = frappe.db.get_value(
+			JOB_OPENING_STAGE, {"parenttype": JOB_OPENING, "parentfield": "custom_nh_stages"}, "parent"
+		)
+		if not job:
+			self.skipTest("No job with stages on this site")
+		stages = frappe.get_all(
+			JOB_OPENING_STAGE,
+			filters={"parent": job, "parenttype": JOB_OPENING, "parentfield": "custom_nh_stages"},
+			fields=["stage", "interview_type"],
+			order_by="idx asc",
+		)
+		kinds = candidates._stage_kinds({job})
+		self.assertEqual(kinds[(job, stages[0].stage)], "first")
+		for row in stages[1:]:
+			self.assertEqual(kinds[(job, row.stage)], "interview" if row.interview_type else "step")
+
+
+class TestEditedFeedback(IntegrationTestCase):
+	def test_an_edit_keeps_the_first_submit_date(self):
+		# C amends B, which amends A: C was first submitted when A was.
+		older = {
+			"A": frappe._dict(name="A", creation="2026-10-01", amended_from=None),
+			"B": frappe._dict(name="B", creation="2026-10-02", amended_from="A"),
+		}
+
+		def get_all(*args, **kwargs):
+			return [older[name] for name in kwargs["filters"]["name"][1] if name in older]
+
+		with patch("next_hire.api.candidate.frappe.get_all", side_effect=get_all):
+			first = candidate._first_submitted(
+				[frappe._dict(name="C", amended_from="B"), frappe._dict(name="D", amended_from=None)]
+			)
+		self.assertEqual(first, {"C": "2026-10-01"})

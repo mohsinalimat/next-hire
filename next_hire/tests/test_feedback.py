@@ -1,0 +1,274 @@
+# Run every test in this file, on a test site (the tests create users and records):
+#   bench --site <test-site> run-tests --module next_hire.tests.test_feedback
+
+import json
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
+
+from next_hire import feedback
+from next_hire.constants import (
+	COMMUNICATION,
+	HR_SETTINGS,
+	INTERVIEW,
+	INTERVIEW_DETAIL,
+	INTERVIEW_FEEDBACK,
+	INTERVIEW_PENDING,
+	JOB_APPLICANT,
+	USER,
+)
+
+TEMPLATE = "nh-test-feedback-reminder"
+# A fixed "now", so an interview's end is always on the same day as the run.
+NOW = datetime(2026, 11, 3, 15, 0)
+OWNER = "nh-feedback-owner@example.com"
+ALICE = "nh-feedback-alice@example.com"
+BOB = "nh-feedback-bob@example.com"
+CAROL = "nh-feedback-carol@example.com"
+
+
+def make_user(email: str, enabled: int = 1) -> str:
+	if not frappe.db.exists(USER, email):
+		frappe.get_doc(
+			{"doctype": USER, "email": email, "first_name": email.split("@")[0], "send_welcome_email": 0}
+		).insert(ignore_permissions=True)
+	frappe.db.set_value(USER, email, "enabled", enabled)
+	return email
+
+
+def stamp(doc, created: datetime | None = None):
+	"""Write the row without its doc events: other apps' hooks need data these tests
+	do not care about. The test transaction rolls the row back."""
+	doc.creation = doc.modified = created or now_datetime()
+	doc.owner = doc.modified_by = frappe.session.user
+	doc.db_insert()
+	return doc
+
+
+def make_interview(day, to_time: str | None, panel: list[str], **values) -> str:
+	doc = frappe.new_doc(INTERVIEW)
+	doc.update(
+		{
+			"name": f"nh-test-{frappe.generate_hash(length=8)}",
+			"scheduled_on": day,
+			"from_time": "09:00:00",
+			"to_time": to_time,
+			"status": INTERVIEW_PENDING,
+			**values,
+		}
+	)
+	stamp(doc)
+	for idx, interviewer in enumerate(panel, start=1):
+		row = frappe.new_doc(INTERVIEW_DETAIL, parent_doc=doc, parentfield="interview_details")
+		row.update({"name": frappe.generate_hash(length=10), "idx": idx, "interviewer": interviewer})
+		stamp(row)
+	return doc.name
+
+
+def make_feedback(interview: str, interviewer: str, created: datetime, **values) -> str:
+	doc = frappe.new_doc(INTERVIEW_FEEDBACK)
+	doc.update(
+		{
+			"name": f"nh-test-{frappe.generate_hash(length=8)}",
+			"interview": interview,
+			"interviewer": interviewer,
+			"result": "Cleared",
+			"custom_nh_recommendation": "Yes",
+			"docstatus": 1,
+			**values,
+		}
+	)
+	stamp(doc, created)
+	return doc.name
+
+
+def make_applicant(owner: str | None) -> str:
+	doc = frappe.new_doc(JOB_APPLICANT)
+	doc.update(
+		{
+			"name": f"nh-test-{frappe.generate_hash(length=8)}",
+			"applicant_name": "Jake Ryan",
+			"email_id": "nh-feedback-jake@example.com",
+		}
+	)
+	stamp(doc)
+	# `_assign` is a standard column, not a field of the doctype.
+	frappe.db.set_value(JOB_APPLICANT, doc.name, "_assign", json.dumps([owner] if owner else []))
+	return doc.name
+
+
+def remind_log(interview: str, email: str):
+	"""A reminder sent with the template in the last day, as `send_template` logs it."""
+	doc = frappe.new_doc(COMMUNICATION)
+	doc.update(
+		{
+			"name": frappe.generate_hash(length=10),
+			"subject": "Feedback reminder",
+			"communication_medium": "Email",
+			"communication_type": "Communication",
+			"sent_or_received": "Sent",
+			"recipients": email,
+			"reference_doctype": INTERVIEW,
+			"reference_name": interview,
+			"email_template": TEMPLATE,
+		}
+	)
+	stamp(doc)
+
+
+class TestFeedbackReminders(IntegrationTestCase):
+	def setUp(self):
+		for email in (ALICE, BOB):
+			make_user(email)
+		make_user(CAROL, enabled=0)
+
+	def due(self) -> dict[str, list[str]]:
+		return feedback.due_reminders(NOW, TEMPLATE)
+
+	def test_reminds_the_panel_of_an_interview_that_ended_over_an_hour_ago(self):
+		interview = make_interview(NOW.date(), "13:30:00", [ALICE, BOB])
+		self.assertEqual(sorted(self.due()[interview]), [ALICE, BOB])
+
+	def test_waits_an_hour_after_the_interview_ends(self):
+		just_ended = make_interview(NOW.date(), "14:30:00", [ALICE])
+		still_on = make_interview(NOW.date(), "16:00:00", [ALICE])
+		no_end_time = make_interview(NOW.date(), None, [ALICE])
+		due = self.due()
+		self.assertNotIn(just_ended, due)
+		self.assertNotIn(still_on, due)
+		# Without an end time, the interview counts as ended once its day is over.
+		self.assertNotIn(no_end_time, due)
+
+	def test_an_interview_of_an_earlier_day_is_due(self):
+		interview = make_interview(NOW.date() - timedelta(days=1), "18:00:00", [ALICE])
+		self.assertEqual(self.due()[interview], [ALICE])
+
+	def test_only_pending_draft_interviews_of_the_last_days(self):
+		old = make_interview(NOW.date() - timedelta(days=feedback.REMIND_DAYS + 1), "10:00:00", [ALICE])
+		reviewed = make_interview(NOW.date(), "10:00:00", [ALICE], status="Under Review")
+		decided = make_interview(NOW.date(), "10:00:00", [ALICE], status="Cleared")
+		submitted = make_interview(NOW.date(), "10:00:00", [ALICE], docstatus=1)
+		due = self.due()
+		for interview in (old, reviewed, decided, submitted):
+			self.assertNotIn(interview, due)
+
+	def test_leaves_out_who_submitted_is_disabled_or_was_reminded(self):
+		interview = make_interview(NOW.date(), "10:00:00", [ALICE, BOB, CAROL])
+		make_feedback(interview, ALICE, NOW)
+		self.assertEqual(self.due()[interview], [BOB])
+		remind_log(interview, BOB)
+		self.assertNotIn(interview, self.due())
+
+	def test_a_failed_send_leaves_no_record_and_does_not_stop_the_others(self):
+		broken = make_interview(NOW.date(), "10:00:00", [ALICE])
+		working = make_interview(NOW.date(), "10:00:00", [BOB])
+
+		def send(template, emails, context, doctype, name, check_permission=True):
+			# What send_template writes first, before the email is queued.
+			remind_log(name, emails[0])
+			if name == broken:
+				raise frappe.OutgoingEmailError("SMTP is down")
+
+		frappe.db.set_single_value(HR_SETTINGS, "feedback_reminder_notification_template", TEMPLATE)
+		frappe.db.set_single_value(HR_SETTINGS, "send_interview_feedback_reminder", 1)
+		with (
+			patch("next_hire.feedback.now_datetime", return_value=NOW),
+			patch("next_hire.feedback.send_template", side_effect=send),
+			patch("next_hire.feedback.frappe.log_error"),
+		):
+			feedback.send_feedback_reminders()
+		logged = lambda name: frappe.db.exists(  # noqa: E731
+			COMMUNICATION, {"reference_name": name, "email_template": TEMPLATE}
+		)
+		# The failed one can be tried again on the next run; the other one was sent.
+		self.assertFalse(logged(broken))
+		self.assertTrue(logged(working))
+
+	def test_follows_the_hr_settings_switch(self):
+		interview = make_interview(NOW.date(), "10:00:00", [ALICE])
+		frappe.db.set_single_value(HR_SETTINGS, "feedback_reminder_notification_template", TEMPLATE)
+		with (
+			patch("next_hire.feedback.now_datetime", return_value=NOW),
+			patch("next_hire.feedback.send_template") as send,
+		):
+			frappe.db.set_single_value(HR_SETTINGS, "send_interview_feedback_reminder", 0)
+			feedback.send_feedback_reminders()
+			send.assert_not_called()
+
+			frappe.db.set_single_value(HR_SETTINGS, "send_interview_feedback_reminder", 1)
+			feedback.send_feedback_reminders()
+		sent = {call.args[4]: call.args[1] for call in send.call_args_list}
+		self.assertEqual(sent[interview], [ALICE])
+
+
+class TestFeedbackAlerts(IntegrationTestCase):
+	def setUp(self):
+		for email in (OWNER, ALICE, BOB):
+			make_user(email)
+		self.applicant = make_applicant(OWNER)
+		self.interview = make_interview(
+			NOW.date(), "10:00:00", [ALICE, BOB], job_applicant=self.applicant, interview_type=None
+		)
+
+	def alerts(self, feedback_name: str) -> list[dict]:
+		with patch("next_hire.feedback.frappe.sendmail") as sendmail:
+			feedback.send_feedback_alerts(feedback_name)
+		return [call.kwargs for call in sendmail.call_args_list]
+
+	def test_nothing_until_the_whole_panel_is_in(self):
+		first = make_feedback(self.interview, ALICE, NOW)
+		self.assertEqual(self.alerts(first), [])
+
+	def test_owner_gets_one_email_with_every_recommendation(self):
+		make_feedback(self.interview, ALICE, NOW, custom_nh_recommendation="Yes")
+		last = make_feedback(
+			self.interview, BOB, NOW + timedelta(seconds=1), custom_nh_recommendation="Strong no"
+		)
+		(mail,) = self.alerts(last)
+		self.assertEqual(mail["recipients"], [OWNER])
+		self.assertIn("All feedback is in", mail["subject"])
+		self.assertIn("nh-feedback-alice: Yes", mail["message"])
+		self.assertIn("nh-feedback-bob: Strong no", mail["message"])
+
+	def test_an_owner_who_submitted_last_still_gets_it(self):
+		frappe.db.set_value(JOB_APPLICANT, self.applicant, "_assign", json.dumps([BOB]))
+		make_feedback(self.interview, ALICE, NOW)
+		last = make_feedback(self.interview, BOB, NOW + timedelta(seconds=1))
+		(mail,) = self.alerts(last)
+		self.assertEqual(mail["recipients"], [BOB])
+
+	def test_all_feedback_is_in_goes_out_once(self):
+		# The last two panelists submit at once: both jobs see the whole panel in.
+		alice = make_feedback(self.interview, ALICE, NOW)
+		bob = make_feedback(self.interview, BOB, NOW + timedelta(seconds=1))
+		(mail,) = self.alerts(bob)
+		self.assertIn("All feedback is in", mail["subject"])
+		self.assertEqual(self.alerts(alice), [])
+		note = frappe.db.get_value(
+			"Comment", {"reference_doctype": INTERVIEW, "reference_name": self.interview}, "content"
+		)
+		self.assertEqual(note, f"{feedback.ALERT_NOTE} {OWNER}")
+
+	def test_a_draft_submitted_last_still_sends_the_alert(self):
+		# Alice drafted first and submitted after Bob: her job is the one that sees all in.
+		alice = make_feedback(self.interview, ALICE, NOW - timedelta(hours=1))
+		frappe.db.set_value(INTERVIEW_FEEDBACK, alice, "docstatus", 0)
+		bob = make_feedback(self.interview, BOB, NOW)
+		self.assertEqual(self.alerts(bob), [])
+		frappe.db.set_value(INTERVIEW_FEEDBACK, alice, "docstatus", 1)
+		(mail,) = self.alerts(alice)
+		self.assertIn("All feedback is in", mail["subject"])
+
+	def test_a_decided_interview_sends_nothing(self):
+		frappe.db.set_value(INTERVIEW, self.interview, "status", "Cleared")
+		first = make_feedback(self.interview, ALICE, NOW)
+		self.assertEqual(self.alerts(first), [])
+
+	def test_an_edited_feedback_is_not_queued(self):
+		doc = frappe._dict(amended_from="nh-earlier", name="nh-edit")
+		with patch("next_hire.feedback.frappe.enqueue") as enqueue:
+			feedback.on_feedback_submit(doc)
+		enqueue.assert_not_called()

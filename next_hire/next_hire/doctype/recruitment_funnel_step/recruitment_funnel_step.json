@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "creation": "2026-10-15 17:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "step_name",
+  "stages"
+ ],
+ "fields": [
+  {
+   "fieldname": "step_name",
+   "fieldtype": "Data",
+   "label": "Step Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "stages",
+   "fieldtype": "Small Text",
+   "label": "Stages",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 7,
+   "description": "Interview Stage names, separated by commas. A candidate reaches this step when they enter one of them. A stage can be in one step only."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-10-15 17:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Next Hire",
+ "name": "Recruitment Funnel Step",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

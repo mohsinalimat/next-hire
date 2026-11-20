@@ -1,0 +1,553 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import {
+	Breadcrumbs,
+	Button,
+	Dialog,
+	Dropdown,
+	PageHeader,
+	Spinner,
+	TabList,
+	TabPanel,
+	Tabs,
+	TabTrigger,
+	toast,
+	Tooltip,
+} from "frappe-ui";
+import PageMessage from "../../components/PageMessage.vue";
+import RefreshButton from "../../components/RefreshButton.vue";
+import ProfilePanel from "./components/ProfilePanel.vue";
+import CandidateJourney from "./components/CandidateJourney.vue";
+import OverviewTab from "./components/OverviewTab.vue";
+import DocumentsTab from "./components/DocumentsTab.vue";
+import InterviewTab from "./components/InterviewTab.vue";
+import EvaluationTab from "./components/EvaluationTab.vue";
+import ActivityTab from "./components/ActivityTab.vue";
+import EmailTab from "./components/EmailTab.vue";
+import AssignmentCard from "./components/AssignmentCard.vue";
+import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
+import EmailDialog from "../../components/EmailDialog.vue";
+import RejectDialog from "../../components/candidates/RejectDialog.vue";
+import { DocType, JobApplicantStatus } from "../../constants";
+import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
+import { canWrite } from "../../data/boot";
+import { candidateRoute, recallList, rememberList } from "../../data/candidates";
+import { useListNeighbors, type Neighbor } from "./utils/neighbors";
+import { scheduleRoute } from "../../data/interviews";
+import { copyText } from "../../data/clipboard";
+import { showError } from "../../data/notify";
+import { getCall } from "../../data/call";
+import { deskUrl } from "../../data/desk";
+import { openRecord } from "../../data/recordDialog";
+import { jobRoute } from "../../data/jobs";
+import { useQueryState } from "../../data/query";
+import { useRecordTitle } from "../../data/pageTitle";
+import {
+	CANDIDATE_TABS,
+	GET_OFFER_DEFAULTS,
+	useCandidateCall,
+	type Candidate,
+	type CandidateTab,
+	type EmailReply,
+	type Interviews,
+} from "./utils/api";
+
+const route = useRoute();
+const router = useRouter();
+const name = computed(() => String(route.params.name));
+
+const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
+const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
+const tab = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+useRecordTitle(() => candidate.data?.applicant_name);
+
+// Bumped after a note, an email, a status or a stage change, so the activity reloads.
+const activityKey = ref(0);
+// Bumped by Refresh: the open tab mounts again and reloads quietly (its cached rows stay).
+const tabsKey = ref(0);
+
+// Previous and Next: the candidates around this one in the list it was opened from, with that list's filters and sort (`?list=`, a short key to the list kept in this browser, and `?i=`, set by the Candidates list and board). Without them, or when this browser does not know the key, the buttons are hidden.
+const list = computed<Record<string, unknown> | null>(() => {
+	const value = route.query.list;
+	return typeof value === "string" ? recallList(value) : null;
+});
+// Keep the URL clean: a key this browser does not know is dropped with `?i=`, and an older
+// link's JSON list becomes its short key. Replace, so Back does not return to it.
+watch(
+	() => route.query.list,
+	(value) => {
+		if (typeof value !== "string") return;
+		const known = list.value;
+		if (known && !value.startsWith("{")) return;
+		const query = { ...route.query };
+		if (known) {
+			query.list = rememberList(known);
+		} else {
+			delete query.list;
+			delete query.i;
+		}
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
+const neighbors = useListNeighbors(
+	list,
+	computed(() => Number(route.query.i) || 0),
+	name
+);
+/** Open a neighbor on the same tab, keeping the list. */
+function step(to: Neighbor | null | undefined) {
+	if (!to || !list.value) return;
+	const target = candidateRoute(to.name, { params: list.value, index: to.index });
+	const tabQuery = route.query.tab ? { tab: route.query.tab } : {};
+	router.push({ ...target, query: { ...target.query, ...tabQuery } });
+}
+
+function refresh() {
+	tabsKey.value++;
+	activityKey.value++;
+	return Promise.all([candidate.reload(), interviews.reload()]);
+}
+// The Evaluate modal. `?evaluate=<interview>` (the scorecard link) opens it once and
+// leaves the URL, as the Setup pages' `open` does.
+const evaluateOpen = ref(false);
+const evaluating = ref<string | null>(null);
+const justEvaluated = ref(false);
+function evaluate(interview: string) {
+	evaluating.value = interview;
+	evaluateOpen.value = true;
+}
+watch(
+	() => route.query.evaluate,
+	(value) => {
+		if (!value) return;
+		evaluate(String(value));
+		const query = { ...route.query };
+		delete query.evaluate;
+		router.replace({ query });
+	},
+	{ immediate: true }
+);
+function evaluated() {
+	justEvaluated.value = true;
+	interviews.reload();
+	activityKey.value++;
+}
+
+const emailOpen = ref(false);
+// A reply from the Email tab: the email it answers, and whether it goes to all.
+const emailReply = ref<EmailReply | null>(null);
+function compose(reply: EmailReply | null = null) {
+	emailReply.value = reply;
+	emailOpen.value = true;
+}
+const savingStatus = ref<string | null>(null);
+
+// Create job offer, in the header, once the candidate is on the job's last stage and
+// has no open offer: the new Job Offer opens in the record dialog with the candidate
+// filled in. The server refuses, naming the offer, when one is open already. An open
+// offer shows View job offer instead, which opens its Desk form for now.
+const atLastStage = computed(() => {
+	const data = candidate.data;
+	return Boolean(data?.stages.length) && data?.stages.at(-1)?.stage === data?.stage;
+});
+const isClosed = computed(() =>
+	[JobApplicantStatus.REJECTED, JobApplicantStatus.ACCEPTED].includes(
+		candidate.data?.status as typeof JobApplicantStatus.REJECTED
+	)
+);
+const canCreateOffer = computed(
+	() =>
+		Boolean(candidate.data?.can_create_offer) &&
+		atLastStage.value &&
+		!isClosed.value &&
+		!candidate.data?.offer
+);
+function viewOffer() {
+	const offer = candidate.data?.offer;
+	if (offer) window.open(deskUrl(DocType.JOB_OFFER, offer.name), "_blank", "noopener");
+}
+const openingOffer = ref(false);
+async function createOffer() {
+	const applicant = name.value;
+	openingOffer.value = true;
+	try {
+		const defaults = await getCall<Record<string, unknown>>(GET_OFFER_DEFAULTS, {
+			name: applicant,
+		});
+		if (name.value !== applicant) return;
+		openRecord(
+			DocType.JOB_OFFER,
+			null,
+			() => {
+				candidate.reload();
+				interviews.reload();
+				activityKey.value++;
+			},
+			defaults
+		);
+	} catch (error) {
+		showError(error, "Could not start the job offer");
+	} finally {
+		openingOffer.value = false;
+	}
+}
+
+// Reject asks for the reason and the email first (`RejectDialog`).
+const rejectOpen = ref(false);
+async function changeStatus(status: string) {
+	if (status === JobApplicantStatus.REJECTED) {
+		rejectOpen.value = true;
+		return;
+	}
+	savingStatus.value = status;
+	try {
+		if (await setApplicantStatus(name.value, status)) {
+			candidate.reload();
+			activityKey.value++;
+		}
+	} finally {
+		savingStatus.value = null;
+	}
+}
+
+// The move waiting for the answer to "Send the stage emails?".
+const pendingStage = ref<string | null>(null);
+const stageDialogOpen = ref(false);
+
+/** Ask about the stage emails first, when Next Hire Settings say so and the stage has email.
+ * The job's first stage always sends, so it never asks. */
+function requestStage(stage: string) {
+	const data = candidate.data;
+	const stages = data?.stages ?? [];
+	const row = stages.find((item) => item.stage === stage);
+	if (data?.ask_stage_emails && row?.has_email && stages[0]?.stage !== stage) {
+		pendingStage.value = stage;
+		stageDialogOpen.value = true;
+		return;
+	}
+	changeStage(stage);
+}
+
+const stageDialogActions = computed(() => [
+	{
+		label: "Move and send emails",
+		variant: "solid" as const,
+		onClick: ({ close }: { close: () => void }) => {
+			close();
+			if (pendingStage.value) changeStage(pendingStage.value, true);
+		},
+	},
+	{
+		label: "Move without emails",
+		onClick: ({ close }: { close: () => void }) => {
+			close();
+			if (pendingStage.value) changeStage(pendingStage.value, false);
+		},
+	},
+]);
+
+async function changeStage(stage: string, sendEmails?: boolean) {
+	savingStatus.value = stage;
+	try {
+		if (await setApplicantStage(name.value, stage, sendEmails)) {
+			candidate.reload();
+			// The stage may have created an Interview.
+			interviews.reload();
+			activityKey.value++;
+		}
+	} finally {
+		savingStatus.value = null;
+	}
+}
+
+const breadcrumbs = computed(() => {
+	const data = candidate.data;
+	const items: { label: string; route: object }[] = data?.job
+		? [
+				{ label: "Jobs", route: { name: "Jobs" } },
+				{ label: data.job.title, route: jobRoute(data.job.name) },
+		  ]
+		: [{ label: "Candidates", route: { name: "Candidates" } }];
+	items.push({
+		label: data?.applicant_name ?? name.value,
+		route: { name: "Candidate", params: { name: name.value } },
+	});
+	return items;
+});
+
+const canSchedule = canWrite(DocType.INTERVIEW);
+const scheduleTo = computed(() => scheduleRoute(name.value));
+async function copyProfileLink() {
+	// The profile itself, without the open tab.
+	const url = new URL(router.resolve(route.path).href, window.location.origin);
+	if (await copyText(url.toString())) toast.success("Profile link copied");
+	else showError(`Could not copy. The link is ${url}`, "Could not copy");
+}
+
+/** The resume file downloads; a resume link (another site) opens in a new tab. */
+function downloadResume() {
+	const data = candidate.data;
+	const file = data?.resume_attachment;
+	const link = document.createElement("a");
+	link.href = file || data?.resume_link || "";
+	if (file) link.download = file.split("/").pop() || "resume";
+	else link.target = "_blank";
+	link.rel = "noopener";
+	link.click();
+}
+
+const moreActions = computed(() => [
+	{ label: "Copy profile link", icon: "lucide-copy", onClick: copyProfileLink },
+	...(candidate.data?.resume_attachment || candidate.data?.resume_link
+		? [{ label: "Download resume", icon: "lucide-download", onClick: downloadResume }]
+		: []),
+	{
+		label: "Open in Desk",
+		icon: "lucide-external-link",
+		onClick: () => window.open(deskUrl(DocType.JOB_APPLICANT, name.value), "_blank"),
+	},
+]);
+
+const interviewCount = computed(() => interviews.data?.interviews?.length ?? null);
+</script>
+
+<template>
+	<PageHeader>
+		<Breadcrumbs v-if="candidate.data || candidate.error" :items="breadcrumbs" />
+		<span
+			v-else
+			class="h-4 w-56 rounded-1 bg-surface-gray-2 motion-safe:animate-pulse"
+			aria-hidden="true"
+		/>
+		<div class="flex items-center gap-2">
+			<div v-if="list" class="flex items-center gap-1">
+				<Button
+					v-if="neighbors.moreBefore.value"
+					icon-left="lucide-chevron-left"
+					label="Load previous 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadPrevious()"
+				/>
+				<Tooltip
+					v-else
+					:text="
+						neighbors.previous.value
+							? `Previous: ${neighbors.previous.value.applicant_name}`
+							: 'First candidate of the list'
+					"
+				>
+					<Button
+						icon="lucide-chevron-left"
+						aria-label="Previous candidate"
+						:loading="neighbors.loading.value && !neighbors.previous.value"
+						:disabled="!neighbors.previous.value"
+						@click="step(neighbors.previous.value)"
+					/>
+				</Tooltip>
+				<Button
+					v-if="neighbors.moreAfter.value"
+					icon-right="lucide-chevron-right"
+					label="Load next 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadNext()"
+				/>
+				<Tooltip
+					v-else
+					:text="
+						neighbors.next.value
+							? `Next: ${neighbors.next.value.applicant_name}`
+							: 'Last candidate of the list'
+					"
+				>
+					<Button
+						icon="lucide-chevron-right"
+						aria-label="Next candidate"
+						:loading="neighbors.loading.value && !neighbors.next.value"
+						:disabled="!neighbors.next.value"
+						@click="step(neighbors.next.value)"
+					/>
+				</Tooltip>
+			</div>
+			<RefreshButton :refresh="refresh" />
+			<Button
+				v-if="candidate.data?.can_email && candidate.data.email_id"
+				icon-left="lucide-mail"
+				label="Send email"
+				@click="compose()"
+			/>
+			<Button
+				v-if="canSchedule && candidate.data"
+				icon-left="lucide-calendar-plus"
+				label="Schedule interview"
+				:route="scheduleTo"
+			/>
+			<Button
+				v-if="canCreateOffer"
+				variant="solid"
+				icon-left="lucide-file-signature"
+				label="Create job offer"
+				:loading="openingOffer"
+				@click="createOffer"
+			/>
+			<Button
+				v-else-if="candidate.data?.offer"
+				icon-left="lucide-file-signature"
+				icon-right="lucide-external-link"
+				label="View job offer"
+				@click="viewOffer"
+			/>
+			<Dropdown v-if="candidate.data" :options="moreActions" align="end">
+				<Button icon="lucide-ellipsis" aria-label="More actions" />
+			</Dropdown>
+		</div>
+	</PageHeader>
+
+	<div v-if="candidate.pending" class="flex flex-1 items-center justify-center">
+		<Spinner class="size-5 text-ink-gray-5" aria-label="Loading the candidate" />
+	</div>
+	<PageMessage
+		v-else-if="!candidate.data"
+		icon="lucide-user-round"
+		title="Could not open this candidate"
+		:description="
+			candidate.error?.message ?? 'The candidate does not exist, or you cannot see them.'
+		"
+	>
+		<Button label="Back to Candidates" :route="{ name: 'Candidates' }" />
+	</PageMessage>
+
+	<div
+		v-else
+		class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:flex-row lg:overflow-hidden"
+	>
+		<aside
+			class="shrink-0 border-outline-gray-1 max-lg:border-b lg:w-[21.875rem] lg:overflow-y-auto lg:border-r"
+		>
+			<ProfilePanel
+				:candidate="candidate.data"
+				:interviews="interviews.data?.interviews ?? null"
+				:saving="savingStatus"
+				@status="changeStatus"
+				@stage="requestStage"
+				@noted="activityKey++"
+				@saved="
+					candidate.reload();
+					activityKey++;
+				"
+			/>
+		</aside>
+
+		<div class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
+			<CandidateJourney
+				:journey="candidate.data.journey"
+				:applied="candidate.data.creation"
+				class="sticky top-0 z-10 border-b border-outline-gray-1 bg-surface-base"
+			/>
+
+			<Tabs v-model="tab" class="flex flex-col">
+				<TabList class="border-b border-outline-gray-1 px-5">
+					<TabTrigger value="overview" label="Overview" />
+					<TabTrigger value="documents" label="Documents" />
+					<TabTrigger value="interview" label="Interview">
+						<template v-if="interviewCount" #suffix>
+							<span class="text-xs tabular-nums text-ink-gray-5">{{
+								interviewCount
+							}}</span>
+						</template>
+					</TabTrigger>
+					<TabTrigger value="evaluation" label="Evaluation" />
+					<TabTrigger value="assignment" label="Assignment" />
+					<TabTrigger value="email" label="Email" />
+					<TabTrigger value="activity" label="Activity" />
+				</TabList>
+
+				<div :key="tabsKey" class="px-5 pb-12 pt-5">
+					<TabPanel value="overview">
+						<OverviewTab :candidate="candidate.data" :interviews="interviews.data" />
+					</TabPanel>
+					<TabPanel value="documents">
+						<DocumentsTab :name="name" />
+					</TabPanel>
+					<TabPanel value="interview">
+						<InterviewTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:interviews="interviews.data"
+							:loading="interviews.pending"
+							@evaluate="evaluate"
+						/>
+					</TabPanel>
+					<TabPanel value="evaluation">
+						<EvaluationTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:interviews="interviews.data"
+							:loading="interviews.pending"
+							:submitted="justEvaluated"
+							@evaluate="evaluate"
+							@dismiss="justEvaluated = false"
+						/>
+					</TabPanel>
+					<TabPanel value="assignment">
+						<AssignmentCard :candidate="candidate.data" />
+					</TabPanel>
+					<TabPanel value="email">
+						<EmailTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:can-email="candidate.data.can_email"
+							:refresh-key="activityKey"
+							@reply="compose"
+						/>
+					</TabPanel>
+					<TabPanel value="activity">
+						<ActivityTab
+							:name="name"
+							:candidate-name="candidate.data.applicant_name"
+							:refresh-key="activityKey"
+						/>
+					</TabPanel>
+				</div>
+			</Tabs>
+		</div>
+	</div>
+
+	<Dialog
+		v-model:open="stageDialogOpen"
+		title="Send the stage emails?"
+		:message="`${pendingStage} has email templates. Moving ${
+			candidate.data?.applicant_name ?? 'the candidate'
+		} there can email them and the stage team.`"
+		:actions="stageDialogActions"
+	/>
+
+	<EmailDialog
+		v-if="candidate.data?.email_id"
+		v-model:open="emailOpen"
+		:applicant="candidate.data.name"
+		:applicant-name="candidate.data.applicant_name"
+		:email="candidate.data.email_id"
+		:default-subject="
+			candidate.data.job ? `Your application for ${candidate.data.job.title}` : ''
+		"
+		:reply="emailReply"
+		@sent="activityKey++"
+	/>
+	<EvaluationDialog v-model:open="evaluateOpen" :interview="evaluating" @submitted="evaluated" />
+	<RejectDialog
+		v-if="candidate.data"
+		v-model:open="rejectOpen"
+		:names="[candidate.data.name]"
+		:applicant-name="candidate.data.applicant_name"
+		:context="[candidate.data.job?.title, candidate.data.stage].filter(Boolean).join(' · ')"
+		@done="
+			() => {
+				candidate.reload();
+				interviews.reload();
+				activityKey++;
+			}
+		"
+	/>
+</template>

@@ -1,0 +1,99 @@
+# Run on a test site:
+#   bench --site <test-site> run-tests --module next_hire.tests.test_access_and_checks
+
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, today
+
+from next_hire.api import analytics, candidates, jobs, records
+from next_hire.constants import INTERVIEW, JOB_OFFER, NEXT_HIRE_SETTINGS
+from next_hire.tests.test_report_fixes import open_job, without
+from next_hire.utils import check_interview_change, interview_scope
+
+QUESTION_DOCTYPE = "Interview Question"
+
+
+class TestStageTimeLimit(IntegrationTestCase):
+	def test_a_whole_number_of_days_is_kept(self):
+		self.assertEqual(jobs._time_limit(5, "HR Screening"), 5)
+		self.assertEqual(jobs._time_limit(None, "HR Screening"), 0)
+		self.assertEqual(jobs._time_limit(0, "HR Screening"), 0)
+
+	def test_a_negative_or_partial_limit_is_refused_not_changed(self):
+		for value in (-3, 1.5):
+			with self.assertRaises(frappe.ValidationError):
+				jobs._time_limit(value, "HR Screening")
+
+
+class TestBulkCloseCountsRealChanges(IntegrationTestCase):
+	def test_a_job_already_open_is_not_counted(self):
+		job = open_job()
+		self.assertEqual(jobs.set_state([job], "open"), {"changed": [], "failed": []})
+
+
+class TestNamingFieldLocked(IntegrationTestCase):
+	def test_a_saved_question_keeps_its_text(self):
+		question = frappe.get_doc({"doctype": QUESTION_DOCTYPE, "question": "QA lock test question"}).insert(
+			ignore_permissions=True
+		)
+		field = records._field(question.meta.get_field("question"), question)
+		self.assertTrue(field["read_only"])
+		self.assertTrue(field["description"])
+
+	def test_a_new_question_can_be_typed(self):
+		question = frappe.new_doc(QUESTION_DOCTYPE)
+		self.assertFalse(records._field(question.meta.get_field("question"), question)["read_only"])
+
+
+class TestUnreadableCountsAreNone(IntegrationTestCase):
+	def test_without_job_offer_read_offered_is_none(self):
+		with without(doctype=JOB_OFFER):
+			self.assertIsNone(analytics._with_any(JOB_OFFER, ["x"], []))
+
+	def test_with_read_and_no_applicants_it_is_empty(self):
+		self.assertEqual(analytics._with_any(INTERVIEW, [], []), set())
+
+
+class TestBulkScheduleRefusesThePast(IntegrationTestCase):
+	def test_a_past_start_is_refused_before_anything_is_saved(self):
+		with self.assertRaises(frappe.ValidationError):
+			candidates.bulk_schedule(["x"], "HR Screening", add_days(today(), -1), "10:00", "11:00")
+
+
+class TestPanelMemberScope(IntegrationTestCase):
+	def interview(self, interviewers: list[str]):
+		doc = frappe.new_doc(INTERVIEW)
+		for user in interviewers:
+			doc.append("interview_details", {"interviewer": user})
+		doc.check_permission = lambda ptype="read": None
+		return doc
+
+	def test_hr_staff_sees_every_interview(self):
+		with patch("next_hire.utils.is_hr_staff", return_value=True):
+			self.assertEqual(interview_scope(), [])
+			check_interview_change(self.interview(["someone@example.com"]))
+
+	def test_a_panel_member_changes_only_their_interviews(self):
+		with patch("next_hire.utils.is_hr_staff", return_value=False):
+			self.assertEqual(len(interview_scope()), 1)
+			check_interview_change(self.interview([frappe.session.user]))
+			with self.assertRaises(frappe.PermissionError):
+				check_interview_change(self.interview(["someone@example.com"]))
+
+
+class TestRescoreToast(IntegrationTestCase):
+	def save(self, **values) -> bool:
+		settings = frappe.get_single(NEXT_HIRE_SETTINGS)
+		settings.update(values)
+		with patch("next_hire.resume.enqueue_rematch_open_jobs"), patch("next_hire.ai.resume_pause"):
+			settings.save(ignore_permissions=True)
+		return bool(settings.flags.rescored)
+
+	def test_only_a_scoring_change_rescores(self):
+		settings = frappe.get_single(NEXT_HIRE_SETTINGS)
+		if not settings.ai_match:
+			self.skipTest("Scoring with AI is off on this site")
+		self.assertFalse(self.save(ai_daily_limit=(settings.ai_daily_limit or 0) + 1))
+		self.assertTrue(self.save(ai_match_weight=(settings.ai_match_weight or 1) + 1))
