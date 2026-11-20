@@ -29,6 +29,7 @@ from next_hire.constants import (
 )
 from next_hire.document_text import odt_text, rtf_text
 from next_hire.settings import closed_statuses
+from next_hire.utils import retry_on_conflict
 
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
 MAX_TEXT_LENGTH = 100_000
@@ -156,7 +157,7 @@ def rematch_job(
 	for count, row in enumerate(applicants, start=1):
 		if count % REMATCH_BATCH == 1 and _superseded(job, revision):
 			return
-		process_applicant(row.name, parse=False)
+		process_applicant(row.name, parse=False, new_transaction=True)
 		if frappe.flags.pop("next_hire_ai_called", None):
 			calls += 1
 			frappe.db.commit()
@@ -191,13 +192,19 @@ def enqueue(applicant: str, parse: bool = True) -> None:
 		queue="long",
 		applicant=applicant,
 		parse=parse,
+		new_transaction=True,
 		enqueue_after_commit=True,
 		job_id=f"next_hire:resume:{applicant}",
 		deduplicate=True,
 	)
 
 
-def process_applicant(applicant: str, parse: bool = True) -> None:
+@retry_on_conflict
+def process_applicant(applicant: str, parse: bool = True, new_transaction: bool = False) -> None:
+	"""Read the resume and score the applicant. A background job passes `new_transaction`:
+	the read and the model call take seconds to minutes, while other jobs on a new
+	applicant save it. Writing in a new transaction keeps their saves from failing the
+	write (MariaDB error 1020)."""
 	from next_hire.matching import calculate_match
 	from next_hire.resume_check import check_text, clean_text
 
@@ -228,6 +235,8 @@ def process_applicant(applicant: str, parse: bool = True) -> None:
 	# A rematch of every candidate writes only the ones whose result changed. A parse is
 	# always written: `doc.update` above already holds its values, so they compare equal.
 	if parse or any(_changed(doc.get(field), value) for field, value in values.items()):
+		if new_transaction:
+			frappe.db.commit()
 		frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
 
 

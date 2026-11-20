@@ -49,6 +49,7 @@ from next_hire.constants import (
 from next_hire.email import can_send_email, send_template, template_sender
 from next_hire.resume import validate_resume_type
 from next_hire.settings import closed_statuses, get_settings
+from next_hire.utils import retry_on_conflict
 
 STAGE_CHANGED_HOOK = "next_hire_stage_changed"
 # Functions called with (applicant, stage_row, context) that return extra template values.
@@ -689,8 +690,11 @@ def log_stage_change(doc, from_stage: str | None, to_stage: str | None) -> None:
 	).insert(ignore_permissions=True)
 
 
+@retry_on_conflict
 def send_stage_emails(applicant: str, stage: str) -> None:
-	"""The stage's candidate email to the candidate, and its team email to the stage team."""
+	"""The stage's candidate email to the candidate, and its team email to the stage team.
+	The email's Communication saves the applicant (`_comments`), and other jobs on a new
+	applicant save it too, so a conflict runs the job again; the rollback drops the email."""
 	doc = frappe.get_doc(JOB_APPLICANT, applicant)
 	if doc.get("custom_nh_stage") != stage:
 		# The candidate moved on before this job ran.
