@@ -76,6 +76,20 @@ export type Candidate = {
     job_title: string | null;
     applied_on: string;
   } | null;
+  /** The other applications of the same email, newest first; `more` past the 20 listed. */
+  other_applications: {
+    count: number;
+    more: boolean;
+    rows: {
+      name: string;
+      applicant_name: string | null;
+      job_title: string | null;
+      job_title_label: string | null;
+      status: string;
+      stage: string | null;
+      creation: string;
+    }[];
+  };
   answers: { question: string; answer: string }[];
   utm: Partial<
     Record<"source" | "medium" | "campaign" | "term" | "content", string>
@@ -172,7 +186,7 @@ export type MatchResult = {
   missing?: string[];
   /** The quote behind a matched requirement (scoring with AI). */
   evidence?: Record<string, string>;
-  /** Why HR should look before trusting the score (scoring with AI): hidden text, or far above the skills. */
+  /** Why HR should look before trusting the score (scoring with AI): hidden text, or words aimed at an AI. */
   check?: string[];
   /** One sentence on why (scoring with AI). */
   reason?: string;

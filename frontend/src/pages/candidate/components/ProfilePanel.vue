@@ -6,6 +6,7 @@ import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import ProfileField from "./ProfileField.vue";
 import MatchDialog from "./MatchDialog.vue";
+import OtherApplicationsDialog from "./OtherApplicationsDialog.vue";
 import {
 	DocType,
 	EMPLOYEE_REFERRAL_SOURCE,
@@ -310,6 +311,14 @@ const warnings = computed(() => {
 	return labels;
 });
 
+// The same email applied again or to other jobs: shown first, so HR sees it is the same person.
+const others = computed(() => candidate.value.other_applications);
+const showOthers = ref(false);
+const othersLabel = computed(() => {
+	const { count, more } = others.value;
+	return more ? `Applied ${count}+ other times` : `Applied ${plural(count, "other time")}`;
+});
+
 const note = ref("");
 const savingNote = ref(false);
 async function addNote() {
@@ -342,7 +351,21 @@ async function addNote() {
 			<h1 class="mt-1 text-lg font-medium text-ink-gray-9">
 				{{ candidate.applicant_name }}
 			</h1>
-			<StatusBadge :doctype="DocType.JOB_APPLICANT" :status="candidate.status" />
+			<div class="flex flex-wrap items-center justify-center gap-1.5">
+				<StatusBadge :doctype="DocType.JOB_APPLICANT" :status="candidate.status" />
+				<button
+					v-if="others.count"
+					type="button"
+					class="rounded-4 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+					@click="showOthers = true"
+				>
+					<Badge theme="amber" :label="othersLabel">
+						<template #prefix>
+							<span class="lucide-copy size-3" aria-hidden="true" />
+						</template>
+					</Badge>
+				</button>
+			</div>
 			<p v-if="candidate.stage" class="text-xs text-ink-gray-6">
 				Stage <span class="font-medium text-ink-gray-8">{{ candidate.stage }}</span>
 				<template v-if="daysInStage != null">
@@ -532,6 +555,11 @@ async function addNote() {
 				</span>
 			</button>
 			<MatchDialog v-model:open="showMatch" :candidate="candidate" />
+			<OtherApplicationsDialog
+				v-if="others.count"
+				v-model:open="showOthers"
+				:candidate="candidate"
+			/>
 		</section>
 
 		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">

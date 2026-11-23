@@ -25,6 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, escape_html, flt, now_datetime, today, validate_email_address
 
+from next_hire import applicant_jobs
 from next_hire.constants import (
 	COMMUNICATION,
 	DOCSTATUS_CANCELLED,
@@ -36,9 +37,11 @@ from next_hire.constants import (
 	INTERVIEW_TYPE_PANEL,
 	INTERVIEW_UNDECIDED,
 	JOB_APPLICANT,
+	JOB_APPLICANT_REJECTED,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
+	REJECTION_REASON,
 	REQUIRED_SKILLS_FIELD,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
@@ -56,6 +59,8 @@ STAGE_CHANGED_HOOK = "next_hire_stage_changed"
 EMAIL_CONTEXT_HOOK = "next_hire_email_context"
 # Links a browser runs as code: never kept as an assignment link (`is_assignment_link`).
 UNSAFE_SCHEMES = ("javascript:", "data:", "vbscript:")
+# Candidates `reject_missed_assignments` rejects in one run; the next run takes the rest.
+MAX_MISSED_ASSIGNMENTS = 500
 # The columns of a stage row (Job Opening Stage), on a job and on a pipeline template.
 STAGE_COLUMNS = (
 	"stage",
@@ -336,6 +341,7 @@ def validate_applicant(doc, method=None) -> None:
 	validate_assignment_links(doc)
 	validate_salary_range(doc)
 	validate_resume_type(doc)
+	set_default_rejection_reason(doc)
 	if doc.is_new() and doc.job_title:
 		status = frappe.db.get_value(JOB_OPENING, doc.job_title, "status")
 		if status and status != JOB_OPENING_OPEN:
@@ -420,6 +426,57 @@ def start_assignment(doc) -> None:
 	)
 	if days > 0 and doc.meta.has_field("custom_nh_assignment_deadline"):
 		doc.custom_nh_assignment_deadline = add_days(now_datetime(), days)
+
+
+def set_default_rejection_reason(doc) -> None:
+	"""A candidate rejected without a reason (an automated job, Desk, another app) gets
+	Next Hire Settings' Default Rejection Reason, when one is set. The Reject dialog
+	starts with it and sends the reason the person kept or picked."""
+	if (
+		doc.status == JOB_APPLICANT_REJECTED
+		and doc.has_value_changed("status")
+		and not doc.get("custom_nh_rejection_reason")
+	):
+		doc.custom_nh_rejection_reason = get_settings().get("default_rejection_reason") or None
+
+
+def reject_missed_assignments() -> None:
+	"""Every day at 4 AM: reject the candidates still in the assignment stage of Next Hire
+	Settings after their deadline who sent no assignment links, with its Reject missed
+	deadlines reason (else the Default Rejection Reason), as Reject does: the reason's
+	email (else the default reason's), and their open interviews cancelled. Off while
+	both reasons are empty. A job without Days to Complete gives no deadline, so its
+	candidates are never rejected here."""
+	from next_hire.api.candidates import MAX_BULK_CANDIDATES, _rejection_template, reject
+
+	settings = get_settings()
+	reason = settings.get("assignment_missed_reason") or settings.get("default_rejection_reason")
+	if not settings.assignment_stage or not reason or not frappe.db.exists(REJECTION_REASON, reason):
+		return
+	names = frappe.get_all(
+		JOB_APPLICANT,
+		filters=[
+			["custom_nh_stage", "=", settings.assignment_stage],
+			["status", "not in", closed_statuses()],
+			# Frappe compares an empty date as 0001-01-01: without this, every candidate
+			# without a deadline would count as late.
+			["custom_nh_assignment_deadline", "is", "set"],
+			["custom_nh_assignment_deadline", "<", now_datetime()],
+			# A candidate who sent their work waits for HR, even when HR is late to move them.
+			["custom_nh_assignment_link", "is", "not set"],
+		],
+		order_by="custom_nh_assignment_deadline asc",
+		pluck="name",
+		limit=MAX_MISSED_ASSIGNMENTS,
+	)
+	send_email = bool(_rejection_template(reason))
+	for start in range(0, len(names), MAX_BULK_CANDIDATES):
+		result = reject(names[start : start + MAX_BULK_CANDIDATES], reason, send_email=send_email)
+		frappe.db.commit()
+		for row in result["failed"]:
+			frappe.log_error(
+				title=f"Next Hire: missed assignment of {row['name']} not rejected", message=row["error"]
+			)
 
 
 def on_applicant_trash(doc, method=None) -> None:
@@ -602,7 +659,7 @@ def _queue_stage_emails(doc, row) -> bool:
 			alert=True,
 		)
 		return False
-	frappe.enqueue(send_stage_emails, applicant=doc.name, stage=row.stage, enqueue_after_commit=True)
+	applicant_jobs.queue(doc.name, applicant_jobs.STAGE_EMAILS, stage=row.stage)
 	return True
 
 

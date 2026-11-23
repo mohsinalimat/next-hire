@@ -7,6 +7,7 @@ import SettingsFooter from "./SettingsFooter.vue";
 import SettingsPage from "./SettingsPage.vue";
 import SettingsSection from "./SettingsSection.vue";
 import {
+	DocType,
 	EMAIL_TEMPLATE,
 	INTERVIEW_PIPELINE_TEMPLATE,
 	INTERVIEW_STAGE,
@@ -163,7 +164,7 @@ async function save() {
 						fresh_days: values.fresh_days ?? 0,
 						offer_expiry_days: values.offer_expiry_days,
 						offer_reminder_template: values.offer_reminder_template,
-						rejection_email_template: values.rejection_email_template,
+						default_rejection_reason: values.default_rejection_reason,
 						email_account: values.email_account,
 						stage_email_mode: values.stage_email_mode || StageEmailMode.ASK,
 						closed_statuses: values.closed_statuses,
@@ -178,6 +179,9 @@ async function save() {
 						assignment_stage: values.assignment_stage,
 						assignment_status: values.assignment_stage
 							? values.assignment_status
+							: null,
+						assignment_missed_reason: values.assignment_stage
+							? values.assignment_missed_reason
 							: null,
 						careers_site_url: values.careers_site_url,
 						careers_job_path: values.careers_job_path,
@@ -293,12 +297,13 @@ async function save() {
 		<SettingsSection title="Rejections">
 			<div class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
 				<SettingsField
-					label="Rejection email"
-					description="Reject sends it to the candidate when their reason has no email of its own. It is rendered with the Job Applicant."
+					label="Default rejection reason"
+					description="Reject starts with it, and you can change it there. A candidate rejected without a reason gets it: by an automated job, in Desk or by another app. Its email goes out when a reason has none."
 				>
 					<LinkCombobox
-						v-model="form.rejection_email_template"
-						:doctype="EMAIL_TEMPLATE"
+						v-model="form.default_rejection_reason"
+						:doctype="DocType.REJECTION_REASON"
+						placeholder="No default"
 						:disabled="!settings.can_write"
 					/>
 				</SettingsField>
@@ -413,6 +418,18 @@ async function save() {
 								(form.assignment_status =
 									!value || value === KEEP_STATUS ? null : String(value))
 						"
+					/>
+				</SettingsField>
+				<SettingsField
+					v-if="form.assignment_stage"
+					label="Reject missed deadlines with"
+					description="Every day at 4 AM, a candidate still in the assignment stage after their deadline, who sent no assignment links, is rejected with this reason and gets its email, else the default reason's. Empty uses the default rejection reason, with neither, nobody is rejected."
+				>
+					<LinkCombobox
+						v-model="form.assignment_missed_reason"
+						:doctype="DocType.REJECTION_REASON"
+						:placeholder="form.default_rejection_reason || 'Do not reject'"
+						:disabled="!settings.can_write"
 					/>
 				</SettingsField>
 			</div>

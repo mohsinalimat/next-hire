@@ -71,6 +71,7 @@ RATING_STARS = 5
 MAX_INTERVIEWS = 50
 MAX_DOCUMENTS = 100
 MAX_ACTIVITY = 100
+MAX_OTHER_APPLICATIONS = 20
 # Status Log rows read for the status history. A candidate changes status a few times.
 MAX_STATUS_CHANGES = 200
 TEXT_LENGTH = 600
@@ -158,6 +159,7 @@ def get_candidate(name: str) -> dict:
 	"""
 	_check_applicant(name)
 	applicant = frappe.db.get_value(JOB_APPLICANT, name, APPLICANT_FIELDS, as_dict=True)
+	other_applications = _other_applications(name, applicant.email_id)
 	can_email = _can_email(name)
 	if not can_email:
 		applicant.update({field: None for field in CONTACT_FIELDS})
@@ -193,6 +195,7 @@ def get_candidate(name: str) -> dict:
 		"assignment_deadline": applicant.custom_nh_assignment_deadline,
 		"assignment": _assignment(applicant),
 		"previous_application": _previous_application(applicant.custom_nh_previous_application),
+		"other_applications": other_applications,
 		# The application form's answers that no Job Applicant field holds, in order.
 		# Only for users who may read the field's permission level, as with the salary.
 		"answers": _answers(applicant.custom_nh_application_answers)
@@ -228,6 +231,14 @@ def _offer(name: str) -> dict | None:
 	if not offer or not frappe.has_permission(JOB_OFFER, "read", doc=offer.name):
 		return None
 	return {"name": offer.name, "status": offer.status, "docstatus": offer.docstatus}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_other_applications(name: str) -> dict:
+	"""The candidate's other applications (`_other_applications`), for an app that lists
+	them on the Job Applicant form in Desk."""
+	_check_applicant(name)
+	return _other_applications(name, frappe.db.get_value(JOB_APPLICANT, name, "email_id"))
 
 
 @frappe.whitelist(methods=["GET"])
@@ -752,6 +763,49 @@ def _previous_application(name: str | None) -> dict | None:
 		return None
 	job = _job(row.job_title)
 	return {"name": row.name, "job_title": job["title"] if job else row.job_title, "applied_on": row.creation}
+
+
+def _other_applications(name: str, email: str | None) -> dict:
+	"""The other applications with the same email, newest first, the ones the user may
+	read: the same person applied again or to another job. Found when asked, so a
+	deleted application or a changed email never leaves a stale list. `more` when the
+	email has more than MAX_OTHER_APPLICATIONS."""
+	email = (email or "").strip()
+	if not email:
+		return {"count": 0, "more": False, "rows": []}
+	rows = frappe.get_list(
+		JOB_APPLICANT,
+		fields=["name", "applicant_name", "job_title", "status", "custom_nh_stage", "creation"],
+		filters=[["email_id", "=", email], ["name", "!=", name]],
+		order_by="creation desc",
+		limit=MAX_OTHER_APPLICATIONS + 1,
+	)
+	more = len(rows) > MAX_OTHER_APPLICATIONS
+	rows = rows[:MAX_OTHER_APPLICATIONS]
+	jobs = {row.job_title for row in rows if row.job_title}
+	titles = dict(
+		frappe.get_list(
+			JOB_OPENING, filters={"name": ["in", list(jobs)]}, fields=["name", "job_title"], as_list=True
+		)
+		if jobs
+		else []
+	)
+	return {
+		"count": len(rows),
+		"more": more,
+		"rows": [
+			{
+				"name": row.name,
+				"applicant_name": row.applicant_name,
+				"job_title": row.job_title,
+				"job_title_label": titles.get(row.job_title) or row.job_title,
+				"status": row.status,
+				"stage": row.custom_nh_stage,
+				"creation": row.creation,
+			}
+			for row in rows
+		],
+	}
 
 
 def _status_history(applicant: frappe._dict) -> list[dict]:

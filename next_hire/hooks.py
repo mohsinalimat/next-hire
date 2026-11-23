@@ -215,8 +215,12 @@ scheduler_events = {
 	"daily": ["next_hire.pipeline.send_overdue_reminders"],
 	# Feedback reminders to the panel of interviews that ended (HR Settings' switch).
 	"hourly": ["next_hire.feedback.send_feedback_reminders"],
-	# Who accepted the upcoming interviews' invites, read from Google.
-	"cron": {"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"]},
+	"cron": {
+		# Who accepted the upcoming interviews' invites, read from Google.
+		"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"],
+		# Candidates past their assignment deadline, rejected before the working day starts.
+		"0 4 * * *": ["next_hire.pipeline.reject_missed_assignments"],
+	},
 }
 
 # Next Hire extension points

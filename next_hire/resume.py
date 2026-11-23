@@ -18,8 +18,10 @@ import zipfile
 
 import frappe
 from frappe import _
+from frappe.model import table_fields
 from frappe.utils import flt
 
+from next_hire import applicant_jobs
 from next_hire.constants import (
 	FILE,
 	JOB_APPLICANT,
@@ -187,28 +189,38 @@ def _superseded(job: str, revision: str | None) -> bool:
 
 
 def enqueue(applicant: str, parse: bool = True) -> None:
+	"""Read the resume (`parse`) and match again in the applicant's job after this save,
+	after its stage emails (`applicant_jobs`)."""
+	applicant_jobs.queue(applicant, applicant_jobs.RESUME, parse=parse)
+
+
+def enqueue_ai(applicant: str) -> None:
+	"""Match again with a new AI answer, on the long queue: the model can take minutes."""
 	frappe.enqueue(
 		process_applicant,
 		queue="long",
 		applicant=applicant,
-		parse=parse,
+		parse=False,
 		new_transaction=True,
-		enqueue_after_commit=True,
-		job_id=f"next_hire:resume:{applicant}",
+		job_id=f"next_hire:ai:{applicant}",
 		deduplicate=True,
 	)
 
 
 @retry_on_conflict
-def process_applicant(applicant: str, parse: bool = True, new_transaction: bool = False) -> None:
+def process_applicant(
+	applicant: str, parse: bool = True, new_transaction: bool = False, ask_ai: bool = True
+) -> None:
 	"""Read the resume and score the applicant. A background job passes `new_transaction`:
-	the read and the model call take seconds to minutes, while other jobs on a new
-	applicant save it. Writing in a new transaction keeps their saves from failing the
-	write (MariaDB error 1020)."""
+	the read and the model call take seconds to minutes, while HR or another app may save
+	the applicant. Writing in a new transaction keeps their saves from failing the write
+	(MariaDB error 1020). Without `ask_ai`, scoring with AI keeps the answer it has and
+	sets `flags.next_hire_ai_skipped` when it needs a new one (`applicant_jobs`)."""
 	from next_hire.matching import calculate_match
 	from next_hire.resume_check import check_text, clean_text
 
 	doc = frappe.get_doc(JOB_APPLICANT, applicant)
+	read = _match_inputs(doc) if new_transaction else None
 	# A resume read before the checks existed (flags never stored) is read again once,
 	# so hidden text does not stay in its skills or reach the model.
 	parse = parse or bool(doc.custom_nh_resume_text and doc.custom_nh_resume_flags is None)
@@ -225,7 +237,11 @@ def process_applicant(applicant: str, parse: bool = True, new_transaction: bool 
 			"custom_nh_resume_flags": frappe.as_json(flags),
 		}
 		doc.update(values)
-	match = calculate_match(doc)
+	frappe.flags.next_hire_no_ai_call = not ask_ai
+	try:
+		match = calculate_match(doc)
+	finally:
+		frappe.flags.next_hire_no_ai_call = False
 	values.update(
 		{
 			"custom_nh_match_score": match["score"] or 0,
@@ -237,7 +253,42 @@ def process_applicant(applicant: str, parse: bool = True, new_transaction: bool 
 	if parse or any(_changed(doc.get(field), value) for field, value in values.items()):
 		if new_transaction:
 			frappe.db.commit()
+			if _inputs_changed(applicant, read):
+				# A save while this ran changed what it read: its result is stale. The save
+				# matches again; an AI answer is asked again here, since this job, still
+				# running, keeps a newer AI job from being queued under its ID.
+				if ask_ai:
+					frappe.enqueue(
+						process_applicant,
+						queue="long",
+						applicant=applicant,
+						parse=False,
+						new_transaction=True,
+					)
+				return
 		frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
+
+
+# What a match reads, besides the fields scoring with AI sends.
+MATCH_INPUTS = ("resume_attachment", "cover_letter", "designation", "job_title", "custom_nh_resume_text")
+
+
+def _match_inputs(doc) -> dict:
+	from next_hire.ai import ai_settings
+
+	settings = ai_settings()
+	fields = {*MATCH_INPUTS, *(settings.candidate_fields if settings else ())}
+	return {
+		field: doc.get(field)
+		for field in fields
+		if (df := doc.meta.get_field(field)) and df.fieldtype not in table_fields
+	}
+
+
+def _inputs_changed(applicant: str, read: dict) -> bool:
+	"""The applicant's saved values differ from the ones a run read (`_match_inputs`)."""
+	saved = frappe.db.get_value(JOB_APPLICANT, applicant, list(read), as_dict=True) or {}
+	return any((saved.get(field) or None) != (value or None) for field, value in read.items())
 
 
 def _changed(stored, value) -> bool:

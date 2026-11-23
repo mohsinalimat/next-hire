@@ -103,6 +103,8 @@ export function getCall<T>(
  *   is in, so a Refresh button can show that it is working.
  * - `fetching`: a request the user waits for is running (not a quiet refresh of
  *   params already on screen). Bind it to a spinner or a button's `loading`.
+ * - `updating`: any request is running, a quiet refresh too. A form's Save waits for
+ *   it, so it never saves the cached copy of a record that changed since.
  * - A failed request shows an error toast (`showError`).
  *
  * `enabled`: while it returns false, nothing is sent. Use it to load a slow,
@@ -120,6 +122,7 @@ export function useCachedCall<T>(
   const data = shallowRef<T | null>(null);
   const error = shallowRef<Error | null>(null);
   const fetching = ref(false);
+  const updating = ref(false);
   const version = ref(0);
   // The cache key of the answer on screen.
   const shownKey = ref<string | null>(null);
@@ -151,6 +154,7 @@ export function useCachedCall<T>(
       }
       // Only a card without an answer for these params shows that it is loading.
       fetching.value = !hit;
+      updating.value = true;
       try {
         const answer = (await call.submit(queryParams(params()))) as T;
         if (run !== latest) return;
@@ -170,6 +174,7 @@ export function useCachedCall<T>(
       } finally {
         if (run === latest) {
           fetching.value = false;
+          updating.value = false;
           settle();
         }
       }
@@ -190,6 +195,7 @@ export function useCachedCall<T>(
     data,
     error,
     fetching,
+    updating,
     pending: computed(() => fetching.value && data.value == null),
     refreshing: computed(() => fetching.value && data.value != null),
     reload: (): Promise<void> => {

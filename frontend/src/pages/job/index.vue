@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { placeLabel } from "../../data/jobs";
-import { computed, onBeforeUnmount, watch } from "vue";
+import { placeLabel, setJobsState } from "../../data/jobs";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
 	Badge,
 	Breadcrumbs,
 	Button,
+	Dialog,
 	Dropdown,
 	PageHeader,
 	Spinner,
@@ -22,7 +23,7 @@ import PlanTab from "./components/PlanTab.vue";
 import PostingTab from "./components/PostingTab.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
-import { DocType, JobState } from "../../constants";
+import { DocType, JobState, type JobStateName } from "../../constants";
 import { canCreate, canWrite } from "../../data/boot";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
@@ -150,7 +151,44 @@ async function copyReferralLink() {
 	else showError(`Could not copy. The link is ${url}`, "Could not copy");
 }
 
+// Close or reopen the job, with Undo, as the bulk action on Jobs. Closing asks first.
+const changingState = ref(false);
+const confirmingClose = ref(false);
+async function setState(state: JobStateName, undo = false) {
+	changingState.value = true;
+	try {
+		const changed = (await setJobsState([jobName.value], state)).length;
+		confirmingClose.value = false;
+		if (!changed) return;
+		const done = state === JobState.OPEN ? "Job reopened" : "Job closed";
+		const back = state === JobState.OPEN ? JobState.CLOSED : JobState.OPEN;
+		if (undo) toast.success("Undone");
+		else
+			toast.success(done, {
+				action: { label: "Undo", onClick: () => setState(back, true) },
+			});
+		refreshAll();
+	} finally {
+		changingState.value = false;
+	}
+}
+
 const moreActions = computed(() => [
+	...(canEdit && job.data
+		? [
+				job.data.state === JobState.CLOSED
+					? {
+							label: "Reopen job",
+							icon: "lucide-circle-play",
+							onClick: () => setState(JobState.OPEN),
+					  }
+					: {
+							label: "Close job",
+							icon: "lucide-circle-stop",
+							onClick: () => (confirmingClose.value = true),
+					  },
+		  ]
+		: []),
 	...(careers.value?.referral_parameter
 		? [{ label: "Copy my referral link", icon: "lucide-link-2", onClick: copyReferralLink }]
 		: []),
@@ -185,7 +223,11 @@ const moreActions = computed(() => [
 			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
 			<AddCandidateMenu v-if="canAddCandidate" :job="jobName" @added="refreshAll()" />
 			<Dropdown :options="moreActions" align="end">
-				<Button icon="lucide-ellipsis" aria-label="More actions" />
+				<Button
+					icon="lucide-ellipsis"
+					aria-label="More actions"
+					:loading="changingState"
+				/>
 			</Dropdown>
 		</div>
 	</PageHeader>
@@ -272,4 +314,31 @@ const moreActions = computed(() => [
 		:title="title"
 		@saved="saved"
 	/>
+	<Dialog
+		v-model:open="confirmingClose"
+		title="Close this job?"
+		size="sm"
+		:dismissible="!changingState"
+	>
+		<p class="text-p-base text-ink-gray-7">
+			{{ title }} stops taking applications. Its candidates stay as they are, and you can
+			reopen it later.
+		</p>
+		<template #actions>
+			<div class="flex justify-end gap-2">
+				<Button
+					label="Cancel"
+					:disabled="changingState"
+					@click="confirmingClose = false"
+				/>
+				<Button
+					variant="solid"
+					theme="red"
+					label="Close job"
+					:loading="changingState"
+					@click="setState(JobState.CLOSED)"
+				/>
+			</div>
+		</template>
+	</Dialog>
 </template>

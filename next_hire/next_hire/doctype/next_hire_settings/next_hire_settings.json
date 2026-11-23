@@ -16,7 +16,7 @@
   "email_section",
   "email_account",
   "email_column",
-  "rejection_email_template",
+  "default_rejection_reason",
   "scheduling_section",
   "interview_day_start",
   "interview_day_end",
@@ -31,6 +31,7 @@
   "assignment_stage",
   "assignments_column",
   "assignment_status",
+  "assignment_missed_reason",
   "careers_section",
   "careers_site_url",
   "careers_job_path",
@@ -123,11 +124,11 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "rejection_email_template",
+   "fieldname": "default_rejection_reason",
    "fieldtype": "Link",
-   "label": "Rejection Email Template",
-   "options": "Email Template",
-   "description": "The email a rejected candidate gets when their rejection reason has none of its own."
+   "label": "Default Rejection Reason",
+   "options": "Rejection Reason",
+   "description": "The Reject dialog starts with this reason (the person rejecting can change it), and a candidate rejected without a reason gets it: by an automated job, in Desk, or by another app. Its email template is also the email for a rejection whose reason has none."
   },
   {
    "fieldname": "scheduling_section",
@@ -218,6 +219,14 @@
    "label": "Assignment Status",
    "depends_on": "assignment_stage",
    "description": "The Job Applicant status a candidate gets on entering the assignment stage, for example Waiting For Response. Leave empty to keep the status."
+  },
+  {
+   "fieldname": "assignment_missed_reason",
+   "fieldtype": "Link",
+   "label": "Reject Missed Deadlines With",
+   "options": "Rejection Reason",
+   "depends_on": "assignment_stage",
+   "description": "Every day at 4 AM, a candidate still in the assignment stage after their deadline, who sent no assignment links, is rejected with this reason and gets its email (else the Default Rejection Reason's email). Empty uses the Default Rejection Reason; with neither, nobody is rejected on a missed deadline. A candidate without a deadline is never rejected here."
   },
   {
    "fieldname": "careers_section",
@@ -357,7 +366,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-12 18:00:00.000000",
+ "modified": "2026-11-23 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Next Hire Settings",

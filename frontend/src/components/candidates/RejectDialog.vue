@@ -28,7 +28,14 @@ const emit = defineEmits<{ done: [changed: number] }>();
 const open = defineModel<boolean>("open", { default: false });
 
 const reason = ref<string | null>(null);
-watch(open, (isOpen) => isOpen && (reason.value = null));
+// Each opening starts with the Default rejection reason of Settings, when one is set,
+// once; HR can change or clear it.
+let prefilled = false;
+watch(open, (isOpen) => {
+	if (!isOpen) return;
+	reason.value = null;
+	prefilled = false;
+});
 
 const single = computed(() => props.names.length === 1);
 const options = useCachedCall<RejectionOptions>(
@@ -38,6 +45,15 @@ const options = useCachedCall<RejectionOptions>(
 		...(single.value && reason.value ? { name: props.names[0] } : {}),
 	}),
 	() => open.value
+);
+
+watch(
+	() => [open.value, options.data] as const,
+	([isOpen, data]) => {
+		if (!isOpen || prefilled || !data) return;
+		prefilled = true;
+		if (data.default_reason && !reason.value) reason.value = data.default_reason;
+	}
 );
 
 const answered = computed(() => (options.data?.reason ?? null) === reason.value);
@@ -148,8 +164,8 @@ async function reject(sendEmail: boolean) {
 					</template>
 					<template v-else-if="!template">
 						<span class="text-sm text-ink-gray-6">
-							No email for this reason. Set a rejection email in Settings, General,
-							or on the reason.
+							No email for this reason. Set an email on the reason, or a default
+							rejection reason with one in Settings, General.
 						</span>
 					</template>
 					<template v-else-if="single && preview">
