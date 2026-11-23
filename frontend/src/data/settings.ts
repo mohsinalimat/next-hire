@@ -10,7 +10,8 @@ export type SettingsValues = {
   fresh_days: number | null;
   offer_expiry_days: number | null;
   offer_reminder_template: string | null;
-  rejection_email_template: string | null;
+  /** The Rejection Reason of a candidate rejected without one (automated jobs, Desk). */
+  default_rejection_reason: string | null;
   email_account: string | null;
   stage_email_mode: string | null;
   closed_statuses: string | null;
@@ -28,6 +29,8 @@ export type SettingsValues = {
   assignment_stage: string | null;
   /** The Job Applicant status a candidate gets on entering the assignment stage. */
   assignment_status: string | null;
+  /** The Rejection Reason for a candidate still in the assignment stage after their deadline. */
+  assignment_missed_reason: string | null;
   /** https://careers.example.com, without a trailing slash. Empty hides the careers links. */
   careers_site_url: string | null;
   /** "/job/{name}/": {name} is the Job Opening ID, {route} its route. */

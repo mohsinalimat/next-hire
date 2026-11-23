@@ -39,14 +39,17 @@ class TestRejection(IntegrationTestCase):
 		without = frappe.get_doc({"doctype": REJECTION_REASON, "reason": "nh-test-without"}).insert(
 			ignore_permissions=True, ignore_if_duplicate=True
 		)
-		before = frappe.db.get_single_value(NEXT_HIRE_SETTINGS, "rejection_email_template")
+		fallback = frappe.get_doc(
+			{"doctype": REJECTION_REASON, "reason": "nh-test-default", "email_template": default.name}
+		).insert(ignore_permissions=True, ignore_if_duplicate=True)
+		before = frappe.db.get_single_value(NEXT_HIRE_SETTINGS, "default_rejection_reason")
 		try:
-			frappe.db.set_single_value(NEXT_HIRE_SETTINGS, "rejection_email_template", default.name)
+			frappe.db.set_single_value(NEXT_HIRE_SETTINGS, "default_rejection_reason", fallback.name)
 			frappe.clear_document_cache(NEXT_HIRE_SETTINGS, NEXT_HIRE_SETTINGS)
 			self.assertEqual(candidates._rejection_template(with_email.name), own.name)
 			self.assertEqual(candidates._rejection_template(without.name), default.name)
 		finally:
-			frappe.db.set_single_value(NEXT_HIRE_SETTINGS, "rejection_email_template", before)
+			frappe.db.set_single_value(NEXT_HIRE_SETTINGS, "default_rejection_reason", before)
 			frappe.clear_document_cache(NEXT_HIRE_SETTINGS, NEXT_HIRE_SETTINGS)
 
 

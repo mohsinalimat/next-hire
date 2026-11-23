@@ -209,7 +209,7 @@ const sub = computed(() => {
 				</span>
 				<Tooltip
 					v-if="row.check"
-					text="Hidden text in the resume, or far above the skills match"
+					text="Hidden text in the resume, or words aimed at an AI"
 				>
 					<span class="flex cursor-help items-center gap-1 text-xs text-ink-red-6">
 						<span class="lucide-triangle-alert size-3 shrink-0" aria-hidden="true" />

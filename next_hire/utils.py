@@ -271,6 +271,22 @@ def requires_read(*doctypes: str):
 	return decorator
 
 
+def retry_on_conflict(fn):
+	"""Decorator for a background job: run it again when another job saved a row it read
+	(MariaDB error 1020, "Record has changed since last read"), as Frappe does for a
+	deadlock. Frappe raises both as `QueryDeadlockError`, which its job runner does not
+	retry by itself. The retry rolls back first, so the job must be safe to run again."""
+
+	@wraps(fn)
+	def wrapper(*args, **kwargs):
+		try:
+			return fn(*args, **kwargs)
+		except frappe.QueryDeadlockError as e:
+			raise frappe.RetryBackgroundJobError from e
+
+	return wrapper
+
+
 def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:
 	return min(max(cint(limit), 1), maximum)
 

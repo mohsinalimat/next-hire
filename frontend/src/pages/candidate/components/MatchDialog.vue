@@ -144,8 +144,7 @@ async function readAgain() {
 						{{ result.reason }}
 					</p>
 					<p v-if="result.check?.length" class="text-sm text-ink-red-6">
-						{{ result.check.join(". ") }}. The assessment counts half until HR has
-						looked.
+						{{ result.check.join(". ") }}. The assessment counts half.
 					</p>
 					<div class="grid gap-4 sm:grid-cols-2">
 						<div class="flex flex-col gap-2">

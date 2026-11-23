@@ -279,22 +279,16 @@ class TestAIMatch(IntegrationTestCase):
 		self.assertNotIn("Email Address", sent["candidate"])
 
 	def test_an_assessment_to_check_counts_half(self):
-		# No hidden text, 95 against the skills' 50: far above, so marked and weighted half.
-		with patch("next_hire.matching.skill_match", return_value={"score": 50}):
-			result, _ = self._scored(_applicant(), answer={**ANSWER, "score": 95})
-		self.assertEqual(result["check"], ["Far above the skills match (50%)"])
-		self.assertEqual(result["weight"], 0.5)
-		# Hidden text in the resume: marked even with a modest score.
+		# Hidden text in the resume: marked and weighted half.
 		applicant = _applicant()
 		applicant.custom_nh_resume_flags = json.dumps(
 			[{"kind": "hidden", "why": "white text", "where": "resume", "text": "Hidden words"}]
 		)
-		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
-			result, _ = self._scored(applicant)
-		self.assertEqual(result["check"], ["The resume has hidden text"])
-		# Nothing to check: full weight.
-		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
-			result, _ = self._scored(_applicant())
+		result, _ = self._scored(applicant)
+		self.assertEqual((result["check"], result["weight"]), (["The resume has hidden text"], 0.5))
+		# Far above the skills match, nothing hidden: full weight.
+		with patch("next_hire.matching.skill_match", return_value={"score": 14}):
+			result, _ = self._scored(_applicant(), answer={**ANSWER, "score": 95})
 		self.assertEqual((result["check"], result["weight"]), ([], 1.0))
 
 	def test_a_reused_answer_gets_its_check_worked_out_again(self):
@@ -304,8 +298,7 @@ class TestAIMatch(IntegrationTestCase):
 		flagged.custom_nh_resume_flags = json.dumps(
 			[{"kind": "hidden", "why": "white text", "where": "resume", "text": "Hidden words"}]
 		)
-		with patch("next_hire.matching.skill_match", return_value={"score": 70}):
-			again, complete = self._scored(flagged)
+		again, complete = self._scored(flagged)
 		complete.assert_not_called()
 		self.assertEqual((again["check"], again["weight"]), (["The resume has hidden text"], 0.5))
 

@@ -242,9 +242,11 @@ export const REJECT = API + "reject";
 export type RejectionOptions = {
   /** Any rejection reason exists; the picker searches them itself. */
   has_reasons: boolean;
+  /** Next Hire Settings' Default Rejection Reason: the dialog starts with it, when set. */
+  default_reason: string | null;
   /** The reason this answer is for. */
   reason: string | null;
-  /** The reason's email template, else Next Hire Settings' rejection email. */
+  /** The reason's email template, else the Default Rejection Reason's of Next Hire Settings. */
   template: string | null;
   /** The user may email candidates: the email preview and "Reject and email". */
   can_email: boolean;

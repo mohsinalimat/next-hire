@@ -33,7 +33,7 @@
    "label": "Email Template",
    "options": "Email Template",
    "in_list_view": 1,
-   "description": "The email the candidate gets for this reason. Empty: the rejection email of Next Hire Settings."
+   "description": "The email the candidate gets for this reason. Empty: the email of the Default Rejection Reason in Next Hire Settings."
   }
  ],
  "links": [],

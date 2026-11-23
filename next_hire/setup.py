@@ -52,7 +52,9 @@ INDEXES = {
 	# New and last application per job: the Jobs table and its Last updated sort.
 	# The candidate picker matches the start of a name.
 	# The talent pool leaves out referrals that already have an application.
+	# Other applications of the same email (the Candidate page), and duplicates per job on add.
 	JOB_APPLICANT: [
+		("email_id", "job_title"),
 		("job_title", "status"),
 		("job_title", "creation"),
 		("applicant_name",),

@@ -652,9 +652,10 @@ REJECT_SAVEPOINT = "next_hire_reject"
 @frappe.whitelist(methods=["GET"])
 def get_rejection_options(name: str | None = None, reason: str | None = None) -> dict:
 	"""What the Reject dialog needs besides the reason picker, which searches Rejection
-	Reason itself: whether any reason exists (`has_reasons`), whether the user may email
+	Reason itself: whether any reason exists (`has_reasons`), the reason to start with
+	(`default_reason`, Next Hire Settings' Default Rejection Reason), whether the user may email
 	candidates (`can_email`), for a `reason` the email template it sends (`template`, the
-	reason's own, else Next Hire Settings' rejection email), and, for one candidate
+	reason's own, else the Default Rejection Reason's), and, for one candidate
 	(`name`), the email they would get (`email`, rendered). `reason` comes back so the
 	dialog can tell which pick an answer is for. The email shows the candidate's address,
 	so it needs the email permission, as sending does."""
@@ -664,9 +665,12 @@ def get_rejection_options(name: str | None = None, reason: str | None = None) ->
 		if name
 		else frappe.has_permission(JOB_APPLICANT, "email")
 	)
+	default = get_settings().get("default_rejection_reason")
 	result = {
 		"can_email": can_email,
 		"has_reasons": bool(frappe.get_list(REJECTION_REASON, pluck="name", limit=1)),
+		# Next Hire Settings' Default Rejection Reason, which the dialog starts with.
+		"default_reason": default if default and frappe.db.exists(REJECTION_REASON, default) else None,
 		"reason": reason,
 		"template": _rejection_template(reason) if reason else None,
 		"email": None,
@@ -690,8 +694,8 @@ def get_rejection_options(name: str | None = None, reason: str | None = None) ->
 @frappe.whitelist(methods=["POST"])
 def reject(names: str | list, reason: str, send_email: bool = False) -> dict:
 	"""Reject candidates: status Rejected, with the `reason` (only the hiring team sees
-	it). With `send_email`, each gets the reason's email template, or Next Hire Settings'
-	rejection email; the reason itself is not in the email unless the template adds it.
+	it). With `send_email`, each gets the reason's email template, or the Default Rejection
+	Reason's; the reason itself is not in the email unless the template adds it.
 
 	Each candidate is saved as a document, so write permission and other apps' hooks
 	apply; `flags.next_hire_rejection` tells them Next Hire handles the email. A
@@ -701,7 +705,11 @@ def reject(names: str | list, reason: str, send_email: bool = False) -> dict:
 		frappe.throw(_("Pick a rejection reason"))
 	template = _rejection_template(reason) if sbool(send_email) else None
 	if sbool(send_email) and not template:
-		frappe.throw(_("Set a rejection email template in Next Hire Settings, or on the reason, first"))
+		frappe.throw(
+			_(
+				"Set an email template on the reason, or a Default Rejection Reason with one in Next Hire Settings, first"
+			)
+		)
 	changed, failed, skipped, emailed = [], [], [], 0
 	for name in _bulk_names(names):
 		# Each candidate is all or nothing: a failed email undoes their rejection too.
@@ -742,10 +750,11 @@ def _rejection_context(doc) -> dict:
 
 
 def _rejection_template(reason: str) -> str | None:
-	"""The reason's own email template, else Next Hire Settings' rejection email."""
-	return (
-		frappe.db.get_value(REJECTION_REASON, reason, "email_template")
-		or get_settings().rejection_email_template
+	"""The reason's own email template, else the one of Next Hire Settings' Default
+	Rejection Reason."""
+	default = get_settings().get("default_rejection_reason")
+	return frappe.db.get_value(REJECTION_REASON, reason, "email_template") or (
+		default and frappe.db.get_value(REJECTION_REASON, default, "email_template")
 	)
 
 
@@ -907,7 +916,7 @@ def get_top_matches(job: str | None = None, limit: int = TOP_MATCHES) -> dict:
 				"skills_matched": skills.get("matched") or [],
 				"skills_total": len(skills.get("matched") or []) + len(skills.get("missing") or []),
 				"reason": ai.get("reason") or None,
-				# The AI assessment is marked "Check this one" (hidden text, or far above the skills).
+				# The AI assessment is marked "Check this one" (hidden text, or words aimed at an AI).
 				"check": bool(ai.get("check")),
 			}
 		)
