@@ -48,6 +48,7 @@ const {
 	toSave,
 	newName,
 	markEdited,
+	markSaved,
 	editable,
 	changed,
 	required,
@@ -77,6 +78,11 @@ const state = computed<RecordState>(() =>
 	form.data?.docstatus === 1 ? "submitted" : form.data?.docstatus === 2 ? "cancelled" : "draft"
 );
 const isNew = computed(() => current.value === null);
+// One dialog opens one row after another: until the row asked for has loaded, the form
+// still holds the last one, so it shows the spinner instead of the last row's values.
+const loading = computed(
+	() => form.pending || Boolean(form.data && (form.data.name ?? null) !== current.value)
+);
 const TITLE_LENGTH = 140;
 const heading = computed(() => {
 	const value = props.titleField ? values.value[props.titleField] : null;
@@ -87,7 +93,7 @@ const heading = computed(() => {
 					.join(" ")
 					.trim()
 			: "";
-	if (!text) return current.value ?? "";
+	if (!text || loading.value) return current.value ?? "";
 	return text.length <= TITLE_LENGTH ? text : `${text.slice(0, TITLE_LENGTH - 1)}…`;
 });
 
@@ -115,7 +121,10 @@ function save() {
 		});
 		toast.success(isNew.value ? `Created ${name}` : `Saved ${name}`);
 		if (isNew.value) current.value = name;
-		else await form.reload();
+		else {
+			markSaved();
+			await form.reload();
+		}
 		emit("changed", name);
 	});
 }
@@ -180,13 +189,13 @@ function remove() {
 	>
 		<Dialog.Description class="-mt-2 mb-2 flex items-center gap-2 text-p-base text-ink-gray-6">
 			<template v-if="isNew">{{ description }}</template>
-			<template v-else-if="form.data?.is_submittable">
+			<template v-else-if="!loading && form.data?.is_submittable">
 				<Badge :theme="RECORD_STATES[state].theme" :label="RECORD_STATES[state].label" />
 				<span v-if="state === 'draft'">Submit it to put it in use.</span>
 			</template>
 		</Dialog.Description>
 
-		<div v-if="form.pending" class="flex h-80 items-center justify-center">
+		<div v-if="loading" class="flex h-80 items-center justify-center">
 			<Spinner class="size-5 text-ink-gray-5" :aria-label="`Loading the ${label}`" />
 		</div>
 		<p v-else-if="!form.data" class="py-10 text-center text-p-base text-ink-gray-6">
@@ -229,7 +238,7 @@ function remove() {
 				</template>
 				<template v-else>
 					<Button
-						v-if="form.data?.can_delete"
+						v-if="!loading && form.data?.can_delete"
 						variant="ghost"
 						theme="red"
 						icon-left="lucide-trash-2"
@@ -237,7 +246,7 @@ function remove() {
 						@click="confirming = 'delete'"
 					/>
 					<Button
-						v-if="form.data?.can_cancel"
+						v-if="!loading && form.data?.can_cancel"
 						variant="ghost"
 						theme="red"
 						:label="`Cancel ${label}`"
@@ -245,7 +254,9 @@ function remove() {
 					/>
 					<span class="ml-auto text-sm text-ink-gray-5" aria-live="polite">
 						{{
-							missing.length && editable
+							loading
+								? ""
+								: missing.length && editable
 								? `Required: ${missing.map((field) => field.label).join(", ")}`
 								: changed
 								? "Unsaved changes"
@@ -254,10 +265,12 @@ function remove() {
 					</span>
 					<Button label="Close" :disabled="Boolean(busy)" @click="open = false" />
 					<Button
-						v-if="editable && (isNew || changed || !form.data?.can_submit)"
+						v-if="
+							loading || (editable && (isNew || changed || !form.data?.can_submit))
+						"
 						variant="solid"
 						:label="isNew ? 'Create' : 'Save'"
-						:loading="busy === 'save'"
+						:loading="busy === 'save' || form.updating || loading"
 						:disabled="!ready || (!isNew && !changed)"
 						@click="save"
 					/>

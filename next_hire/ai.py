@@ -79,9 +79,8 @@ REDACT_PHONE = re.compile(r"\+?\d[\d ().-]{8,}\d")
 MAX_ITEMS = 10
 MAX_ITEM_LENGTH = 80
 MAX_EVIDENCE_LENGTH = 160
-# An AI score this far above the skills match is marked "Check this one" and counts
-# half: a resume that tells the model what to say scores high and matches few skills.
-CHECK_GAP = 30
+# An assessment of a resume with hidden text or words aimed at an AI is marked "Check
+# this one" and counts half: such a resume tries to tell the model what to say.
 CHECK_WEIGHT = 0.5
 MAX_REASON_LENGTH = 300
 MAX_SUMMARY_LENGTH = 600
@@ -199,15 +198,19 @@ def ai_match(applicant) -> dict | None:
 	input_hash = _input_hash(settings, prompt)
 	stored = stored_result(applicant)
 	if stored and stored.get("input_hash") == input_hash:
-		# The same words went to the model, but the flags or the skills match may have
-		# changed since: the reasons to check the answer are worked out again.
-		return _weighted({**stored, "check": check_reasons(applicant, flt(stored.get("score")))}, settings)
+		# The same words went to the model, but the flags may have changed since: the
+		# reasons to check the answer are worked out again.
+		return _weighted({**stored, "check": check_reasons(applicant)}, settings)
 	if (
 		applicant.get("status") in closed_statuses()
 		or job.status == JOB_OPENING_CLOSED
 		or frappe.cache.get_value(PAUSE_KEY)
 		or not _within_daily_limit()
 	):
+		return _weighted(stored, settings) if stored else None
+	if frappe.flags.next_hire_no_ai_call:
+		# Asked in a job of its own (`applicant_jobs`); the score keeps the old answer until then.
+		frappe.flags.next_hire_ai_skipped = True
 		return _weighted(stored, settings) if stored else None
 
 	# For `rematch_job`: a model answer is committed as soon as it is in.
@@ -229,7 +232,7 @@ def ai_match(applicant) -> dict | None:
 		"provider": PROVIDER,
 		"label": LABEL,
 		**answer,
-		"check": check_reasons(applicant, answer["score"]),
+		"check": check_reasons(applicant),
 		"input_hash": input_hash,
 		"model": settings.model,
 		"scored_on": frappe.utils.today(),
@@ -237,20 +240,16 @@ def ai_match(applicant) -> dict | None:
 	return _weighted(result, settings)
 
 
-def check_reasons(applicant, score: float) -> list[str]:
+def check_reasons(applicant) -> list[str]:
 	"""Why HR should look at this assessment before trusting it: the resume or cover letter
-	hides text or speaks to an AI, or the score is far above the skills match."""
-	from next_hire.matching import skill_match
-
+	hides text or speaks to an AI. A score far from the skills match is no reason: the
+	skills match only counts the job's skills found as words, and the model reads more."""
 	reasons = []
 	kinds = {flag.get("kind") for flag in resume_flags(applicant)}
 	if "hidden" in kinds:
 		reasons.append(_("The resume has hidden text"))
 	if "instruction" in kinds:
 		reasons.append(_("The resume or cover letter speaks to an AI"))
-	skills = skill_match(applicant)
-	if skills and score - flt(skills["score"]) >= CHECK_GAP:
-		reasons.append(_("Far above the skills match ({0}%)").format(round(flt(skills["score"]))))
 	return reasons
 
 

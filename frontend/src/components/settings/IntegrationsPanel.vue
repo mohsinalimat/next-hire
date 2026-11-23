@@ -17,18 +17,57 @@ import {
 	type GoogleResult,
 } from "../../data/integrations";
 import { errorMessage, showError } from "../../data/notify";
-import { FRAPPE_APPOINTMENT_LOGO, GOOGLE_LOGO } from "../../constants";
-import { boot } from "../../data/boot";
+import { DocType, FRAPPE_APPOINTMENT_LOGO, GOOGLE_LOGO } from "../../constants";
+import { boot, canCreate, canRead } from "../../data/boot";
+import { openRecord } from "../../data/recordDialog";
+import { settingsOpen } from "../../data/settingsDialog";
+import { useRouter } from "vue-router";
 
 /**
- * Integrations, the canvas "Settings · Integrations" board. Only Google Calendar is
- * built: one Connect button makes the user's Frappe Google Calendar record and signs
- * them in with Google; the row opens its details (what syncs, Sync now, Disconnect).
- * The site's Google Settings are set up in Desk; until then the row links there.
+ * Integrations, the canvas "Settings · Integrations" board. Google Calendar: one Connect
+ * button makes the user's Frappe Google Calendar record and signs them in with Google;
+ * the row opens its details (what syncs, Sync now, Disconnect). The site's Google
+ * Settings are set up in Desk; until then the row links there. Frappe Appointment, when
+ * installed, opens the steps of a booking page, each with its Setup page.
  */
 // frappe_appointment, the optional app for appointment groups (booking pages): candidates book their own
 // interview time and it creates the meeting link (Google Meet or Zoom) itself.
 const appointment = boot.frappeAppointment;
+const appointmentOpen = ref(false);
+// The steps of a booking page, each with the Setup page it is made on, for the user who
+// may open that page.
+const appointmentSteps = [
+	{
+		text: "Each interviewer sets their working hours and connects their Google Calendar.",
+		label: "Availability",
+		route: "AppointmentAvailability",
+		shown: canRead(DocType.USER_APPOINTMENT_AVAILABILITY),
+	},
+	{
+		text: "An appointment group is the booking page: its members, the interview length and the meeting link.",
+		label: "Appointment groups",
+		route: "AppointmentGroups",
+		shown: canRead(DocType.APPOINTMENT_GROUP),
+	},
+	{
+		text: "An Interview Type's Scheduler Link picks the group. The stage emails send candidates its link.",
+		label: "Interview types",
+		route: "InterviewTypes",
+		shown: canRead(DocType.INTERVIEW_TYPE),
+	},
+];
+const canCreateGroup = canCreate(DocType.APPOINTMENT_GROUP);
+
+// Setup opens behind Settings, so Settings closes first.
+const router = useRouter();
+function openSetup(route: string) {
+	settingsOpen.value = false;
+	router.push({ name: route });
+}
+function newAppointmentGroup() {
+	settingsOpen.value = false;
+	openRecord(DocType.APPOINTMENT_GROUP, null);
+}
 
 const google = useGoogle();
 const calendar = computed(() => google.data?.calendar ?? null);
@@ -360,39 +399,89 @@ function openDesk(url: string) {
 			</div>
 		</SettingsSection>
 		<SettingsSection title="Appointments">
-			<div
-				class="flex items-center gap-3 rounded-4 border border-outline-gray-2 px-3.5 py-3"
-			>
-				<!-- frappe_appointment's logo, served by the app; without it, a plain icon. -->
-				<img
-					v-if="appointment"
-					:src="FRAPPE_APPOINTMENT_LOGO"
-					alt=""
-					class="size-8 shrink-0 rounded-4"
-				/>
-				<span
-					v-else
-					class="flex size-8 shrink-0 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-7"
-					aria-hidden="true"
-				>
-					<span class="lucide-calendar-check size-4" />
-				</span>
-				<span class="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span class="flex items-center gap-1.5">
-						<span class="text-base font-medium text-ink-gray-9"
-							>Frappe Appointment</span
-						>
-						<Badge
-							:theme="appointment ? 'green' : 'gray'"
-							:label="appointment ? 'Installed' : 'Not installed'"
+			<div class="flex flex-col rounded-4 border border-outline-gray-2">
+				<div class="flex items-center gap-3 px-3.5 py-3">
+					<button
+						type="button"
+						class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
+						:disabled="!appointment"
+						:aria-expanded="appointment ? appointmentOpen : undefined"
+						@click="appointmentOpen = !appointmentOpen"
+					>
+						<!-- frappe_appointment's logo, served by the app; without it, a plain icon. -->
+						<img
+							v-if="appointment"
+							:src="FRAPPE_APPOINTMENT_LOGO"
+							alt=""
+							class="size-8 shrink-0 rounded-4"
 						/>
-					</span>
-					<span class="text-xs text-ink-gray-5">{{
-						appointment
-							? "Candidates book their own interview time through appointment groups. Their Google Meet or Zoom link is created automatically."
-							: "Install frappe_appointment to let candidates book their own interview time, with the meeting link created automatically."
-					}}</span>
-				</span>
+						<span
+							v-else
+							class="flex size-8 shrink-0 items-center justify-center rounded-4 bg-surface-gray-2 text-ink-gray-7"
+							aria-hidden="true"
+						>
+							<span class="lucide-calendar-check size-4" />
+						</span>
+						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span class="flex items-center gap-1.5">
+								<span class="text-base font-medium text-ink-gray-9"
+									>Frappe Appointment</span
+								>
+								<Badge
+									:theme="appointment ? 'green' : 'gray'"
+									:label="appointment ? 'Installed' : 'Not installed'"
+								/>
+							</span>
+							<span class="text-xs text-ink-gray-5">{{
+								appointment
+									? "Candidates book their own interview time through appointment groups. Their Google Meet or Zoom link is created automatically."
+									: "Install frappe_appointment to let candidates book their own interview time, with the meeting link created automatically."
+							}}</span>
+						</span>
+					</button>
+					<Button
+						v-if="appointment"
+						variant="ghost"
+						:icon="appointmentOpen ? 'lucide-chevron-up' : 'lucide-chevron-down'"
+						:aria-label="appointmentOpen ? 'Hide details' : 'Show details'"
+						@click="appointmentOpen = !appointmentOpen"
+					/>
+				</div>
+
+				<div
+					v-if="appointment && appointmentOpen"
+					class="flex flex-col gap-3 border-t border-outline-gray-2 px-3.5 py-3"
+				>
+					<ol class="flex flex-col gap-3">
+						<li
+							v-for="(step, index) in appointmentSteps"
+							:key="step.route"
+							class="flex items-center gap-3"
+						>
+							<span
+								class="flex size-5 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs text-ink-gray-7"
+								>{{ index + 1 }}</span
+							>
+							<span class="min-w-0 flex-1 text-sm text-ink-gray-7">{{
+								step.text
+							}}</span>
+							<Button
+								v-if="step.shown"
+								variant="ghost"
+								:label="step.label"
+								icon-right="lucide-arrow-right"
+								@click="openSetup(step.route)"
+							/>
+						</li>
+					</ol>
+					<div v-if="canCreateGroup" class="flex">
+						<Button
+							label="New appointment group"
+							icon-left="lucide-plus"
+							@click="newAppointmentGroup"
+						/>
+					</div>
+				</div>
 			</div>
 		</SettingsSection>
 	</SettingsPage>

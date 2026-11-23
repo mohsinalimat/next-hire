@@ -139,6 +139,26 @@ export const WIDE_TYPES = [
 ];
 
 /**
+ * A form's values after a new answer for the record on screen: the fresh copy that comes
+ * after the cached one, or a refresh after a save elsewhere. The fields the user changed
+ * since `saved` (the values last loaded) keep their value, the others take the fresh
+ * one, so a refresh neither undoes their typing nor leaves the rest stale. `compared`
+ * is `current` as it compares with `saved` (an emptied editor as "").
+ */
+export function keepEdits<T extends Record<string, unknown>>(
+  compared: T,
+  saved: T,
+  fresh: T,
+  current: T = compared
+): T {
+  const next = structuredClone(fresh) as Record<string, unknown>;
+  for (const field of Object.keys(compared))
+    if (JSON.stringify(compared[field]) !== JSON.stringify(saved[field]))
+      next[field] = current[field];
+  return next as T;
+}
+
+/**
  * The editing state of a record form: its values, whether they changed, the fields in
  * Desk's groups with their show, required and read-only rules, and what is missing.
  * `reset()` runs when a new form loads.
@@ -156,7 +176,21 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
     saved.value = snapshot(values.value);
     richEdited.value = new Set();
   }
-  watch(() => form.data, reset);
+  watch(
+    () => form.data,
+    (next, previous) => {
+      // Another record, or nothing typed yet: start from the new answer.
+      if (!next || !previous || next.name !== previous.name || !changed.value)
+        return reset();
+      values.value = keepEdits(
+        cleanRich(values.value),
+        JSON.parse(saved.value) as RecordValues,
+        next.values,
+        values.value
+      );
+      saved.value = snapshot(next.values);
+    }
+  );
   const richFields = computed(() =>
     (form.data?.fields ?? [])
       .filter((f) => f.fieldtype === "Text Editor")
@@ -177,6 +211,10 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   );
   function markEdited(field: string) {
     richEdited.value = new Set([...richEdited.value, field]);
+  }
+  /** After a save: the form holds what the record holds, so its reload replaces it all. */
+  function markSaved() {
+    saved.value = snapshot(values.value);
   }
 
   /** The values as JSON, with an emptied editor ("<p></p>", a lone line break) as "". */
@@ -288,6 +326,7 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
     newName,
     reset,
     markEdited,
+    markSaved,
     editable,
     changed,
     required,

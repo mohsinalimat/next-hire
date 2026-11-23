@@ -66,7 +66,7 @@ const menuItems = computed(() => [
 	},
 	{ label: "Settings", icon: "lucide-settings", onClick: () => openSettings() },
 	{
-		label: resolvedColorScheme.value === "dark" ? "Light theme" : "Dark theme",
+		label: "Toggle theme",
 		icon: resolvedColorScheme.value === "dark" ? "lucide-sun" : "lucide-moon",
 		onClick: toggleColorScheme,
 	},

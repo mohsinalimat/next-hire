@@ -48,6 +48,7 @@ import {
 } from "../../data/jobForm";
 import { jobRoute } from "../../data/jobs";
 import { showError } from "../../data/notify";
+import { keepEdits } from "../../data/records";
 
 const props = defineProps<{ job?: string; title?: string; initialTab?: JobFormTab }>();
 
@@ -126,7 +127,16 @@ watch(
 function markEdited(field: string) {
 	richEdited.value = new Set([...richEdited.value, field]);
 }
-watch(() => form.data, reset);
+watch(
+	() => form.data,
+	(next, previous) => {
+		// A new job, or nothing typed yet: start from the new answer. A copy fills the form.
+		if (!editing.value || !next || !previous || !values.value || !changed.value)
+			return reset();
+		values.value = keepEdits(values.value, JSON.parse(saved.value), next.values);
+		saved.value = JSON.stringify(next.values);
+	}
+);
 // Immediate: the dialog mounts already open the first time it is used. The form
 // loads only while the dialog is open, so each open loads it again and the dialog
 // never starts from a stale copy of the job.
@@ -542,7 +552,7 @@ async function save() {
 							:label="label('status')"
 							:description="
 								status === JobOpeningStatus.CLOSED
-									? 'A closed job takes no applications and leaves the careers site.'
+									? 'A closed job takes no applications.'
 									: undefined
 							"
 						>
@@ -985,7 +995,7 @@ async function save() {
 						<Button
 							variant="solid"
 							:label="editing ? 'Save changes' : 'Create job'"
-							:loading="saving"
+							:loading="saving || form.updating"
 							:disabled="!ready || (editing && !changed)"
 							@click="save"
 						/>
