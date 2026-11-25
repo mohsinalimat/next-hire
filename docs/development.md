@@ -65,3 +65,30 @@ Run tests on a separate test site. The tests create users and records, so do not
 | Dev server prints `Could not run 'bench list-app-sites'` | frappe-ui tries to list sites for its start banner. bench runs in Docker, not on the host. | Ignore it. It is a warning and the dev server works. |
 | The app shows "Next Hire cannot reach the server" and the API returns `App next_hire is not installed` (HTTP 417) | The site database was restored or replaced, and the new copy does not have the app installed | `bench --site <site> install-app next_hire` |
 | A sidebar icon does not show | Its `lucide-*` class was not generated | See Icons in [frontend.md](frontend.md) |
+| `yarn build` fails with `indexHtmlPath is required in buildConfig options` | The frappe-ui Vite plugin finds the app name, and so the path of `www/next-hire.html`, only when the app is inside a bench, at `<bench>/apps/next_hire`. A plain checkout has no bench around it. | Build from the app folder of a bench. The CI workflow does this. |
+
+## End-to-end tests
+
+The Playwright suite is in `tests/e2e`. Its [README](../tests/e2e/README.md) explains the roles, the `.env` file and how to write a test.
+
+Run it against a site you can throw away, because the tests create and delete records:
+
+```
+cd tests/e2e
+yarn install
+npx playwright install chromium
+cp .env.example .env    # then fill it in
+yarn e2e:tests
+```
+
+Every pull request runs the whole suite on a new site. The workflow is `.github/workflows/e2e-tests.yml`:
+
+1. A `lint` job runs ESLint, Prettier and the test id check on the suite.
+2. The `E2E` job installs Frappe, ERPNext, HRMS and this app on the runner, builds the frontend inside the bench copy of the app, and creates the site `test_site`.
+3. `tests/e2e/ci/seed.py` finishes the setup wizard and creates the logins, their Employee records, the mail account and the Settings values. It writes the variables of `.env` for the run.
+4. The site runs with a web server, three workers, the scheduler and Mailpit. `tests/e2e/ci/mail_flush.py` sends the Email Queue every 2 seconds, so mail reaches Mailpit about 10 seconds after the app queues it.
+5. The suite runs with `playwright.ci.config.js`. The run keeps the HTML report, with the screenshots and traces of the failures, as an artifact.
+
+The versions of Frappe, ERPNext and HRMS are in the `env` block of the workflow. They are the versions of the QA site. Change them together with the QA site. The seed values and the logins are written in the docstring of `seed.py`. The workflow needs no secrets, because the password of the run is made at the start of the job.
+
+Change `seed.py` when the suite needs another baseline record, and change the workflow when the setup of the app changes (a new required app, a new build step).
