@@ -25,6 +25,8 @@ export type PlanRow = {
   /** The total estimated budget, in the company's currency. */
   budget: number;
   currency: string | null;
+  /** How the currency writes numbers (Frappe's), such as "#,##,###.##" for INR. */
+  number_format: string;
   /** Planned vacancies, summed over the designations. */
   positions: number;
   designations: string[];

@@ -69,13 +69,18 @@ function setField(index: number, key: string | number | null | undefined) {
 }
 
 type ValueControl = "is" | "timespan" | "range" | "list" | "tree" | FilterField["control"];
+const DAY_OPERATORS = [">", "<", ">=", "<="];
+
 function controlOf(row: FilterRow): ValueControl {
 	if (row.operator === "is") return "is";
 	if (row.operator === "timespan") return "timespan";
 	if (row.operator === "between") return "range";
 	if (LIST_OPERATORS.includes(row.operator)) return "list";
 	if (TREE_OPERATORS.includes(row.operator)) return "tree";
-	return fieldOf(row.field).control;
+	const control = fieldOf(row.field).control;
+	// Before, After, On or before and On or after compare whole days, as their labels say.
+	if (control === "datetime" && DAY_OPERATORS.includes(row.operator)) return "date";
+	return control;
 }
 
 function setOperator(index: number, operator: string) {
@@ -284,7 +289,7 @@ function clear() {
 							/>
 							<DatePicker
 								v-else-if="controlOf(row) === 'date'"
-								:model-value="row.value"
+								:model-value="row.value.slice(0, 10)"
 								placeholder="Pick a date"
 								class="w-full"
 								aria-label="Date"

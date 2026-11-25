@@ -13,6 +13,7 @@ from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, 
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
+	CURRENCY,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
@@ -285,6 +286,14 @@ def retry_on_conflict(fn):
 			raise frappe.RetryBackgroundJobError from e
 
 	return wrapper
+
+
+def number_format(currency: str | None) -> str:
+	"""How a currency writes numbers ("#,##,###.##" for INR), as Desk does: the Currency's
+	`number_format`, else the site's."""
+	return (currency and frappe.db.get_value(CURRENCY, currency, "number_format")) or (
+		frappe.db.get_default("number_format") or "#,###.##"
+	)
 
 
 def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:
@@ -830,10 +839,10 @@ def _field_filter(field: dict, operator: str, value) -> list:
 
 
 def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
-	"""A date condition. On a Datetime field the menu picks a date and a time, which is
-	compared as it is, as in Desk. A day without a time (a range, or an older link)
-	means the whole day: "between" covers both days, "after" starts the next day, "on
-	or before" ends that day. A Date field compares the day as it is."""
+	"""A date condition. A Date field compares the day as it is. On a Datetime field,
+	"between" covers both whole days, and Before, After, On or before and On or after
+	take a day (the menu picks one; a midnight time reads as that day): "after" starts
+	the next day, "on or before" ends that day. Other operators compare the time as is."""
 	if operator == "between":
 		parts = value if isinstance(value, list | tuple) else str(value).split(",")
 		if len(parts) != 2 or not all(parts):
@@ -847,8 +856,9 @@ def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
 	day = getdate(value)
 	if fieldtype != "Datetime":
 		return [fieldname, operator, str(day)]
-	if len(str(value).strip()) > len("YYYY-MM-DD"):
-		return [fieldname, operator, str(get_datetime(value))]
+	moment = get_datetime(value)
+	if operator not in (">", ">=", "<", "<=") or moment.time() != time.min:
+		return [fieldname, operator, str(moment)]
 	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
 	return {
 		">": [fieldname, ">", end],

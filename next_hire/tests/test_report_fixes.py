@@ -11,7 +11,7 @@ from frappe.utils import add_years, today
 
 from next_hire.api import candidate, candidates, jobs, records, sourcing
 from next_hire.constants import COMMENT, EMPLOYEE, JOB_APPLICANT, JOB_OPENING, STATUS_LOG
-from next_hire.utils import field_filters, filter_fields, renamed_job
+from next_hire.utils import field_filters, filter_fields, number_format, renamed_job
 
 SOURCE_DOCTYPE = "Job Applicant Source"
 
@@ -152,16 +152,34 @@ class TestFilterFields(IntegrationTestCase):
 		self.assertNotIn("description", fields)
 		self.assertIn("job_title", fields)
 
-	def test_a_datetime_with_a_time_is_compared_as_desk_does(self):
-		self.assertEqual(
-			field_filters(JOB_OPENING, [["modified", "<=", "2024-09-20 00:00:00"]]),
-			[["modified", "<=", "2024-09-20 00:00:00"]],
-		)
-		# A day without a time, as older links send it, still means the whole day.
+	def test_a_datetime_compares_whole_days_before_and_after(self):
+		# "After 25 Nov" leaves out the jobs posted on 25 Nov, also from a link that sent midnight.
+		for value in ("2026-11-25", "2026-11-25 00:00:00"):
+			self.assertEqual(
+				field_filters(JOB_OPENING, [["posted_on", ">", value]]),
+				[["posted_on", ">", "2026-11-25 23:59:59.999999"]],
+			)
 		self.assertEqual(
 			field_filters(JOB_OPENING, [["modified", "<=", "2024-09-20"]]),
 			[["modified", "<=", "2024-09-20 23:59:59.999999"]],
 		)
+		self.assertEqual(
+			field_filters(JOB_OPENING, [["modified", ">=", "2024-09-20 00:00:00"]]),
+			[["modified", ">=", "2024-09-20 00:00:00"]],
+		)
+		# A time other than midnight is compared as it is.
+		self.assertEqual(
+			field_filters(JOB_OPENING, [["modified", "<=", "2024-09-20 10:30:00"]]),
+			[["modified", "<=", "2024-09-20 10:30:00"]],
+		)
+
+
+class TestNumberFormat(IntegrationTestCase):
+	def test_a_currency_groups_as_it_writes_numbers(self):
+		# The Job page's salary range: INR as 24,00,000, not 2,400,000.
+		frappe.db.set_value("Currency", "INR", "number_format", "#,##,###.##")
+		self.assertEqual(number_format("INR"), "#,##,###.##")
+		self.assertEqual(number_format(None), frappe.db.get_default("number_format") or "#,###.##")
 
 
 class TestRecordFormFields(IntegrationTestCase):

@@ -18,7 +18,7 @@ import {
 } from "../../data/filters";
 import { DocType } from "../../constants";
 import { canCancel, canCreate, canDelete, canSubmit } from "../../data/boot";
-import { parseDate, relativeTime, shortDate } from "../../data/format";
+import { formatNumber, parseDate, relativeTime, shortDate } from "../../data/format";
 import { useListCount, usePagedCall } from "../../data/paged";
 import {
 	GET_PLANS,
@@ -141,7 +141,7 @@ function period(row: PlanRow): string {
 
 function money(row: PlanRow): string {
 	if (!row.budget) return "—";
-	const amount = row.budget.toLocaleString(undefined, { maximumFractionDigits: 0 });
+	const amount = formatNumber(row.budget, row.number_format);
 	return row.currency ? `${row.currency} ${amount}` : amount;
 }
 
