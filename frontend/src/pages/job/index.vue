@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { placeLabel, setJobsState } from "../../data/jobs";
+import { JOB_DELETE_NOTE, placeLabel, setJobsState } from "../../data/jobs";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -17,6 +17,7 @@ import {
 	toast,
 } from "frappe-ui";
 import PageMessage from "../../components/PageMessage.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import JobSummary from "./components/JobSummary.vue";
 import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
@@ -24,7 +25,7 @@ import PostingTab from "./components/PostingTab.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import { DocType, JobState, type JobStateName } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
 import { refreshAll, useCachedCall } from "../../data/call";
@@ -173,6 +174,13 @@ async function setState(state: JobStateName, undo = false) {
 	}
 }
 
+const canDeleteJob = canDelete(DocType.JOB_OPENING);
+const deleteOpen = ref(false);
+function deleted() {
+	refreshAll();
+	router.push({ name: "Jobs" });
+}
+
 const moreActions = computed(() => [
 	...(canEdit && job.data
 		? [
@@ -202,6 +210,16 @@ const moreActions = computed(() => [
 		icon: "lucide-external-link",
 		onClick: () => window.open(deskUrl(DocType.JOB_OPENING, jobName.value), "_blank"),
 	},
+	...(canDeleteJob
+		? [
+				{
+					label: "Delete job",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ]);
 </script>
 
@@ -341,4 +359,14 @@ const moreActions = computed(() => [
 			</div>
 		</template>
 	</Dialog>
+	<DeleteDialog
+		v-if="canDeleteJob"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_OPENING"
+		:names="[jobName]"
+		noun="job"
+		:label="title"
+		:description="JOB_DELETE_NOTE"
+		@deleted="deleted"
+	/>
 </template>

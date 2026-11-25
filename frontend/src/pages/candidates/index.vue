@@ -12,11 +12,13 @@ import BulkEditDialog from "./components/BulkEditDialog.vue";
 import BulkScheduleDialog from "./components/BulkScheduleDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import CandidatesTable from "../../components/candidates/CandidatesTable.vue";
 import CandidateBoard from "../../components/candidates/CandidateBoard.vue";
 import {
+	CANDIDATE_DELETE_NOTE,
 	forgetCandidateLists,
 	MAX_BULK_CANDIDATES,
 	SORTS,
@@ -25,7 +27,7 @@ import {
 	type Stages,
 } from "../../data/candidates";
 import { DocType } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
 import {
@@ -180,6 +182,8 @@ const editOpen = ref(false);
 const scheduleOpen = ref(false);
 const rejectOpen = ref(false);
 const canSchedule = canWrite(DocType.INTERVIEW);
+const canDeleteCandidates = canDelete(DocType.JOB_APPLICANT);
+const deleteOpen = ref(false);
 function bulk(open: Ref<boolean>) {
 	if (selection.value.length > MAX_BULK_CANDIDATES) {
 		showError(
@@ -191,14 +195,32 @@ function bulk(open: Ref<boolean>) {
 	open.value = true;
 }
 const bulkActions = computed(() => [
-	{ label: "Edit stage or status", icon: "lucide-pencil", onClick: () => bulk(editOpen) },
-	{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
-	...(canSchedule
+	...(canMove
+		? [
+				{
+					label: "Edit stage or status",
+					icon: "lucide-pencil",
+					onClick: () => bulk(editOpen),
+				},
+				{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
+		  ]
+		: []),
+	...(canMove && canSchedule
 		? [
 				{
 					label: "Schedule interviews",
 					icon: "lucide-calendar-plus",
 					onClick: () => bulk(scheduleOpen),
+				},
+		  ]
+		: []),
+	...(canDeleteCandidates
+		? [
+				{
+					label: "Delete",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => bulk(deleteOpen),
 				},
 		  ]
 		: []),
@@ -209,6 +231,10 @@ const allSelected = computed(() => {
 });
 function afterBulk() {
 	selection.value = [];
+	refresh();
+}
+function afterDelete(_deleted: string[], kept: string[]) {
+	selection.value = kept;
 	refresh();
 }
 /** Refresh: the counts per status, the Top matches strip, and the list or board on screen. */
@@ -274,7 +300,7 @@ function refresh() {
 		v-model:busy="listBusy"
 		v-model:loaded="listLoaded"
 		v-model:selection="selection"
-		:selectable="canMove"
+		:selectable="canMove || canDeleteCandidates"
 		:params="listParams"
 		:empty-title="overdue ? 'No overdue candidates' : 'No candidates'"
 		:empty-description="
@@ -304,6 +330,15 @@ function refresh() {
 
 	<BulkEditDialog v-model:open="editOpen" :names="selection" @done="afterBulk" />
 	<RejectDialog v-model:open="rejectOpen" :names="selection" @done="afterBulk" />
+	<DeleteDialog
+		v-if="canDeleteCandidates"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_APPLICANT"
+		:names="selection"
+		noun="candidate"
+		:description="CANDIDATE_DELETE_NOTE"
+		@deleted="afterDelete"
+	/>
 	<BulkScheduleDialog
 		v-if="canSchedule"
 		v-model:open="scheduleOpen"

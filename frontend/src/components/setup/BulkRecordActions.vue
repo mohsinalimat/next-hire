@@ -5,6 +5,7 @@ import SelectionBar from "../SelectionBar.vue";
 import type { DocTypeName } from "../../constants";
 import { canCancel, canDelete, canSubmit } from "../../data/boot";
 import { showError } from "../../data/notify";
+import { deleteRecords } from "../../data/records";
 
 // The bulk actions of a list of records, through Desk's own APIs, which check each
 // record's permission and run its hooks: Delete, and Submit and Cancel for a submittable
@@ -19,11 +20,11 @@ const props = defineProps<{
 const selection = defineModel<string[]>({ required: true });
 const emit = defineEmits<{ selectAll: []; done: [] }>();
 
-const DELETE_ITEMS = "frappe.desk.reportview.delete_items";
 const BULK_ACTION = "frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs";
 // Desk runs bigger batches in the background and does not tell the page when they end,
-// so the page sends batches Desk answers at once: 10 deletes, 19 submits or cancels.
-const BATCH = { delete: 10, submit: 19, cancel: 19 } as const;
+// so the page sends batches Desk answers at once: 19 submits or cancels (deletes:
+// `deleteRecords`).
+const BATCH = { submit: 19, cancel: 19 } as const;
 // The docstatus each action applies to. Delete takes drafts and cancelled records.
 const APPLIES = {
 	delete: (status: number) => status !== 1,
@@ -48,7 +49,7 @@ const NONE = {
 	submit: "Only drafts can be submitted.",
 	cancel: "Only submitted records can be cancelled.",
 } as const;
-type Action = keyof typeof BATCH;
+type Action = keyof typeof VERBS;
 
 /** The selected records an action applies to, by their docstatus when it is known. */
 function targets(action: Action): string[] {
@@ -68,6 +69,7 @@ const actions = computed(() =>
 		.map((action) => ({
 			label: VERBS[action],
 			icon: ICONS[action],
+			theme: action === "delete" ? ("red" as const) : undefined,
 			onClick: () => {
 				if (targets(action).length) asking.value = action;
 				else toast.info(NONE[action]);
@@ -92,21 +94,16 @@ async function run() {
 	running.value = true;
 	const failed: string[] = [];
 	try {
-		for (let start = 0; start < names.length; start += BATCH[action]) {
-			const batch = names.slice(start, start + BATCH[action]);
-			const answer =
-				action === "delete"
-					? await call(DELETE_ITEMS, {
-							doctype: props.doctype,
-							items: JSON.stringify(batch),
-					  })
-					: await call(BULK_ACTION, {
-							doctype: props.doctype,
-							docnames: JSON.stringify(batch),
-							action,
-					  });
-			failed.push(...((answer as string[] | null) ?? []));
-		}
+		if (action === "delete") failed.push(...(await deleteRecords(props.doctype, names)));
+		else
+			for (let start = 0; start < names.length; start += BATCH[action]) {
+				const answer = await call(BULK_ACTION, {
+					doctype: props.doctype,
+					docnames: JSON.stringify(names.slice(start, start + BATCH[action])),
+					action,
+				});
+				failed.push(...((answer as string[] | null) ?? []));
+			}
 		const done = names.length - failed.length;
 		if (done) toast.success(`${DONE[action]} ${done} ${props.doctype}`);
 		if (failed.length)

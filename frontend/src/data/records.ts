@@ -383,3 +383,28 @@ export async function fetchFrom(
     return {};
   }
 }
+
+const DELETE_ITEMS = "frappe.desk.reportview.delete_items";
+// Desk runs a bigger batch in the background without telling the page when it ends,
+// so the page sends batches Desk answers at once.
+const DELETE_BATCH = 10;
+
+/**
+ * Deletes records through Desk's own `delete_items`, which checks each record's
+ * permission and runs its hooks. Returns the ones it could not delete (still linked to
+ * other records, or submitted).
+ */
+export async function deleteRecords(
+  doctype: string,
+  names: string[]
+): Promise<string[]> {
+  const failed: string[] = [];
+  for (let start = 0; start < names.length; start += DELETE_BATCH) {
+    const answer = await call(DELETE_ITEMS, {
+      doctype,
+      items: JSON.stringify(names.slice(start, start + DELETE_BATCH)),
+    });
+    failed.push(...((answer as string[] | null) ?? []));
+  }
+  return failed;
+}

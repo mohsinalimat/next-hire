@@ -9,12 +9,13 @@ import DataTable, { type DataTableColumn } from "../../components/DataTable.vue"
 import StatusBar from "./components/StatusBar.vue";
 import { DAYS_OPEN_ALERT, DAYS_OPEN_WARNING, statusColor } from "./utils/statuses";
 import { DocType, JobState, LinkDocType, type JobStateName } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { deskUrl } from "../../data/desk";
 import { useJobFormDialog } from "../../data/jobForm";
 import { plural, relativeTime } from "../../data/format";
 import {
 	jobMeta,
+	JOB_DELETE_NOTE,
 	jobRoute,
 	setJobsState,
 	useJobsCall,
@@ -37,6 +38,7 @@ import DebouncedInput from "../../components/DebouncedInput.vue";
 import LinkMultiSelect from "../../components/LinkMultiSelect.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
@@ -187,10 +189,38 @@ watch(
 	() => (selection.value = [])
 );
 
+const canDeleteJobs = canDelete(DocType.JOB_OPENING);
+const deleteOpen = ref(false);
 const bulkActions = [
-	{ label: "Close", icon: "lucide-circle-stop", onClick: () => bulkSet(JobState.CLOSED) },
-	{ label: "Open", icon: "lucide-circle-play", onClick: () => bulkSet(JobState.OPEN) },
+	...(canEditJobs
+		? [
+				{
+					label: "Close",
+					icon: "lucide-circle-stop",
+					onClick: () => bulkSet(JobState.CLOSED),
+				},
+				{
+					label: "Open",
+					icon: "lucide-circle-play",
+					onClick: () => bulkSet(JobState.OPEN),
+				},
+		  ]
+		: []),
+	...(canDeleteJobs
+		? [
+				{
+					label: "Delete",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ];
+function afterDelete(_deleted: string[], kept: string[]) {
+	selection.value = kept;
+	reloadJobs();
+}
 const allSelected = computed(() => {
 	const rows = jobs.data?.rows ?? [];
 	return rows.length > 0 && rows.every((job) => selection.value.includes(job.name));
@@ -374,7 +404,7 @@ function actions(job: JobRow) {
 	<div class="relative flex min-h-0 flex-1 flex-col px-5">
 		<DataTable
 			v-model:selection="selection"
-			:selectable="canEditJobs"
+			:selectable="canEditJobs || canDeleteJobs"
 			:columns="COLUMNS"
 			:rows="jobs.data?.rows ?? []"
 			:row-route="rowRoute"
@@ -500,6 +530,15 @@ function actions(job: JobRow) {
 			:busy="bulkState !== null"
 			@select-all="selection = (jobs.data?.rows ?? []).map((job) => job.name)"
 			@clear="selection = []"
+		/>
+		<DeleteDialog
+			v-if="canDeleteJobs"
+			v-model:open="deleteOpen"
+			:doctype="DocType.JOB_OPENING"
+			:names="selection"
+			noun="job"
+			:description="JOB_DELETE_NOTE"
+			@deleted="afterDelete"
 		/>
 	</div>
 
