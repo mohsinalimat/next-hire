@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, Button, call, Dropdown, Progress, Textarea, toast } from "frappe-ui";
+import { Badge, Button, call, Dropdown, Progress } from "frappe-ui";
 import type { RouteLocationRaw } from "vue-router";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
@@ -13,18 +13,10 @@ import {
 	JobApplicantStatus,
 	LinkDocType,
 } from "../../../constants";
-import { boot, canWrite } from "../../../data/boot";
-import {
-	daysAgo,
-	plural,
-	shortDate,
-	textToHtml,
-	timeRange,
-	weekdayDate,
-} from "../../../data/format";
+import { canWrite } from "../../../data/boot";
+import { daysAgo, plural, shortDate, timeRange, weekdayDate } from "../../../data/format";
 import { jobRoute } from "../../../data/jobs";
 import { candidateRoute } from "../../../data/candidates";
-import { showError } from "../../../data/notify";
 import {
 	aiResult,
 	expectedSalary,
@@ -46,7 +38,6 @@ const props = defineProps<{
 const emit = defineEmits<{
 	status: [status: string];
 	stage: [stage: string];
-	noted: [];
 	/** A profile field was saved. */
 	saved: [];
 }>();
@@ -318,30 +309,6 @@ const othersLabel = computed(() => {
 	const { count, more } = others.value;
 	return more ? `Applied ${count}+ other times` : `Applied ${plural(count, "other time")}`;
 });
-
-const note = ref("");
-const savingNote = ref(false);
-async function addNote() {
-	const text = note.value.trim();
-	if (!text) return;
-	savingNote.value = true;
-	try {
-		await call("frappe.desk.form.utils.add_comment", {
-			reference_doctype: DocType.JOB_APPLICANT,
-			reference_name: candidate.value.name,
-			content: textToHtml(text),
-			comment_email: boot.user,
-			comment_by: boot.fullName,
-		});
-		note.value = "";
-		toast.success("Note added");
-		emit("noted");
-	} catch (error) {
-		showError(error, "Could not add the note");
-	} finally {
-		savingNote.value = false;
-	}
-}
 </script>
 
 <template>
@@ -559,23 +526,6 @@ async function addNote() {
 				v-if="others.count"
 				v-model:open="showOthers"
 				:candidate="candidate"
-			/>
-		</section>
-
-		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">
-			<h2 class="text-base font-medium text-ink-gray-9">Notes</h2>
-			<Textarea
-				v-model="note"
-				placeholder="Write a note for the hiring team"
-				:rows="3"
-				aria-label="Note"
-			/>
-			<Button
-				class="self-end"
-				label="Add note"
-				:loading="savingNote"
-				:disabled="!note.trim()"
-				@click="addNote"
 			/>
 		</section>
 	</div>

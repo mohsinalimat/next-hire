@@ -24,20 +24,26 @@ import DocumentsTab from "./components/DocumentsTab.vue";
 import InterviewTab from "./components/InterviewTab.vue";
 import EvaluationTab from "./components/EvaluationTab.vue";
 import ActivityTab from "./components/ActivityTab.vue";
-import EmailTab from "./components/EmailTab.vue";
 import AssignmentCard from "./components/AssignmentCard.vue";
 import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
 import EmailDialog from "../../components/EmailDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import { DocType, JobApplicantStatus } from "../../constants";
 import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
-import { canWrite } from "../../data/boot";
-import { candidateRoute, recallList, rememberList } from "../../data/candidates";
+import { canDelete, canWrite } from "../../data/boot";
+import {
+	CANDIDATE_DELETE_NOTE,
+	candidateRoute,
+	forgetCandidateLists,
+	recallList,
+	rememberList,
+} from "../../data/candidates";
 import { useListNeighbors, type Neighbor } from "./utils/neighbors";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
-import { getCall } from "../../data/call";
+import { getCall, refreshAll } from "../../data/call";
 import { deskUrl } from "../../data/desk";
 import { openRecord } from "../../data/recordDialog";
 import { jobRoute } from "../../data/jobs";
@@ -60,6 +66,9 @@ const name = computed(() => String(route.params.name));
 const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
 const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
 const tab = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+if (route.query.tab === "email") {
+	router.replace({ query: { ...route.query, tab: "activity", activity: "emails" } });
+}
 useRecordTitle(() => candidate.data?.applicant_name);
 
 // Bumped after a note, an email, a status or a stage change, so the activity reloads.
@@ -136,7 +145,7 @@ function evaluated() {
 }
 
 const emailOpen = ref(false);
-// A reply from the Email tab: the email it answers, and whether it goes to all.
+// A reply from Activity: the email it answers, and whether it goes to all.
 const emailReply = ref<EmailReply | null>(null);
 function compose(reply: EmailReply | null = null) {
 	emailReply.value = reply;
@@ -298,6 +307,14 @@ function downloadResume() {
 	link.click();
 }
 
+const canDeleteCandidate = canDelete(DocType.JOB_APPLICANT);
+const deleteOpen = ref(false);
+function deleted() {
+	forgetCandidateLists();
+	refreshAll();
+	router.push({ name: "Candidates" });
+}
+
 const moreActions = computed(() => [
 	{ label: "Copy profile link", icon: "lucide-copy", onClick: copyProfileLink },
 	...(candidate.data?.resume_attachment || candidate.data?.resume_link
@@ -308,6 +325,16 @@ const moreActions = computed(() => [
 		icon: "lucide-external-link",
 		onClick: () => window.open(deskUrl(DocType.JOB_APPLICANT, name.value), "_blank"),
 	},
+	...(canDeleteCandidate
+		? [
+				{
+					label: "Delete candidate",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ]);
 
 const interviewCount = computed(() => interviews.data?.interviews?.length ?? null);
@@ -431,7 +458,6 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				:saving="savingStatus"
 				@status="changeStatus"
 				@stage="requestStage"
-				@noted="activityKey++"
 				@saved="
 					candidate.reload();
 					activityKey++;
@@ -440,28 +466,28 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		</aside>
 
 		<div class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
-			<CandidateJourney
-				:journey="candidate.data.journey"
-				:applied="candidate.data.creation"
-				class="sticky top-0 z-10 border-b border-outline-gray-1 bg-surface-base"
-			/>
-
 			<Tabs v-model="tab" class="flex flex-col">
-				<TabList class="border-b border-outline-gray-1 px-5">
-					<TabTrigger value="overview" label="Overview" />
-					<TabTrigger value="documents" label="Documents" />
-					<TabTrigger value="interview" label="Interview">
-						<template v-if="interviewCount" #suffix>
-							<span class="text-xs tabular-nums text-ink-gray-5">{{
-								interviewCount
-							}}</span>
-						</template>
-					</TabTrigger>
-					<TabTrigger value="evaluation" label="Evaluation" />
-					<TabTrigger value="assignment" label="Assignment" />
-					<TabTrigger value="email" label="Email" />
-					<TabTrigger value="activity" label="Activity" />
-				</TabList>
+				<div class="sticky top-0 z-10 bg-surface-base">
+					<CandidateJourney
+						:journey="candidate.data.journey"
+						:applied="candidate.data.creation"
+						class="border-b border-outline-gray-1"
+					/>
+					<TabList class="border-b border-outline-gray-1 px-5">
+						<TabTrigger value="overview" label="Overview" />
+						<TabTrigger value="documents" label="Documents" />
+						<TabTrigger value="interview" label="Interview">
+							<template v-if="interviewCount" #suffix>
+								<span class="text-xs tabular-nums text-ink-gray-5">{{
+									interviewCount
+								}}</span>
+							</template>
+						</TabTrigger>
+						<TabTrigger value="evaluation" label="Evaluation" />
+						<TabTrigger value="assignment" label="Assignment" />
+						<TabTrigger value="activity" label="Activity" />
+					</TabList>
+				</div>
 
 				<div :key="tabsKey" class="px-5 pb-12 pt-5">
 					<TabPanel value="overview">
@@ -493,20 +519,12 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					<TabPanel value="assignment">
 						<AssignmentCard :candidate="candidate.data" />
 					</TabPanel>
-					<TabPanel value="email">
-						<EmailTab
-							:name="name"
-							:candidate-name="candidate.data.applicant_name"
-							:can-email="candidate.data.can_email"
-							:refresh-key="activityKey"
-							@reply="compose"
-						/>
-					</TabPanel>
 					<TabPanel value="activity">
 						<ActivityTab
 							:name="name"
 							:candidate-name="candidate.data.applicant_name"
 							:refresh-key="activityKey"
+							@reply="compose"
 						/>
 					</TabPanel>
 				</div>
@@ -549,5 +567,15 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				activityKey++;
 			}
 		"
+	/>
+	<DeleteDialog
+		v-if="canDeleteCandidate && candidate.data"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_APPLICANT"
+		:names="[name]"
+		noun="candidate"
+		:label="candidate.data.applicant_name"
+		:description="CANDIDATE_DELETE_NOTE"
+		@deleted="deleted"
 	/>
 </template>

@@ -136,19 +136,6 @@ export function durationLabel(seconds: number): string {
   return rest ? `${hours} h ${rest} min` : `${hours} h`;
 }
 
-/** Plain text as HTML for a comment or an email: escaped, with line breaks kept. */
-export function textToHtml(text: string): string {
-  const escaped = text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-  return escaped
-    .split(/\n{2,}/)
-    .map((paragraph) => `<p>${paragraph.replace(/\n/g, "<br>")}</p>`)
-    .join("");
-}
-
 /**
  * A whole number grouped as a Frappe number format writes it (`Currency.number_format`
  * or the site's): "#,##,###.##" groups by lakhs (1,20,000), "#.###,##" uses dots

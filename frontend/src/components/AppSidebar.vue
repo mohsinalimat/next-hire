@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import {
+	Badge,
 	KeyboardShortcut,
 	ScrollArea,
 	Sidebar,
@@ -14,6 +15,7 @@ import {
 import AppMenu from "./AppMenu.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import SearchPalette from "./SearchPalette.vue";
+import NotificationsSheet from "./NotificationsSheet.vue";
 import AppSettings from "./settings/AppSettings.vue";
 import { DESK_ROUTE, LOGIN_ROUTE } from "../constants";
 import { boot } from "../data/boot";
@@ -21,6 +23,7 @@ import { useRoute, useRouter } from "vue-router";
 import { navRoutes } from "../router";
 import { openSettings, settingsOpen } from "../data/settingsDialog";
 import { googleResult, type GoogleResult } from "../data/integrations";
+import { startUnreadPolling, unreadCount } from "../data/notifications";
 
 const { resolvedColorScheme, toggleColorScheme } = useColorScheme();
 
@@ -154,9 +157,14 @@ function isCollapsed(label: string): boolean {
 	return Boolean(collapsed.value[label]);
 }
 
-function comingSoon(feature: string) {
-	toast.info(`${feature} is coming soon.`);
+const notificationsOpen = ref(false);
+const sidebar = ref<{ $el: HTMLElement } | null>(null);
+const sheetLeft = ref(0);
+function toggleNotifications() {
+	sheetLeft.value = sidebar.value?.$el.getBoundingClientRect().right ?? 0;
+	notificationsOpen.value = !notificationsOpen.value;
 }
+startUnreadPolling();
 
 async function logout() {
 	await call("logout");
@@ -165,7 +173,7 @@ async function logout() {
 </script>
 
 <template>
-	<Sidebar class="border-e border-outline-gray-1">
+	<Sidebar ref="sidebar" class="border-e border-outline-gray-1">
 		<div class="flex h-full flex-col p-2">
 			<AppMenu :user-name="boot.fullName" :options="menuItems" />
 
@@ -184,8 +192,18 @@ async function logout() {
 					<SidebarItem
 						label="Notifications"
 						icon="lucide-bell"
-						@click="comingSoon('Notifications')"
-					/>
+						:active="notificationsOpen"
+						@click="toggleNotifications"
+					>
+						<template v-if="unreadCount" #suffix>
+							<Badge
+								class="me-1"
+								theme="blue"
+								:label="unreadCount > 99 ? '99+' : String(unreadCount)"
+								:aria-label="`${unreadCount} unread`"
+							/>
+						</template>
+					</SidebarItem>
 				</div>
 
 				<div class="mt-4 flex flex-col gap-0.5">
@@ -219,5 +237,6 @@ async function logout() {
 	</Sidebar>
 
 	<SearchPalette v-model:open="searchOpen" />
+	<NotificationsSheet v-model:open="notificationsOpen" :left="sheetLeft" />
 	<AppSettings v-if="settingsMounted" v-model:open="settingsOpen" />
 </template>
