@@ -301,7 +301,20 @@ export type ActivityItem =
   | { kind: "applied"; on: string; by: string }
   | { kind: "status"; on: string; by: string; from: string; to: string }
   | { kind: "stage"; on: string; by: string; from: string; to: string }
-  | { kind: "note"; on: string; by: string; text: string | null }
+  | {
+      kind: "note";
+      /** The Comment. */
+      name: string;
+      on: string;
+      by: string;
+      text: string | null;
+      /** The note as saved, with its @ mentions; sanitized on the server. */
+      html: string;
+      edited: boolean;
+      /** Only the writer edits a note; the writer or a System Manager deletes it. */
+      can_edit: boolean;
+      can_delete: boolean;
+    }
   | Email
   | {
       kind: "interview";
@@ -335,17 +348,10 @@ export const CANDIDATE_TABS = [
   "interview",
   "evaluation",
   "assignment",
-  "email",
   "activity",
 ] as const;
 
-export type Emails = {
-  rows: Email[];
-  has_more: boolean;
-  people: Record<string, Person>;
-};
-
-/** Reply or Reply all to an email of the Email tab: the dialog fills the addresses from it. */
+/** Reply or Reply all to an email in Activity: the dialog fills the addresses from it. */
 export type EmailReply = {
   email: Email;
   all: boolean;

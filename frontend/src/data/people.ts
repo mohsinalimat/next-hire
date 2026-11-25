@@ -1,4 +1,4 @@
-import { API } from "./call";
+import { API, getCall } from "./call";
 import type { TeamPerson } from "./jobForm";
 
 /** A user as the APIs send it, for avatars. */
@@ -30,6 +30,17 @@ export async function personOf(user: string): Promise<Person> {
     // The ID still works on the panel; only the name and avatar are missing.
     return fallback;
   }
+}
+
+/**
+ * Enabled desk users whose name or email matches `txt`, holders of a hiring role first
+ * (`people.search_users`, at most 10). For the @ mentions of a note.
+ */
+export function searchUsers(txt: string): Promise<Person[]> {
+  return getCall<Person[]>("next_hire.api.people.search_users", {
+    txt,
+    hiring_first: 1,
+  });
 }
 
 /**

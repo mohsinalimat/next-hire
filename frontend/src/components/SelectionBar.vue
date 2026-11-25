@@ -6,7 +6,7 @@ defineProps<{
 	/** The noun for one row, for "3 jobs selected". */
 	noun: string;
 	/** The bulk actions, as frappe-ui Dropdown options. */
-	actions: { label: string; icon?: string; onClick: () => void }[];
+	actions: { label: string; icon?: string; theme?: "red"; onClick: () => void }[];
 	/** Every loaded row is checked, so Select all has nothing to add. */
 	allSelected: boolean;
 	/** An action is running: the menu button spins and the bar's buttons are off. */

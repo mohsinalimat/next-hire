@@ -13,12 +13,19 @@ from html import unescape
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, now_datetime, strip_html
+from frappe.desk.doctype.notification_log.notification_log import (
+	enqueue_create_notification,
+	get_title,
+	get_title_html,
+)
+from frappe.desk.notifications import extract_mentions
+from frappe.utils import cint, flt, get_fullname, now_datetime, strip_html
 from frappe.utils.html_utils import sanitize_html
 
 from next_hire.api.evaluation import evaluation_score, feedback_answers
 from next_hire.constants import (
 	COMMENT,
+	COMMENT_NOTE,
 	COMMUNICATION,
 	CONTACT,
 	CURRENCY,
@@ -36,6 +43,7 @@ from next_hire.constants import (
 	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OPENING,
+	NOTIFICATION_MENTION,
 	SKILL_ASSESSMENT,
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
@@ -421,21 +429,27 @@ def get_activity(name: str, limit: int = 50, kinds: str | list | None = None) ->
 	return {"items": items, "people": user_info(item["by"] for item in items)}
 
 
-@frappe.whitelist(methods=["GET"])
-def get_emails(name: str, limit: int = 20, offset: int = 0) -> dict:
-	"""The candidate's emails, newest first, a page at a time, for the Email tab: who
-	sent each, to and cc (for Reply all), the subject and the text, cut like Activity.
-	Only users who may email the candidate read them."""
-	_check_applicant(name)
-	if not _can_email(name):
-		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
-	limit = page_size(limit, MAX_ACTIVITY)
-	rows = _emails(name, limit + 1, cint(offset))
-	return {
-		"rows": rows[:limit],
-		"has_more": len(rows) > limit,
-		"people": user_info(row["by"] for row in rows[:limit]),
-	}
+@frappe.whitelist(methods=["POST"])
+def update_note(name: str, content: str) -> None:
+	"""Change the user's own note. The people tagged by the edit are notified."""
+	note = _note(name)
+	doc = frappe.get_doc(COMMENT, note.name)
+	before = set(extract_mentions(doc.content or ""))
+	doc.content = content
+	# The writer was checked above (`_note`), as Desk's `update_comment` does; Comment's
+	# own write permission is for System Managers only.
+	doc.save(ignore_permissions=True)
+	added = [user for user in dict.fromkeys(extract_mentions(doc.content or "")) if user not in before]
+	if added:
+		_notify_mentions(doc, added)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_note(name: str) -> None:
+	"""Delete the user's own note (a System Manager deletes anyone's)."""
+	note = _note(name, deleting=True)
+	# Checked above; Comment's delete permission is for System Managers only.
+	frappe.delete_doc(COMMENT, note.name, ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -859,6 +873,16 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 			order_by="changed_on asc",
 		)
 	}
+	return journey_steps(applicant, stages, entered)
+
+
+def journey_steps(applicant: frappe._dict, stages: list[str], entered: dict) -> list[dict]:
+	"""The journey from loaded data: the job's stages in order, and when the candidate
+	last entered each (`to_stage` -> `changed_on`). The Notifications sheet loads these
+	for many candidates at once."""
+	if not stages:
+		return []
+	entered = dict(entered)
 	current = applicant.custom_nh_stage
 	if current and applicant.custom_nh_stage_since:
 		entered[current] = applicant.custom_nh_stage_since
@@ -873,7 +897,7 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 	]
 
 
-def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:
+def _emails(name: str, limit: int) -> list[dict]:
 	"""Emails linked to the candidate. Reads Communication like the Desk form timeline
 	(`get_communication_data`); the applicant was checked."""
 	return [
@@ -914,23 +938,90 @@ def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:
 			},
 			order_by="communication_date desc",
 			limit=limit,
-			start=offset,
 		)
 	]
 
 
 def _notes(name: str, limit: int) -> list[dict]:
-	"""Comments on the candidate. Read like the Desk form timeline (`get_comments`)."""
+	"""Comments on the candidate. Read like the Desk form timeline (`get_comments`).
+	`html` keeps the @mentions. It is sanitized again here, JSON-looking text too, since
+	the page shows it as HTML and a row may not have gone through Comment's `validate`."""
 	return [
-		{"kind": "note", "on": row.creation, "by": row.owner, "text": _text(row.content)}
+		{
+			"kind": "note",
+			"name": row.name,
+			"on": row.creation,
+			"by": row.owner,
+			"text": _text(row.content),
+			"html": sanitize_html(row.content or "", always_sanitize=True),
+			"edited": row.modified > row.creation,
+			"can_edit": _may_change_note(row.owner),
+			"can_delete": _may_change_note(row.owner, deleting=True),
+		}
 		for row in frappe.get_all(
 			COMMENT,
-			fields=["creation", "owner", "content"],
-			filters={"reference_doctype": JOB_APPLICANT, "reference_name": name, "comment_type": "Comment"},
+			fields=["name", "creation", "modified", "owner", "content"],
+			filters={
+				"reference_doctype": JOB_APPLICANT,
+				"reference_name": name,
+				"comment_type": COMMENT_NOTE,
+			},
 			order_by="creation desc",
 			limit=limit,
 		)
 	]
+
+
+def _may_change_note(owner: str, deleting: bool = False) -> bool:
+	"""Only the writer edits a note, as Desk's `update_comment`. The writer or a System
+	Manager deletes it, as the Desk timeline offers."""
+	user = frappe.session.user
+	if user in (owner, "Administrator"):
+		return True
+	return deleting and SYSTEM_MANAGER in frappe.get_roles(user)
+
+
+def _note(name: str, deleting: bool = False):
+	"""A note on a candidate the user can read, that the user may change."""
+	note = frappe.db.get_value(
+		COMMENT, name, ["name", "comment_type", "reference_doctype", "reference_name", "owner"], as_dict=True
+	)
+	if not note or note.comment_type != COMMENT_NOTE or note.reference_doctype != JOB_APPLICANT:
+		frappe.throw(_("Note {0} not found").format(name), frappe.DoesNotExistError)
+	_check_applicant(note.reference_name)
+	if not _may_change_note(note.owner, deleting):
+		frappe.throw(_("Only the person who wrote a note can change it"), frappe.PermissionError)
+	return note
+
+
+def _notify_mentions(note, users: list[str]) -> None:
+	"""Frappe's mention notification (`notify_mentions`) for the users added by an edit
+	only: the ones tagged before were notified when the note was saved."""
+	recipients = frappe.get_all(
+		USER,
+		filters={"name": ["in", users], "enabled": 1, "user_type": SYSTEM_USER, "allowed_in_mentions": 1},
+		pluck="email",
+	)
+	if not recipients:
+		return
+	title = get_title(note.reference_doctype, note.reference_name)
+	enqueue_create_notification(
+		recipients,
+		{
+			"type": NOTIFICATION_MENTION,
+			"document_type": note.reference_doctype,
+			"document_name": note.reference_name,
+			"source_doctype": COMMENT,
+			"source_name": note.name,
+			"subject": _("{0} mentioned you in a comment in {1} {2}").format(
+				frappe.bold(get_fullname(frappe.session.user)),
+				frappe.bold(note.reference_doctype),
+				get_title_html(title),
+			),
+			"from_user": frappe.session.user,
+			"email_content": note.content,
+		},
+	)
 
 
 def _interview_activity(name: str, limit: int) -> list[dict]:

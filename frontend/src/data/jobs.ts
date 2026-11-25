@@ -87,6 +87,10 @@ export function jobMeta(job: JobRow, ...extra: string[]): string {
 }
 
 /** The Job page of a Job Opening. */
+/** What a delete takes with a job, and what keeps it (the Delete dialog). */
+export const JOB_DELETE_NOTE =
+  "A job that still has candidates, a staffing plan row or other linked records is kept: close it instead to stop applications.";
+
 export function jobRoute(name: string) {
   return { name: "Job", params: { name } };
 }

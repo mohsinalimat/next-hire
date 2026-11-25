@@ -269,6 +269,10 @@ export type RejectResult = BulkResult & {
 /** At most this many candidates in one bulk action (`MAX_BULK_CANDIDATES`). */
 export const MAX_BULK_CANDIDATES = 200;
 
+/** What a delete takes with a candidate, and what keeps them (the Delete dialog). */
+export const CANDIDATE_DELETE_NOTE =
+  "Their stage history and notes go with them. A candidate who still has an interview, a job offer or a referral is kept: delete or cancel those first.";
+
 export type BulkOptions = {
   /** The stages of the candidates' jobs, in pipeline order. */
   stages: { stage: string; candidates: number; interview_types: string[] }[];

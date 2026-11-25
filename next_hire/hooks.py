@@ -168,6 +168,7 @@ _applicant_updated = [
 ]
 doc_events = {
 	"Job Opening": {
+		"before_insert": "next_hire.pipeline.plain_job_title",
 		"validate": "next_hire.pipeline.validate_job_opening",
 		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
 		"on_update": "next_hire.resume.on_job_update",
@@ -195,6 +196,9 @@ doc_events = {
 	"Employee": {
 		"before_insert": "next_hire.pipeline.remember_applicant_status",
 		"after_insert": "next_hire.pipeline.log_hired_status",
+	},
+	"Notification Log": {
+		"before_insert": "next_hire.notifications.set_page_link",
 	},
 	# frappe_appointment bookings: link a booked Event to its Interview (does nothing without frappe_appointment).
 	# An interview's Event saved with nothing changed (Frappe's pull from Google) is not sent back to Google.

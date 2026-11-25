@@ -23,7 +23,16 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, escape_html, flt, now_datetime, today, validate_email_address
+from frappe.utils import (
+	add_days,
+	cint,
+	escape_html,
+	flt,
+	now_datetime,
+	strip_html,
+	today,
+	validate_email_address,
+)
 
 from next_hire import applicant_jobs
 from next_hire.constants import (
@@ -121,6 +130,7 @@ def validate_job_opening(doc, method=None) -> None:
 	pipeline once, each stage's Team is a list of valid email addresses, stored as
 	"a@x.com, b@x.com", the staffing plan covers the job, and the application form
 	saves answers to real fields. The required skills start as the designation's."""
+	plain_text(doc, "job_title")
 	validate_unique_title(doc)
 	set_opened_on(doc)
 	fill_required_skills(doc)
@@ -334,10 +344,34 @@ def validate_unique_title(doc) -> None:
 		)
 
 
+def plain_job_title(doc, method=None) -> None:
+	"""Job Opening `before_insert`: the title without HTML tags before the job is named
+	from it (`validate` comes after the name)."""
+	plain_text(doc, "job_title")
+
+
+def plain_text(doc, fieldname: str) -> None:
+	"""A name or title is plain text: HTML tags typed into it are dropped, wherever it is
+	saved (Next Hire, Desk, careers' form, the API). Frappe's sanitizer keeps harmless tags
+	such as <b>, which the pages would show as text."""
+	value = doc.get(fieldname)
+	if not value or ("<" not in value and ">" not in value):
+		return
+	text = " ".join(strip_html(value).split())
+	if not text:
+		frappe.throw(
+			_("{0} cannot be only HTML tags").format(_(doc.meta.get_label(fieldname))),
+			title=_("Invalid {0}").format(_(doc.meta.get_label(fieldname))),
+		)
+	doc.set(fieldname, text)
+
+
 def validate_applicant(doc, method=None) -> None:
 	"""Start a new candidate in the job's first stage, and allow only the job's stages.
 	A new candidate needs an open job, whichever way they come in (HRMS refuses only
-	Closed, and only in its own controller). The assignment links are web addresses."""
+	Closed, and only in its own controller). The assignment links are web addresses. The
+	name is plain text."""
+	plain_text(doc, "applicant_name")
 	validate_assignment_links(doc)
 	validate_salary_range(doc)
 	validate_resume_type(doc)
