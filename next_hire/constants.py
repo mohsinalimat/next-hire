@@ -84,6 +84,9 @@ HIRING_MANAGERS_FIELD = "custom_nh_hiring_managers"
 APPLICATION_FORM_FIELD = "Application Form Field"
 STAGE_LOG = "Stage Log"
 STATUS_LOG = "Status Log"
+LIST_LAYOUT = "List Layout"
+# The list pages a List Layout can belong to, by the doctype each one lists.
+LAYOUT_PAGES = {"Candidates": JOB_APPLICANT, "Jobs": JOB_OPENING}
 RECRUITMENT_FUNNEL = "Recruitment Funnel"
 INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
 INTERVIEW_QUESTION = "Interview Question"

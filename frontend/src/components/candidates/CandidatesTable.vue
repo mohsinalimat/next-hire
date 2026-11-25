@@ -4,10 +4,11 @@ import UserAvatar from "../UserAvatar.vue";
 import MatchAvatar from "./MatchAvatar.vue";
 import StageBadge from "./StageBadge.vue";
 import TableFooter from "../TableFooter.vue";
-import DataTable, { type DataTableColumn } from "../DataTable.vue";
+import DataTable from "../DataTable.vue";
 import StatusBadge from "../StatusBadge.vue";
 import NextStep from "./NextStep.vue";
 import {
+	CANDIDATE_COLUMNS,
 	candidateRoute,
 	candidateSubtitle,
 	type Candidate,
@@ -19,37 +20,30 @@ import { relativeTime, shortDate } from "../../data/format";
 
 const props = withDefaults(
 	defineProps<{
-		/** The page filters, the stage and the sort. */
 		params: Record<string, unknown>;
-		/** Empty text when nothing matches. */
 		emptyTitle: string;
 		emptyDescription: string;
-		/** Column keys to leave out, for example "role" on a page about one job. */
 		hiddenColumns?: string[];
-		/** Remembers resized column widths under this key. */
+		columnKeys?: string[];
 		storageKey?: string;
-		/** A checkbox on every row, for bulk actions. Bind `v-model:selection`. */
 		selectable?: boolean;
 	}>(),
-	{ hiddenColumns: () => [], storageKey: "candidates", selectable: false }
+	{
+		hiddenColumns: () => [],
+		columnKeys: undefined,
+		storageKey: "candidates",
+		selectable: false,
+	}
 );
 
 const selection = defineModel<string[]>("selection", { default: () => [] });
 
-const ALL_COLUMNS: DataTableColumn[] = [
-	{ key: "candidate", label: "Candidate", width: "minmax(11rem,1.7fr)" },
-	{ key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
-	{ key: "stage", label: "Stage", width: "8rem" },
-	{ key: "status", label: "Status", width: "7.5rem" },
-	{ key: "source", label: "Source", width: "7rem" },
-	{ key: "applied", label: "Applied", width: "6rem" },
-	{ key: "next_step", label: "Next step", width: "minmax(10rem,1.5fr)" },
-	{ key: "last_activity", label: "Last activity", width: "6.5rem" },
-	{ key: "owner", label: "Owner", width: "8rem" },
-];
-const columns = computed(() =>
-	ALL_COLUMNS.filter((column) => !props.hiddenColumns.includes(column.key))
-);
+const columns = computed(() => {
+	const byKey = new Map(CANDIDATE_COLUMNS.map((column) => [column.key, column]));
+	return (props.columnKeys ?? CANDIDATE_COLUMNS.map((column) => column.key))
+		.filter((key) => !props.hiddenColumns.includes(key))
+		.flatMap((key) => byKey.get(key) ?? []);
+});
 
 // The row's link carries the list, so the Candidate page can step to the next one.
 function rowRoute(row: Candidate, index: number) {

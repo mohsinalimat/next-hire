@@ -14,7 +14,9 @@ import { deskUrl } from "../../data/desk";
 import { useJobFormDialog } from "../../data/jobForm";
 import { plural, relativeTime } from "../../data/format";
 import {
+	JOB_COLUMNS,
 	jobMeta,
+	JOBS_LAYOUT,
 	JOB_DELETE_NOTE,
 	jobRoute,
 	setJobsState,
@@ -42,19 +44,17 @@ import DeleteDialog from "../../components/DeleteDialog.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
+import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import LayoutMenu from "../../components/LayoutMenu.vue";
+import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
+import { useListLayout } from "../../data/layouts";
 
-const COLUMNS: DataTableColumn[] = [
-	{ key: "title", label: "Job Title", width: "minmax(10rem,1.6fr)" },
-	{ key: "state", label: "Status", width: "5.5rem" },
-	{ key: "priority", label: "Priority", width: "5rem" },
-	{ key: "openings", label: "Openings", width: "5.5rem", align: "right" },
-	{ key: "statuses", label: "Applicant status", width: "minmax(9.5rem,1.4fr)" },
-	{ key: "new", label: "New", width: "4rem", align: "right" },
-	{ key: "days_open", label: "Days open", width: "4.5rem", align: "right" },
-	{ key: "team", label: "Hiring team", width: "5.5rem" },
-	{ key: "last_activity", label: "Last activity", width: "minmax(6rem,0.6fr)" },
-	{ key: "actions", label: "", width: "3rem", align: "right" },
-];
+const ACTIONS_COLUMN: DataTableColumn = {
+	key: "actions",
+	label: "",
+	width: "3rem",
+	align: "right",
+};
 
 // Sort fields with the Desk field labels.
 const SORTS: SortOption[] = [
@@ -76,6 +76,14 @@ const DOTS: Record<Tab, string> = {
 const router = useRouter();
 
 const { sort, order } = useSort(SORTS, "last_updated");
+
+// Saved layouts: the filters, search, sort and columns under a name.
+const layout = useListLayout(JOBS_LAYOUT);
+const layoutMenu = ref<InstanceType<typeof LayoutMenu> | null>(null);
+const columns = computed(() => {
+	const byKey = new Map(JOB_COLUMNS.map((column) => [column.key, column]));
+	return [...layout.columnKeys.flatMap((key) => byKey.get(key) ?? []), ACTIONS_COLUMN];
+});
 
 // The quick filters: the status menu, search, and departments and designations (each
 // a multi-select, 5 at first, the rest found by search; lists in the URL). The Filter
@@ -311,8 +319,13 @@ function actions(job: JobRow) {
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Jobs', route: { name: 'Jobs' } }]" />
+		<div class="flex min-w-0 items-center gap-1">
+			<Breadcrumbs :items="[{ label: 'Jobs', route: { name: 'Jobs' } }]" />
+			<span class="text-ink-gray-4" aria-hidden="true">/</span>
+			<LayoutMenu ref="layoutMenu" :layout="layout" />
+		</div>
 		<div class="flex items-center gap-2">
+			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
 			<Button
 				v-if="canCreateJob"
 				variant="solid"
@@ -385,6 +398,11 @@ function actions(job: JobRow) {
 			</Combobox>
 			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="jobs.fetching" />
 			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+			<ColumnsMenu
+				v-model="layout.columnKeys"
+				:columns="JOB_COLUMNS"
+				:fixed="JOBS_LAYOUT.fixed"
+			/>
 		</div>
 	</div>
 
@@ -405,11 +423,11 @@ function actions(job: JobRow) {
 		<DataTable
 			v-model:selection="selection"
 			:selectable="canEditJobs || canDeleteJobs"
-			:columns="COLUMNS"
+			:columns="columns"
 			:rows="jobs.data?.rows ?? []"
 			:row-route="rowRoute"
 			:row-height="56"
-			storage-key="jobs"
+			:storage-key="layout.storageKey"
 			min-table-width="62rem"
 			:loading="jobs.pending"
 			:refreshing="jobs.refreshing"
