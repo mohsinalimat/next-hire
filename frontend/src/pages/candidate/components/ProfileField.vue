@@ -54,8 +54,16 @@ async function save(edit: FieldEdit | null | undefined) {
 	const typed = draft.value.trim();
 	if (typed === text(edit.value)) return;
 	const value = parsed(edit, typed);
-	if (typeof value === "number" && !Number.isFinite(value)) {
-		showError(`${props.label} must be a number.`, `Could not save ${props.label}`);
+	if (
+		typeof value === "number" &&
+		(!Number.isFinite(value) || (edit.integer && (!Number.isInteger(value) || value < 0)))
+	) {
+		showError(
+			edit.integer
+				? `${props.label} must be a whole number, 0 or more.`
+				: `${props.label} must be a number.`,
+			`Could not save ${props.label}`
+		);
 		draft.value = text(edit.value);
 		return;
 	}
@@ -227,15 +235,18 @@ function enterBlurs(event: KeyboardEvent) {
 			v-else-if="edit"
 			v-model="draft"
 			:type="inputType(edit)"
-			:inputmode="edit.kind === 'number' ? 'decimal' : undefined"
+			:inputmode="
+				edit.kind === 'number' ? (edit.integer ? 'numeric' : 'decimal') : undefined
+			"
 			:disabled="saving"
 			placeholder="Not set"
-			:aria-label="label"
+			:aria-label="edit.unit ? `${label}, in ${edit.unit}` : label"
 			@blur="save(edit)"
 			@keydown.enter="enterBlurs"
 		>
-			<template v-if="saving" #suffix>
-				<Spinner class="size-3.5 text-ink-gray-5" aria-label="Saving" />
+			<template v-if="saving || (edit.unit && draft)" #suffix>
+				<Spinner v-if="saving" class="size-3.5 text-ink-gray-5" aria-label="Saving" />
+				<span v-else class="text-sm text-ink-gray-5">{{ edit.unit }}</span>
 			</template>
 		</TextInput>
 		<RouterLink

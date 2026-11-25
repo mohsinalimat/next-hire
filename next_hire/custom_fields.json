@@ -220,11 +220,18 @@
 			"insert_after": "custom_nh_current_title"
 		},
 		{
+			"fieldname": "custom_nh_notice_period",
+			"fieldtype": "Int",
+			"insert_after": "custom_nh_current_company",
+			"label": "Notice Period",
+			"non_negative": 1
+		},
+		{
 			"fieldname": "custom_nh_previous_application",
 			"fieldtype": "Link",
 			"label": "Previous Application",
 			"options": "Job Applicant",
-			"insert_after": "custom_nh_current_company",
+			"insert_after": "custom_nh_notice_period",
 			"read_only": 1,
 			"no_copy": 1,
 			"description": "The application this candidate was added again from, through Add from talent pool."

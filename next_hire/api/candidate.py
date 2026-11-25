@@ -28,7 +28,6 @@ from next_hire.constants import (
 	COMMENT_NOTE,
 	COMMUNICATION,
 	CONTACT,
-	CURRENCY,
 	EMAIL_TEMPLATE,
 	EMPLOYEE,
 	EXPECTED_SKILL_SET,
@@ -69,6 +68,7 @@ from next_hire.utils import (
 	interview_ended,
 	interview_panels,
 	interview_rounds,
+	number_format,
 	page_size,
 	round_of,
 	submitted_feedback,
@@ -120,6 +120,7 @@ APPLICANT_FIELDS = [
 	"custom_nh_resume_flags",
 	"custom_nh_current_title",
 	"custom_nh_current_company",
+	"custom_nh_notice_period",
 	"custom_nh_previous_application",
 	"custom_nh_rejection_reason",
 	"custom_nh_application_answers",
@@ -128,7 +129,7 @@ APPLICANT_FIELDS = [
 ]
 
 ANSWERS_FIELD = ("custom_nh_application_answers",)
-PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company")
+PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company", "custom_nh_notice_period")
 
 
 # Sent only to users who may email the candidate. See `get_candidate`.
@@ -224,7 +225,7 @@ def get_candidate(name: str) -> dict:
 		"offer": _offer(name),
 		"can_create_offer": can_write and bool(frappe.has_permission(JOB_OFFER, "create")),
 		# How the expected salary's currency writes numbers ("#,##,###.##" for INR), as Desk does.
-		"salary_format": _number_format(applicant.currency) if can_see_salary else None,
+		"salary_format": number_format(applicant.currency) if can_see_salary else None,
 		# The fields this user may edit in the profile panel.
 		"editable": _editable_fields(name, can_email),
 		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
@@ -680,13 +681,6 @@ def _can_read_fields(fieldnames: tuple[str, ...]) -> bool:
 	levels = meta.get_permlevel_access("read")
 	return all(
 		(df := meta.get_field(fieldname)) is None or df.permlevel in levels for fieldname in fieldnames
-	)
-
-
-def _number_format(currency: str | None) -> str:
-	"""The currency's number format (Currency `number_format`), else the site's."""
-	return (currency and frappe.db.get_value(CURRENCY, currency, "number_format")) or (
-		frappe.db.get_default("number_format") or "#,###.##"
 	)
 
 
