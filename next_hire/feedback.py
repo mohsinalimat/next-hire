@@ -11,14 +11,16 @@ interviewers of a Pending interview that ended at least REMIND_AFTER ago, and wh
 not submitted, get HR Settings' feedback reminder template, at most once a day each.
 HRMS's own daily reminder covers only Under Review interviews, and nothing sets that
 status by itself, so Next Hire reminds the Pending ones and leaves Under Review to HRMS.
+The template gets the candidate, the job and two links (`reminder_context`), and each
+reminder is a Communication on the interview, which the Candidate page lists.
 """
 
 from datetime import timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import frappe
 from frappe import _
-from frappe.utils import cint, escape_html, get_url, getdate, now_datetime
+from frappe.utils import cint, escape_html, formatdate, get_url, getdate, now_datetime
 
 from next_hire.constants import (
 	APP_ROUTE,
@@ -161,9 +163,7 @@ def _notify_owners(interview) -> list[str]:
 	verdicts = "".join(
 		f"<li>{escape_html(who)}: {escape_html(verdict)}</li>" for who, verdict in _verdicts(interview.name)
 	)
-	link = without_default_port(
-		get_url(f"{APP_ROUTE}/candidates/{quote(applicant.name, safe='')}?tab=interview")
-	)
+	link = candidate_url(applicant.name, tab="interview")
 	frappe.sendmail(
 		recipients=owners,
 		sender=default_sender(),
@@ -239,11 +239,41 @@ def send_feedback_reminders() -> None:
 		frappe.db.savepoint(REMINDER_SAVEPOINT)
 		try:
 			doc = frappe.get_doc(INTERVIEW, interview)
-			send_template(template, emails, doc.as_dict(), INTERVIEW, interview, check_permission=False)
+			send_template(
+				template, emails, reminder_context(doc), INTERVIEW, interview, check_permission=False
+			)
 		except Exception:
-			# One interview that cannot be rendered or sent does not stop the others.
 			frappe.db.rollback(save_point=REMINDER_SAVEPOINT)
 			frappe.log_error(title=_("Feedback reminder failed for {0}").format(interview))
+
+
+def reminder_context(doc) -> dict:
+	"""What an interview reminder template can use: the Interview's fields, and
+	`applicant_name`, `job_title`, `interview_date`, `candidate_url` (the candidate in
+	Next Hire) and `feedback_url` (the Evaluate form of this interview)."""
+	applicant_name = (
+		frappe.db.get_value(JOB_APPLICANT, doc.job_applicant, "applicant_name") if doc.job_applicant else None
+	)
+	return {
+		**doc.as_dict(),
+		"applicant_name": applicant_name or doc.job_applicant,
+		"job_title": frappe.db.get_value(JOB_OPENING, doc.job_opening, "job_title")
+		if doc.job_opening
+		else None,
+		"interview_date": formatdate(doc.scheduled_on) if doc.scheduled_on else None,
+		"candidate_url": candidate_url(doc.job_applicant) if doc.job_applicant else None,
+		"feedback_url": candidate_url(doc.job_applicant, tab="evaluation", evaluate=doc.name)
+		if doc.job_applicant
+		else None,
+	}
+
+
+def candidate_url(applicant: str, **query) -> str:
+	"""The full link to the candidate's page in Next Hire, with `query` (`tab=...`)."""
+	path = f"{APP_ROUTE}/candidates/{quote(applicant, safe='')}"
+	if query:
+		path += "?" + urlencode(query)
+	return without_default_port(get_url(path))
 
 
 def due_reminders(now, template: str) -> dict[str, list[str]]:

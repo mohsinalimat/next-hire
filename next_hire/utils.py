@@ -21,6 +21,7 @@ from next_hire.constants import (
 	EVENT,
 	EVENT_ATTENDING,
 	EVENT_PARTICIPANTS,
+	HR_SETTINGS,
 	HR_STAFF_ROLES,
 	INTERVIEW,
 	INTERVIEW_DETAIL,
@@ -482,6 +483,54 @@ def reminded_recently(doctype: str, name: str, email: str, template: str) -> boo
 			},
 		)
 	)
+
+
+def feedback_reminders(interview_names: list[str]) -> dict[tuple[str, str], dict]:
+	"""The feedback reminders sent about each interview, per (interview, user): how many
+	(`count`), the last one's time (`last`) and Communication (`email`), and whether it
+	was sent in the last 24 hours (`recent`), which holds back the next. Counts the
+	emails sent with HR Settings' feedback reminder template, by hand or by the hourly job."""
+	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
+	if not (interview_names and template):
+		return {}
+	sent = frappe.get_all(
+		COMMUNICATION,
+		fields=["name", "reference_name", "recipients", "creation"],
+		filters={
+			"reference_doctype": INTERVIEW,
+			"reference_name": ["in", interview_names],
+			"email_template": template,
+			"sent_or_received": "Sent",
+		},
+		order_by="creation asc",
+	)
+	if not sent:
+		return {}
+	addresses = {
+		email.strip().lower() for row in sent for email in (row.recipients or "").split(",") if email.strip()
+	}
+	users = {
+		email.lower(): user
+		for user, email in frappe.get_all(
+			USER, filters={"email": ["in", list(addresses)]}, fields=["name", "email"], as_list=True
+		)
+	}
+	since = now_datetime() - timedelta(days=1)
+	reminders = {}
+	for row in sent:
+		for email in (row.recipients or "").split(","):
+			user = users.get(email.strip().lower())
+			if not user:
+				continue
+			key = (row.reference_name, user)
+			count = reminders[key]["count"] if key in reminders else 0
+			reminders[key] = {
+				"count": count + 1,
+				"last": row.creation,
+				"email": row.name,
+				"recent": row.creation >= since,
+			}
+	return reminders
 
 
 def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:

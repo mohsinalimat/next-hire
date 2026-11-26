@@ -41,6 +41,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.email import send_template
+from next_hire.feedback import reminder_context
 from next_hire.settings import fresh_since, get_settings
 from next_hire.utils import (
 	COUNT,
@@ -576,10 +577,11 @@ def nudge_offer(name: str) -> None:
 
 
 @frappe.whitelist(methods=["POST"])
-def remind_feedback(interview: str, interviewer: str) -> None:
+def remind_feedback(interview: str, interviewer: str) -> dict:
 	"""Email one panel member the stock HRMS feedback reminder template (HR Settings),
 	for an interview they have not given feedback on. At most once a day per person
-	and interview."""
+	and interview. Returns the sent email (`email`, its Communication), for users who
+	may read the candidate's emails (`candidate.get_email`)."""
 	frappe.has_permission(INTERVIEW, "email", doc=interview, throw=True)
 	_check_hr_staff()
 	if interviewer == frappe.session.user:
@@ -599,7 +601,9 @@ def remind_feedback(interview: str, interviewer: str) -> None:
 		frappe.throw(_("{0} has no email address").format(interviewer))
 	check_once_a_day(INTERVIEW, interview, email, template)
 	doc = frappe.get_doc(INTERVIEW, interview)
-	send_template(template, [email], doc.as_dict(), INTERVIEW, interview)
+	sent = send_template(template, [email], reminder_context(doc), INTERVIEW, interview)
+	can_read = doc.job_applicant and frappe.has_permission(JOB_APPLICANT, "email", doc=doc.job_applicant)
+	return {"email": sent if can_read else None}
 
 
 # Interview fields every interview row shows. The applicant name and job title come

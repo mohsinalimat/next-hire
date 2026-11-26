@@ -33,6 +33,7 @@ from next_hire.constants import (
 	EXPECTED_SKILL_SET,
 	FILE,
 	HIRING_MANAGERS_FIELD,
+	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_TYPE,
@@ -64,6 +65,7 @@ from next_hire.utils import (
 	accepted_invites,
 	applicant_status_options,
 	candidate_replies,
+	feedback_reminders,
 	first_assignee,
 	interview_ended,
 	interview_panels,
@@ -437,8 +439,6 @@ def update_note(name: str, content: str) -> None:
 	doc = frappe.get_doc(COMMENT, note.name)
 	before = set(extract_mentions(doc.content or ""))
 	doc.content = content
-	# The writer was checked above (`_note`), as Desk's `update_comment` does; Comment's
-	# own write permission is for System Managers only.
 	doc.save(ignore_permissions=True)
 	added = [user for user in dict.fromkeys(extract_mentions(doc.content or "")) if user not in before]
 	if added:
@@ -449,26 +449,21 @@ def update_note(name: str, content: str) -> None:
 def delete_note(name: str) -> None:
 	"""Delete the user's own note (a System Manager deletes anyone's)."""
 	note = _note(name, deleting=True)
-	# Checked above; Comment's delete permission is for System Managers only.
 	frappe.delete_doc(COMMENT, note.name, ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["GET"])
 def get_email(name: str, communication: str) -> dict:
-	"""One email of the candidate in full, for "Read more" in Activity. The same
-	checks as the Activity list: the candidate can be read and emailed, and the email is
-	linked to them. The content is shown as HTML, so it is sanitized."""
+	"""One email of the candidate in full, for "Read more" in Activity and a reminder's
+	"Reminded" link. The same checks as the Activity list: the candidate can be read and
+	emailed, and the email is linked to them or to one of their interviews the user may
+	read. The content is shown as HTML, so it is sanitized."""
 	_check_applicant(name)
 	if not _can_email(name):
 		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
 	row = frappe.db.get_value(
 		COMMUNICATION,
-		{
-			"name": communication,
-			"reference_doctype": JOB_APPLICANT,
-			"reference_name": name,
-			"communication_type": "Communication",
-		},
+		{"name": communication, "communication_type": "Communication"},
 		[
 			"communication_date",
 			"creation",
@@ -478,10 +473,12 @@ def get_email(name: str, communication: str) -> dict:
 			"recipients",
 			"subject",
 			"content",
+			"reference_doctype",
+			"reference_name",
 		],
 		as_dict=True,
 	)
-	if not row:
+	if not (row and _is_candidate_email(name, row)):
 		frappe.throw(_("Email {0} not found").format(communication), frappe.DoesNotExistError)
 	return {
 		"on": row.communication_date or row.creation,
@@ -492,6 +489,12 @@ def get_email(name: str, communication: str) -> dict:
 		"subject": row.subject,
 		"message": sanitize_html(row.content or ""),
 	}
+
+
+def _is_candidate_email(name: str, row: frappe._dict) -> bool:
+	if row.reference_doctype == JOB_APPLICANT:
+		return row.reference_name == name
+	return row.reference_doctype == INTERVIEW and row.reference_name in _interview_names(name)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -892,8 +895,14 @@ def journey_steps(applicant: frappe._dict, stages: list[str], entered: dict) -> 
 
 
 def _emails(name: str, limit: int) -> list[dict]:
-	"""Emails linked to the candidate. Reads Communication like the Desk form timeline
-	(`get_communication_data`); the applicant was checked."""
+	"""Emails linked to the candidate, and the ones sent about their interviews (the
+	feedback and interview reminders), marked with `reminder`. Reads Communication like
+	the Desk form timeline (`get_communication_data`); the applicant was checked."""
+	rows = _communications({"reference_doctype": JOB_APPLICANT, "reference_name": name}, limit)
+	interviews = _interview_names(name)
+	if interviews:
+		rows += _communications({"reference_doctype": INTERVIEW, "reference_name": ["in", interviews]}, limit)
+	reminders = _reminder_templates()
 	return [
 		{
 			"kind": "email",
@@ -909,31 +918,65 @@ def _emails(name: str, limit: int) -> list[dict]:
 			# The text above is cut: "Read more" loads the whole email (`get_email`).
 			"name": row.name,
 			"more": _is_cut(row.content),
+			"reminder": reminders.get(row.email_template)
+			if row.reference_doctype == INTERVIEW and row.email_template
+			else None,
 		}
-		for row in frappe.get_all(
-			COMMUNICATION,
-			fields=[
-				"name",
-				"communication_date",
-				"creation",
-				"owner",
-				"sent_or_received",
-				"sender",
-				"sender_full_name",
-				"recipients",
-				"cc",
-				"subject",
-				"content",
-			],
-			filters={
-				"reference_doctype": JOB_APPLICANT,
-				"reference_name": name,
-				"communication_type": "Communication",
-			},
-			order_by="communication_date desc",
-			limit=limit,
-		)
+		for row in rows
 	]
+
+
+def _communications(filters: dict, limit: int) -> list[frappe._dict]:
+	return frappe.get_all(
+		COMMUNICATION,
+		fields=[
+			"name",
+			"communication_date",
+			"creation",
+			"owner",
+			"sent_or_received",
+			"sender",
+			"sender_full_name",
+			"recipients",
+			"cc",
+			"subject",
+			"content",
+			"reference_doctype",
+			"email_template",
+		],
+		filters={**filters, "communication_type": "Communication"},
+		order_by="communication_date desc",
+		limit=limit,
+	)
+
+
+def _interview_names(name: str) -> list[str]:
+	"""The candidate's interviews the user may read, cancelled ones too: their emails
+	were sent all the same."""
+	if not frappe.has_permission(INTERVIEW, "read"):
+		return []
+	return frappe.get_list(
+		INTERVIEW,
+		filters={"job_applicant": name},
+		pluck="name",
+		limit=MAX_INTERVIEWS,
+		order_by="creation desc",
+	)
+
+
+def _reminder_templates() -> dict[str, str]:
+	"""HR Settings' reminder templates, to the kind of reminder each sends."""
+	settings = frappe.db.get_value(
+		HR_SETTINGS,
+		None,
+		["feedback_reminder_notification_template", "interview_reminder_template"],
+		as_dict=True,
+	)
+	if not settings:
+		return {}
+	templates = {settings.interview_reminder_template: "interview"}
+	templates[settings.feedback_reminder_notification_template] = "feedback"
+	return {template: kind for template, kind in templates.items() if template}
 
 
 def _notes(name: str, limit: int) -> list[dict]:
@@ -1097,6 +1140,8 @@ def _interviews(name: str) -> list[dict]:
 	accepted = accepted_invites(names)
 	replies = candidate_replies(names)
 	feedback = _feedback(names)
+	reminders = feedback_reminders(names)
+	can_email = _can_email(name)
 	people = user_info(
 		[user for panel in panels.values() for user in panel]
 		+ [row["interviewer"] for rows in feedback.values() for row in rows]
@@ -1151,6 +1196,7 @@ def _interviews(name: str) -> list[dict]:
 						**_person(people, user),
 						"submitted": (row.name, user) in submitted,
 						"accepted": (row.name, user) in accepted,
+						"reminders": _reminders(reminders.get((row.name, user)), can_email),
 					}
 					for user in panel
 				],
@@ -1161,6 +1207,14 @@ def _interviews(name: str) -> list[dict]:
 			}
 		)
 	return rows
+
+
+def _reminders(sent: dict | None, can_email: bool) -> dict | None:
+	"""The feedback reminders a panel member got. The email opens only for users who
+	may read the candidate's emails (`get_email`)."""
+	if not sent:
+		return None
+	return {**sent, "email": sent["email"] if can_email else None}
 
 
 def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:

@@ -33,6 +33,8 @@ export type Email = {
   name: string;
   /** The text is cut. */
   more: boolean;
+  /** A reminder to the panel about one of the candidate's interviews, else null. */
+  reminder: "feedback" | "interview" | null;
 };
 
 /** One email in full, for "Read more". `message` is sanitized HTML. */
@@ -226,7 +228,21 @@ export function matchRequirements(match: Candidate["match"]): {
   return { matched, missing };
 }
 
-export type PanelMember = Person & { submitted: boolean; accepted: boolean };
+/** The feedback reminders a panel member got about one interview. */
+export type Reminders = {
+  count: number;
+  last: string;
+  /** The last reminder's Communication; null when the user cannot read the candidate's emails. */
+  email: string | null;
+  /** Sent in the last 24 hours, so the next one waits. */
+  recent: boolean;
+};
+
+export type PanelMember = Person & {
+  submitted: boolean;
+  accepted: boolean;
+  reminders: Reminders | null;
+};
 
 export type Feedback = {
   name: string;
