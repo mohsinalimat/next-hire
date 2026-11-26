@@ -35,7 +35,7 @@ def _load(value):
 		if len(value) > MAX_JSON:
 			frappe.throw(_("The layout is too large to save"))
 		try:
-			return json.loads(value) if value else None
+			return frappe.parse_json(value) if value else None
 		except ValueError:
 			frappe.throw(_("The layout could not be read"))
 	return value

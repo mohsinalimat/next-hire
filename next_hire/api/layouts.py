@@ -6,8 +6,6 @@ If Creator); HR Manager and System Manager any layout. Sharing is Frappe's "Shar
 everyone" (DocShare `everyone`), which lets every user read the layout. Each user may pick one layout per page as their default, kept as a user default; the
 app opens the page with it (boot `default_layouts`)."""
 
-import json
-
 import frappe
 from frappe import _
 from frappe.permissions import get_role_permissions
@@ -116,15 +114,6 @@ def _default_name(page: str) -> str | None:
 	return frappe.defaults.get_user_default(_default_key(page)) or None
 
 
-def _json(value, fallback):
-	if isinstance(value, str):
-		try:
-			return json.loads(value) if value else fallback
-		except ValueError:
-			return fallback
-	return value if value is not None else fallback
-
-
 def _shared_names() -> list[str]:
 	return frappe.get_all(
 		"DocShare",
@@ -147,6 +136,6 @@ def _layout(row, shared: list[str], edit_all: bool) -> dict:
 		"shared": row.name in shared,
 		"mine": mine,
 		"editable": mine or edit_all,
-		"query": _json(row.query, {}),
-		"columns": _json(row.columns, []),
+		"query": frappe.parse_json(row.query or "{}"),
+		"columns": frappe.parse_json(row.columns or "[]"),
 	}
