@@ -161,7 +161,7 @@ export function keepEdits<T extends Record<string, unknown>>(
 /**
  * The editing state of a record form: its values, whether they changed, the fields in
  * Desk's groups with their show, required and read-only rules, and what is missing.
- * `reset()` runs when a new form loads.
+ * `reset()` runs when a new form loads; a dialog also runs it when it opens.
  */
 export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   const values = ref<RecordValues>({});
