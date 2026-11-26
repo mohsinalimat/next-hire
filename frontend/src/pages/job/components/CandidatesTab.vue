@@ -17,8 +17,8 @@ const props = defineProps<{
 	refreshJob: () => Promise<unknown>;
 }>();
 
-// Combobox items cannot have an empty value, so "Active" (no status filter) uses this one.
-const ACTIVE = "__active__";
+// Combobox items cannot have an empty value, so "All" (no status filter) uses this one.
+const ALL = "__all__";
 
 const view = useQueryState("view", "board", ["list", "board"]);
 const status = useQueryState("status");
@@ -32,7 +32,11 @@ const params = computed(() => ({
 const stages = useCandidatesCall<Stages>("get_stages", () => params.value);
 
 const statusOptions = computed(() => [
-	{ label: "Active", value: ACTIVE, count: stages.data?.active },
+	{
+		label: "All",
+		value: ALL,
+		count: stages.data?.stages.reduce((total, row) => total + row.count, 0),
+	},
 	...(stages.data?.stages ?? []).map((row) => ({
 		label: row.status,
 		value: row.status,
@@ -40,8 +44,8 @@ const statusOptions = computed(() => [
 	})),
 ]);
 const statusFilter = computed({
-	get: () => status.value || ACTIVE,
-	set: (value: string) => (status.value = value === ACTIVE ? "" : value),
+	get: () => status.value || ALL,
+	set: (value: string) => (status.value = value === ALL ? "" : value),
 });
 
 const isList = computed(() => view.value === "list");

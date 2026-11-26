@@ -116,9 +116,9 @@ def get_candidates(
 	offset: int = 0,
 	overdue: bool = False,
 ) -> dict:
-	"""One page of candidates, sorted by `sort` in `order` (asc or desc). Without a
-	status (the parameter or a Filter menu row), the active candidates (not Accepted or
-	Rejected). With `overdue`, only candidates past their stage's time limit."""
+	"""One page of candidates, sorted by `sort` in `order` (asc or desc). Every status,
+	Accepted and Rejected included, unless a status is picked. With `overdue`, only
+	candidates past their stage's time limit."""
 	check_read(JOB_APPLICANT)
 	limit = page_size(limit, MAX_LIST_ROWS)
 	rows = frappe.get_list(
@@ -389,21 +389,9 @@ def _list_filters(
 	filters = _filters(job, conditions, search)
 	if status:
 		filters.append(["status", "=", status])
-	elif not _filters_status(conditions) and not _searching(search):
-		# Without a status, the candidates still in the process. A search finds hired
-		# and rejected candidates too.
-		filters.append(["status", "not in", closed_statuses()])
 	if sbool(overdue):
 		filters.append(_overdue_filter(job))
 	return filters
-
-
-def _filters_status(conditions: str | list | None) -> bool:
-	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions or []
-	return any(
-		isinstance(row, list | tuple) and len(row) == 3 and row[0] == "status" and row[2] not in (None, "")
-		for row in rows
-	)
 
 
 def _time_limits(jobs) -> dict[tuple[str, str], int]:
