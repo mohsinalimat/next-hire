@@ -47,6 +47,7 @@ const {
 	values,
 	toSave,
 	newName,
+	reset,
 	markEdited,
 	markSaved,
 	editable,
@@ -57,6 +58,9 @@ const {
 	missing,
 	ready,
 } = useRecordEditor(form);
+// Close drops what was not saved: a new record, or the same one, opens again from the
+// cached form, which would not reset on its own.
+watch(open, (isOpen) => isOpen && reset());
 
 async function setField(fieldname: string, value: unknown) {
 	values.value[fieldname] = value;

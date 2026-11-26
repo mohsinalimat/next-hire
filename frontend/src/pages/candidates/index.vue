@@ -14,11 +14,17 @@ import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
 import DeleteDialog from "../../components/DeleteDialog.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
+import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import LayoutMenu from "../../components/LayoutMenu.vue";
+import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
+import { useListLayout } from "../../data/layouts";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import CandidatesTable from "../../components/candidates/CandidatesTable.vue";
 import CandidateBoard from "../../components/candidates/CandidateBoard.vue";
 import {
+	CANDIDATE_COLUMNS,
 	CANDIDATE_DELETE_NOTE,
+	CANDIDATES_LAYOUT,
 	forgetCandidateLists,
 	MAX_BULK_CANDIDATES,
 	SORTS,
@@ -45,6 +51,9 @@ const view = useQueryState("view", "list", ["list", "board"]);
 const { sort, order } = useSort(SORTS, "last_activity");
 
 const search = useQueryState("q");
+// Saved layouts: the filters, search, sort, view and columns under a name.
+const layout = useListLayout(CANDIDATES_LAYOUT);
+const layoutMenu = ref<InstanceType<typeof LayoutMenu> | null>(null);
 
 // The quick filters (search, job menu, Overdue) and the Filter menu with every Job
 // Applicant field Desk's filter offers, Status included. The job has its own
@@ -246,8 +255,13 @@ function refresh() {
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
+		<div class="flex min-w-0 items-center gap-1">
+			<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
+			<span class="text-ink-gray-4" aria-hidden="true">/</span>
+			<LayoutMenu ref="layoutMenu" :layout="layout" />
+		</div>
 		<div class="flex items-center gap-2">
+			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
 			<AddCandidateMenu v-if="canAdd" :job="job || null" @added="refreshAll()" />
 		</div>
 	</PageHeader>
@@ -288,6 +302,12 @@ function refresh() {
 			</Button>
 			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
 			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+			<ColumnsMenu
+				v-if="isList"
+				v-model="layout.columnKeys"
+				:columns="CANDIDATE_COLUMNS"
+				:fixed="CANDIDATES_LAYOUT.fixed"
+			/>
 			<TabButtons v-model="view" :options="views" aria-label="View" />
 		</div>
 	</div>
@@ -301,6 +321,8 @@ function refresh() {
 		v-model:loaded="listLoaded"
 		v-model:selection="selection"
 		:selectable="canMove || canDeleteCandidates"
+		:column-keys="layout.columnKeys"
+		:storage-key="layout.storageKey"
 		:params="listParams"
 		:empty-title="overdue ? 'No overdue candidates' : 'No candidates'"
 		:empty-description="

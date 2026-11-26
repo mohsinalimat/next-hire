@@ -333,12 +333,11 @@ class TestCandidateHelpers(IntegrationTestCase):
 		with set_user(make_user("nh-no-hiring-role@example.com", [])):
 			self.assertEqual(candidate._editable_fields(name, can_email=True), [])
 
-	def test_a_status_filter_row_replaces_the_active_default(self):
-		self.assertTrue(candidates._filters_status('[["status", "=", "Rejected"]]'))
-		self.assertFalse(candidates._filters_status('[["status", "=", ""]]'))
-		self.assertFalse(candidates._filters_status(None))
-		filters = candidates._list_filters("nh-any-job", None, '[["status", "=", "Rejected"]]')
-		self.assertNotIn(["status", "not in", candidates.closed_statuses()], filters)
+	def test_the_list_shows_every_status_by_default(self):
+		filters = candidates._list_filters("nh-any-job", None, None)
+		self.assertFalse([row for row in filters if row[0] == "status"])
+		filters = candidates._list_filters("nh-any-job", "Rejected", None)
+		self.assertIn(["status", "=", "Rejected"], filters)
 
 	def test_overdue_days_past_the_stage_limit(self):
 		now = datetime(2026, 10, 23, 12, 0)

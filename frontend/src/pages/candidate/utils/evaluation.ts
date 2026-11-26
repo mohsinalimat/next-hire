@@ -145,7 +145,10 @@ export function summaryTone(
 }
 
 /** Email the panel member the HRMS feedback reminder (`home.remind_feedback`). */
-export function remindFeedback(interview: string, interviewer: string) {
+export function remindFeedback(
+  interview: string,
+  interviewer: string
+): Promise<{ email: string | null }> {
   return call("next_hire.api.home.remind_feedback", { interview, interviewer });
 }
 

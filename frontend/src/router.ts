@@ -10,6 +10,9 @@ import { SETUP_PAGES, type SetupPage } from "./data/setup";
 import { canRead, hasAppAccess, isGuest, isLoaded } from "./data/boot";
 import { showErrorPage } from "./data/error";
 import { goToLogin } from "./data/session";
+import { openWithDefault } from "./data/layouts";
+import { CANDIDATES_LAYOUT } from "./data/candidates";
+import { JOBS_LAYOUT } from "./data/jobs";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -65,6 +68,7 @@ const routes: RouteRecordRaw[] = [
     path: "/jobs",
     name: "Jobs",
     component: () => import("./pages/jobs/index.vue"),
+    beforeEnter: openWithDefault(JOBS_LAYOUT),
     meta: {
       doctype: DocType.JOB_OPENING,
       title: "Jobs",
@@ -87,6 +91,7 @@ const routes: RouteRecordRaw[] = [
     path: "/candidates",
     name: "Candidates",
     component: () => import("./pages/candidates/index.vue"),
+    beforeEnter: openWithDefault(CANDIDATES_LAYOUT),
     meta: {
       doctype: DocType.JOB_APPLICANT,
       title: "Candidates",
@@ -209,7 +214,6 @@ function stopRouteSpinner() {
 }
 
 router.beforeEach(() => {
-  // Wait before showing the spinner, so fast page changes do not flicker.
   clearTimeout(spinnerTimer);
   spinnerTimer = setTimeout(
     () => (routeLoading.value = true),
@@ -218,15 +222,12 @@ router.beforeEach(() => {
 });
 router.afterEach(stopRouteSpinner);
 
-// A failed guard or a page chunk that does not load (for example after a
-// deploy) opens the error page.
 router.onError((error) => {
   stopRouteSpinner();
   showErrorPage(error);
 });
 
 router.beforeEach(() => {
-  // The server refused the boot data: App.vue shows No access on every route.
   if (!hasAppAccess()) return true;
 
   // Only the dev server can get here without boot data: the site is down or

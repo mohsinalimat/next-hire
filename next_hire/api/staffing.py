@@ -23,6 +23,7 @@ from next_hire.utils import (
 	field_filters,
 	like_pattern,
 	list_count,
+	number_format,
 	page_size,
 	paged,
 )
@@ -121,6 +122,7 @@ def _rows(plans: list[frappe._dict]) -> list[dict]:
 	currency = {}
 	for company in {plan.company for plan in plans if plan.company}:
 		currency[company] = frappe.get_cached_value("Company", company, "default_currency")
+	formats = {code: number_format(code) for code in {*currency.values(), None}}
 	return [
 		{
 			"name": plan.name,
@@ -130,6 +132,7 @@ def _rows(plans: list[frappe._dict]) -> list[dict]:
 			"to_date": plan.to_date,
 			"budget": flt(plan.total_estimated_budget),
 			"currency": currency.get(plan.company),
+			"number_format": formats[currency.get(plan.company)],
 			"positions": positions[plan.name],
 			"designations": designations[plan.name],
 			"jobs": jobs[plan.name] if frappe.has_permission(JOB_OPENING, "read") else None,

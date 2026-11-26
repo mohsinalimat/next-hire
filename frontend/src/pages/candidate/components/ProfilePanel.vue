@@ -118,6 +118,11 @@ function editOf(
 	const value = candidate.value[field] as string | number | null;
 	return { field, kind, value, ...link };
 }
+// An empty notice period is stored as 0, so the field opens empty for it.
+const noticeEdit = computed<FieldEdit | null>(() => {
+	const edit = editOf("custom_nh_notice_period", "number");
+	return edit && { ...edit, value: edit.value || null, unit: "weeks", integer: true };
+});
 const salaryEditable = computed(() =>
 	["currency", "lower_range", "upper_range"].every((field) =>
 		candidate.value.editable.includes(field)
@@ -205,6 +210,14 @@ const profile = computed<Row[]>(() => [
 		label: "Current company",
 		display: candidate.value.custom_nh_current_company,
 		edit: editOf("custom_nh_current_company", "text"),
+	},
+	{
+		label: "Notice period",
+		// An Int is stored as 0 when empty, so 0 reads as not set.
+		display: candidate.value.custom_nh_notice_period
+			? plural(candidate.value.custom_nh_notice_period, "week")
+			: null,
+		edit: noticeEdit.value,
 	},
 	...(candidate.value.can_see_salary && salaryEditable.value
 		? [

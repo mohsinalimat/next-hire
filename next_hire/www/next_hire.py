@@ -3,6 +3,7 @@ from frappe import _
 from frappe.sessions import get_csrf_token
 from frappe.utils import get_system_timezone
 
+from next_hire.api.layouts import default_layouts
 from next_hire.constants import (
 	APP_DOCTYPES,
 	ENTRY_DOCTYPES,
@@ -75,6 +76,8 @@ def get_boot() -> dict:
 			"frappe_appointment": frappe_appointment.installed(),
 			# HR staff (HR_STAFF_ROLES) see every card on Home; a panel member sees their own interviews.
 			"hr_staff": is_hr_staff(),
+			# The saved layout each list page opens with for this user.
+			"default_layouts": default_layouts(),
 		}
 	)
 	return boot

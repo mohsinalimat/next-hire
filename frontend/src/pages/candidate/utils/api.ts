@@ -33,6 +33,8 @@ export type Email = {
   name: string;
   /** The text is cut. */
   more: boolean;
+  /** A reminder to the panel about one of the candidate's interviews, else null. */
+  reminder: "feedback" | "interview" | null;
 };
 
 /** One email in full, for "Read more". `message` is sanitized HTML. */
@@ -58,6 +60,8 @@ export type Candidate = {
   /** The candidate's job and company now (Add candidate fills them). */
   custom_nh_current_title: string | null;
   custom_nh_current_company: string | null;
+  /** In weeks. */
+  custom_nh_notice_period: number | null;
   status: string;
   source: string | null;
   source_name: string | null;
@@ -224,7 +228,21 @@ export function matchRequirements(match: Candidate["match"]): {
   return { matched, missing };
 }
 
-export type PanelMember = Person & { submitted: boolean; accepted: boolean };
+/** The feedback reminders a panel member got about one interview. */
+export type Reminders = {
+  count: number;
+  last: string;
+  /** The last reminder's Communication; null when the user cannot read the candidate's emails. */
+  email: string | null;
+  /** Sent in the last 24 hours, so the next one waits. */
+  recent: boolean;
+};
+
+export type PanelMember = Person & {
+  submitted: boolean;
+  accepted: boolean;
+  reminders: Reminders | null;
+};
 
 export type Feedback = {
   name: string;
@@ -443,6 +461,10 @@ export type FieldEdit = {
   valueImage?: string | null;
   /** For a user link: holders of an HRMS hiring role first. */
   hiringFirst?: boolean;
+  /** For a number: the unit shown after it, such as "weeks". */
+  unit?: string;
+  /** For a number: whole numbers only. */
+  integer?: boolean;
   /** Saves the value itself, for a value that is not a field (the owner). */
   save?: (value: string | number | null) => Promise<unknown>;
 };

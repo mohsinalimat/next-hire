@@ -13,6 +13,10 @@ const emit = defineEmits<{ read: []; reply: [all: boolean] }>();
 
 // The text shows 4 lines: longer ones, or ones the server cut, offer "Read more".
 const LONG_EMAIL = 300;
+const REMINDER_LABELS = {
+	feedback: "Feedback reminder",
+	interview: "Interview reminder",
+} as const;
 
 function when(value: string): string {
 	const date = parseDate(value);
@@ -36,6 +40,12 @@ function when(value: string): string {
 						size="sm"
 						:theme="email.sent ? 'gray' : 'blue'"
 						:label="email.sent ? 'Sent' : 'Received'"
+					/>
+					<Badge
+						v-if="email.reminder"
+						size="sm"
+						theme="amber"
+						:label="REMINDER_LABELS[email.reminder]"
 					/>
 					<span class="ms-auto text-xs tabular-nums text-ink-gray-5">{{
 						when(email.on)
@@ -61,7 +71,8 @@ function when(value: string): string {
 				label="Read more"
 				@click="emit('read')"
 			/>
-			<span class="ms-auto flex gap-1">
+			<!-- A reminder went to the panel about an interview: nothing to answer here. -->
+			<span v-if="!email.reminder" class="ms-auto flex gap-1">
 				<Button
 					size="sm"
 					icon-left="lucide-reply"

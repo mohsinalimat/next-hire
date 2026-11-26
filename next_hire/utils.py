@@ -13,6 +13,7 @@ from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, 
 from next_hire.constants import (
 	COMMENT,
 	COMMUNICATION,
+	CURRENCY,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
@@ -20,6 +21,7 @@ from next_hire.constants import (
 	EVENT,
 	EVENT_ATTENDING,
 	EVENT_PARTICIPANTS,
+	HR_SETTINGS,
 	HR_STAFF_ROLES,
 	INTERVIEW,
 	INTERVIEW_DETAIL,
@@ -287,6 +289,14 @@ def retry_on_conflict(fn):
 	return wrapper
 
 
+def number_format(currency: str | None) -> str:
+	"""How a currency writes numbers ("#,##,###.##" for INR), as Desk does: the Currency's
+	`number_format`, else the site's."""
+	return (currency and frappe.db.get_value(CURRENCY, currency, "number_format")) or (
+		frappe.db.get_default("number_format") or "#,###.##"
+	)
+
+
 def page_size(limit, maximum: int = MAX_PAGE_ROWS) -> int:
 	return min(max(cint(limit), 1), maximum)
 
@@ -473,6 +483,54 @@ def reminded_recently(doctype: str, name: str, email: str, template: str) -> boo
 			},
 		)
 	)
+
+
+def feedback_reminders(interview_names: list[str]) -> dict[tuple[str, str], dict]:
+	"""The feedback reminders sent about each interview, per (interview, user): how many
+	(`count`), the last one's time (`last`) and Communication (`email`), and whether it
+	was sent in the last 24 hours (`recent`), which holds back the next. Counts the
+	emails sent with HR Settings' feedback reminder template, by hand or by the hourly job."""
+	template = frappe.db.get_single_value(HR_SETTINGS, "feedback_reminder_notification_template")
+	if not (interview_names and template):
+		return {}
+	sent = frappe.get_all(
+		COMMUNICATION,
+		fields=["name", "reference_name", "recipients", "creation"],
+		filters={
+			"reference_doctype": INTERVIEW,
+			"reference_name": ["in", interview_names],
+			"email_template": template,
+			"sent_or_received": "Sent",
+		},
+		order_by="creation asc",
+	)
+	if not sent:
+		return {}
+	addresses = {
+		email.strip().lower() for row in sent for email in (row.recipients or "").split(",") if email.strip()
+	}
+	users = {
+		email.lower(): user
+		for user, email in frappe.get_all(
+			USER, filters={"email": ["in", list(addresses)]}, fields=["name", "email"], as_list=True
+		)
+	}
+	since = now_datetime() - timedelta(days=1)
+	reminders = {}
+	for row in sent:
+		for email in (row.recipients or "").split(","):
+			user = users.get(email.strip().lower())
+			if not user:
+				continue
+			key = (row.reference_name, user)
+			count = reminders[key]["count"] if key in reminders else 0
+			reminders[key] = {
+				"count": count + 1,
+				"last": row.creation,
+				"email": row.name,
+				"recent": row.creation >= since,
+			}
+	return reminders
 
 
 def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
@@ -830,10 +888,10 @@ def _field_filter(field: dict, operator: str, value) -> list:
 
 
 def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
-	"""A date condition. On a Datetime field the menu picks a date and a time, which is
-	compared as it is, as in Desk. A day without a time (a range, or an older link)
-	means the whole day: "between" covers both days, "after" starts the next day, "on
-	or before" ends that day. A Date field compares the day as it is."""
+	"""A date condition. A Date field compares the day as it is. On a Datetime field,
+	"between" covers both whole days, and Before, After, On or before and On or after
+	take a day (the menu picks one; a midnight time reads as that day): "after" starts
+	the next day, "on or before" ends that day. Other operators compare the time as is."""
 	if operator == "between":
 		parts = value if isinstance(value, list | tuple) else str(value).split(",")
 		if len(parts) != 2 or not all(parts):
@@ -847,8 +905,9 @@ def _date_filter(fieldname: str, fieldtype: str, operator: str, value) -> list:
 	day = getdate(value)
 	if fieldtype != "Datetime":
 		return [fieldname, operator, str(day)]
-	if len(str(value).strip()) > len("YYYY-MM-DD"):
-		return [fieldname, operator, str(get_datetime(value))]
+	moment = get_datetime(value)
+	if operator not in (">", ">=", "<", "<=") or moment.time() != time.min:
+		return [fieldname, operator, str(moment)]
 	start, end = f"{day} 00:00:00", f"{day} 23:59:59.999999"
 	return {
 		">": [fieldname, ">", end],
