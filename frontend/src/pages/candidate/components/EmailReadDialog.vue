@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Dialog, Spinner } from "frappe-ui";
 import { relativeTime } from "../../../data/format";
+import EmailBody from "./EmailBody.vue";
 import { useCandidateCall, type FullEmail } from "../utils/api";
 
 const props = defineProps<{ name: string; communication: string | null }>();
@@ -27,13 +28,9 @@ const email = useCandidateCall<FullEmail>(
 				<template v-if="email.data.recipients"> · To {{ email.data.recipients }}</template>
 				· {{ relativeTime(email.data.on) }}
 			</span>
-			<!-- The server sanitizes the email (`get_email`). -->
-			<!-- eslint-disable vue/no-v-html -->
-			<div
-				class="prose prose-sm max-h-[60vh] max-w-none overflow-y-auto rounded-3 bg-surface-gray-1 p-3 text-ink-gray-8"
-				v-html="email.data.message"
-			/>
-			<!-- eslint-enable vue/no-v-html -->
+			<div class="max-h-[60vh] overflow-y-auto rounded-3 bg-surface-gray-1 p-3">
+				<EmailBody :html="email.data.message" />
+			</div>
 		</div>
 	</Dialog>
 </template>

@@ -7,6 +7,8 @@ import StatusBadge from "../../../components/StatusBadge.vue";
 import ProfileField from "./ProfileField.vue";
 import MatchDialog from "./MatchDialog.vue";
 import OtherApplicationsDialog from "./OtherApplicationsDialog.vue";
+import FieldLayoutDialog from "./FieldLayoutDialog.vue";
+import FadedScroll from "./FadedScroll.vue";
 import {
 	DocType,
 	EMPLOYEE_REFERRAL_SOURCE,
@@ -26,6 +28,7 @@ import {
 	type Candidate,
 	type FieldEdit,
 	type Interview,
+	type LayoutField,
 } from "../utils/api";
 
 const props = defineProps<{
@@ -43,14 +46,12 @@ const emit = defineEmits<{
 }>();
 
 const candidate = computed(() => props.candidate);
-// A hired or rejected candidate is out of the process: no Reject button.
 const isClosed = computed(() =>
 	[JobApplicantStatus.REJECTED, JobApplicantStatus.ACCEPTED].includes(
 		candidate.value.status as typeof JobApplicantStatus.REJECTED
 	)
 );
 
-// The job's stages in order. The current one is listed but cannot be picked.
 const stageOptions = computed(() =>
 	candidate.value.stages.map((row) => ({
 		label: row.stage === candidate.value.stage ? `${row.stage} (current)` : row.stage,
@@ -99,6 +100,7 @@ const daysInStatus = computed(() => Math.max(daysAgo(candidate.value.status_sinc
 const next = computed(() => nextInterview(props.interviews));
 
 type Row = {
+	key?: string;
 	label: string;
 	display: string | null;
 	edit?: FieldEdit | null;
@@ -133,30 +135,6 @@ const isReferral = computed(
 		candidate.value.source === EMPLOYEE_REFERRAL_SOURCE || Boolean(candidate.value.source_name)
 );
 
-// Contact details come only to users who may email the candidate; the expected
-// salary only to users who may read the salary fields (`can_see_salary`). A user
-// with write on the candidate edits the fields in place (`editable`), as in Desk.
-const personal = computed<Row[]>(() => [
-	...(candidate.value.can_email
-		? [
-				{
-					label: "Email",
-					display: candidate.value.email_id,
-					edit: editOf("email_id", "email"),
-				},
-				{
-					label: "Phone",
-					display: candidate.value.phone_number,
-					edit: editOf("phone_number", "phone"),
-				},
-		  ]
-		: []),
-	{
-		label: "Country",
-		display: candidate.value.country,
-		edit: editOf("country", "link", { doctype: LinkDocType.COUNTRY }),
-	},
-]);
 // The owner is an assignment (ToDo), not a field: `set_owner` changes it.
 const owner = computed<Row>(() => ({
 	label: "Owner",
@@ -191,97 +169,149 @@ const UTM_LABELS = {
 const campaign = computed<Row[]>(() =>
 	(Object.keys(UTM_LABELS) as (keyof typeof UTM_LABELS)[])
 		.filter((part) => candidate.value.utm[part])
-		.map((part) => ({ label: UTM_LABELS[part], display: candidate.value.utm[part] ?? null }))
+		.map((part) => ({
+			key: part,
+			label: UTM_LABELS[part],
+			display: candidate.value.utm[part] ?? null,
+		}))
 );
 
-const profile = computed<Row[]>(() => [
-	owner.value,
-	{
-		label: "Designation",
-		display: candidate.value.designation,
-		edit: editOf("designation", "link", { doctype: LinkDocType.DESIGNATION }),
-	},
-	{
-		label: "Current title",
-		display: candidate.value.custom_nh_current_title,
-		edit: editOf("custom_nh_current_title", "text"),
-	},
-	{
-		label: "Current company",
-		display: candidate.value.custom_nh_current_company,
-		edit: editOf("custom_nh_current_company", "text"),
-	},
-	{
-		label: "Notice period",
-		// An Int is stored as 0 when empty, so 0 reads as not set.
-		display: candidate.value.custom_nh_notice_period
-			? plural(candidate.value.custom_nh_notice_period, "week")
-			: null,
-		edit: noticeEdit.value,
-	},
-	...(candidate.value.can_see_salary && salaryEditable.value
-		? [
-				{
-					label: "Expected salary",
-					display: expectedSalary(candidate.value),
-					edit: editOf("lower_range", "number"),
-					pair: editOf("upper_range", "number"),
-				},
-				{
-					label: "Salary currency",
-					display: candidate.value.currency,
-					edit: editOf("currency", "link", { doctype: LinkDocType.CURRENCY }),
-				},
-		  ]
-		: candidate.value.can_see_salary
-		? [{ label: "Expected salary", display: expectedSalary(candidate.value) }]
-		: []),
-	{ label: "Applied", display: shortDate(candidate.value.creation) },
-	{
-		label: "Source",
-		display: candidate.value.source,
-		edit: editOf("source", "link", { doctype: LinkDocType.JOB_APPLICANT_SOURCE }),
-	},
-	// A referral link sets Source Name to the employee who referred them.
-	...(isReferral.value
-		? [
-				{
-					label: "Referred by",
-					display: candidate.value.referrer?.name ?? null,
-					edit: editOf("source_name", "link", {
-						doctype: LinkDocType.EMPLOYEE,
-						valueLabel: candidate.value.referrer?.name,
-						valueImage: candidate.value.referrer?.image,
-					}),
-				},
-		  ]
-		: []),
-	...(candidate.value.previous_application
-		? [
-				{
-					label: "Applied before",
-					display: [
-						candidate.value.previous_application.job_title,
-						shortDate(candidate.value.previous_application.applied_on),
-					]
-						.filter(Boolean)
-						.join(" · "),
-					to: candidateRoute(candidate.value.previous_application.name),
-				},
-		  ]
-		: []),
-	...(candidate.value.assignment_deadline
-		? [
-				{
-					label: "Assignment due",
-					display: shortDate(candidate.value.assignment_deadline),
-				},
-		  ]
-		: []),
-	...(candidate.value.rejection_reason
-		? [{ label: "Rejection reason", display: candidate.value.rejection_reason }]
-		: []),
-]);
+function rowOf(field: LayoutField): Row | null {
+	const c = candidate.value;
+	switch (field.key) {
+		case "assignee":
+			return owner.value;
+		case "expected_salary":
+			return {
+				label: field.label,
+				display: expectedSalary(c),
+				edit: salaryEditable.value ? editOf("lower_range", "number") : null,
+				pair: salaryEditable.value ? editOf("upper_range", "number") : null,
+			};
+		case "currency":
+			return salaryEditable.value
+				? {
+						label: field.label,
+						display: c.currency,
+						edit: editOf("currency", "link", { doctype: LinkDocType.CURRENCY }),
+				  }
+				: null;
+		case "creation":
+			return { label: field.label, display: shortDate(c.creation) };
+		case "custom_nh_notice_period":
+			return {
+				label: field.label,
+				display: c.custom_nh_notice_period
+					? plural(c.custom_nh_notice_period, "week")
+					: null,
+				edit: noticeEdit.value,
+			};
+		case "source_name":
+			return isReferral.value
+				? {
+						label: field.label,
+						display: c.referrer?.name ?? null,
+						edit: editOf("source_name", "link", {
+							doctype: LinkDocType.EMPLOYEE,
+							valueLabel: c.referrer?.name,
+							valueImage: c.referrer?.image,
+						}),
+				  }
+				: null;
+		case "custom_nh_previous_application":
+			return c.previous_application
+				? {
+						label: field.label,
+						display: [
+							c.previous_application.job_title,
+							shortDate(c.previous_application.applied_on),
+						]
+							.filter(Boolean)
+							.join(" · "),
+						to: candidateRoute(c.previous_application.name),
+				  }
+				: null;
+		case "custom_nh_assignment_deadline":
+			return c.assignment_deadline
+				? { label: field.label, display: shortDate(c.assignment_deadline) }
+				: null;
+		case "custom_nh_rejection_reason":
+			// Set through Reject, so read only here.
+			return c.rejection_reason ? { label: field.label, display: c.rejection_reason } : null;
+	}
+	return fieldRow(field);
+}
+
+const KINDS: Record<string, FieldEdit["kind"]> = {
+	Data: "text",
+	Phone: "phone",
+	Int: "number",
+	Float: "number",
+	Currency: "number",
+	Percent: "number",
+	Link: "link",
+	Select: "select",
+	Date: "date",
+	Check: "check",
+	"Small Text": "textarea",
+};
+function kindOf(field: LayoutField): FieldEdit["kind"] | undefined {
+	if (field.fieldtype === "Data" && field.options === "Email") return "email";
+	if (field.fieldtype === "Data" && field.options === "Phone") return "phone";
+	return KINDS[field.fieldtype ?? ""];
+}
+function displayOf(field: LayoutField): string | null {
+	const value = field.value;
+	if (field.fieldtype === "Check") return value ? "Yes" : "No";
+	if (value == null || value === "") return null;
+	if (field.fieldtype === "Date" || field.fieldtype === "Datetime")
+		return shortDate(String(value));
+	if (field.fieldtype === "Rating") return `${Math.round(Number(value) * 5)} of 5`;
+	return String(value);
+}
+
+function fieldRow(field: LayoutField): Row {
+	const kind = kindOf(field);
+	return {
+		label: field.label,
+		display: displayOf(field),
+		edit:
+			kind && candidate.value.editable.includes(field.key)
+				? {
+						field: field.key,
+						kind,
+						value: field.value ?? null,
+						doctype: kind === "link" ? String(field.options) : undefined,
+						options: Array.isArray(field.options) ? field.options : undefined,
+						integer: field.fieldtype === "Int",
+				  }
+				: null,
+	};
+}
+
+// The user's sections (Candidate Field Layout). A section with no row to show is left out.
+const sections = computed(() =>
+	candidate.value.layout
+		.map((section) => ({
+			title: section.label,
+			rows: section.fields.flatMap((field) => {
+				const row = rowOf(field);
+				return row ? [{ ...row, key: field.key }] : [];
+			}),
+			// A long section scrolls on its own, faded at the edges, as in Frappe CRM.
+			scroll: true,
+		}))
+		.filter((section) => section.rows.length)
+);
+const showLayout = ref(false);
+// What each field shows now, for the layout dialog's preview.
+const previewValues = computed(() =>
+	Object.fromEntries(
+		candidate.value.layout.flatMap((section) =>
+			section.fields.map((field) => [field.key, rowOf(field)?.display ?? null])
+		)
+	)
+);
 
 // The sidebar shows the score and the first skills, the job's matched ones first;
 // the dialog shows the rest.
@@ -455,29 +485,55 @@ const othersLabel = computed(() => {
 		</div>
 
 		<section
-			v-for="group in [
-				{ title: 'Personal info', rows: personal },
-				{ title: 'Profile info', rows: profile },
-				{ title: 'Campaign', rows: campaign },
+			v-for="(group, index) in [
+				...sections,
+				{ title: 'Campaign', rows: campaign, scroll: false },
 			].filter((group) => group.rows.length)"
-			:key="group.title"
+			:key="`${index}-${group.title}`"
 			class="flex flex-col gap-3 border-t border-outline-gray-1 pt-4"
 		>
-			<h2 class="text-base font-medium text-ink-gray-9">{{ group.title }}</h2>
-			<dl class="grid grid-cols-[8.75rem_minmax(0,1fr)] items-start gap-y-2 text-base">
-				<ProfileField
-					v-for="row in group.rows"
-					:key="row.label"
-					:label="row.label"
-					:display="row.display"
-					:edit="row.edit"
-					:pair="row.pair"
-					:to="row.to"
-					:applicant="candidate.name"
-					@saved="emit('saved')"
+			<div class="flex min-h-7 items-center justify-between gap-2">
+				<h2 class="text-base font-medium text-ink-gray-9">{{ group.title }}</h2>
+				<Button
+					v-if="index === 0 && sections.length"
+					variant="ghost"
+					icon="lucide-square-pen"
+					tooltip="Edit fields layout"
+					aria-label="Edit fields layout"
+					@click="showLayout = true"
 				/>
-			</dl>
+			</div>
+			<component
+				:is="group.scroll ? FadedScroll : 'div'"
+				:class="group.scroll ? 'max-h-72' : ''"
+			>
+				<dl class="grid grid-cols-[8.75rem_minmax(0,1fr)] items-start gap-y-2 text-base">
+					<ProfileField
+						v-for="row in group.rows"
+						:key="row.key ?? row.label"
+						:label="row.label"
+						:display="row.display"
+						:edit="row.edit"
+						:pair="row.pair"
+						:to="row.to"
+						:applicant="candidate.name"
+						@saved="emit('saved')"
+					/>
+				</dl>
+			</component>
 		</section>
+		<div
+			v-if="!sections.length"
+			class="flex items-center justify-between gap-2 border-t border-outline-gray-1 pt-4"
+		>
+			<p class="text-sm text-ink-gray-5">No fields in your side panel.</p>
+			<Button
+				label="Edit fields layout"
+				icon-left="lucide-square-pen"
+				@click="showLayout = true"
+			/>
+		</div>
+		<FieldLayoutDialog v-model:open="showLayout" :values="previewValues" />
 
 		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">
 			<h2 class="text-base font-medium text-ink-gray-9">Skills and match</h2>

@@ -87,6 +87,7 @@ STATUS_LOG = "Status Log"
 LIST_LAYOUT = "List Layout"
 # The list pages a List Layout can belong to, by the doctype each one lists.
 LAYOUT_PAGES = {"Candidates": JOB_APPLICANT, "Jobs": JOB_OPENING}
+CANDIDATE_FIELD_LAYOUT = "Candidate Field Layout"
 RECRUITMENT_FUNNEL = "Recruitment Funnel"
 INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
 INTERVIEW_QUESTION = "Interview Question"

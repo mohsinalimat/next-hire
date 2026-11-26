@@ -55,6 +55,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.email import outgoing_accounts, preferred_sender, template_sender
+from next_hire.field_layout import CONTACT_FIELDS, SALARY_FIELDS, editable_in, panel_sections
 from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
 from next_hire.pipeline import email_context, is_assignment_link, job_stages
 from next_hire.resume import applicant_skills
@@ -86,7 +87,6 @@ MAX_OTHER_APPLICATIONS = 20
 MAX_STATUS_CHANGES = 200
 TEXT_LENGTH = 600
 
-# Campaign fields, filled from the careers site's link (`?utm_source=...`) on apply.
 UTM_PARTS = ("source", "medium", "campaign", "term", "content")
 UTM_FIELDS = tuple(f"custom_nh_utm_{part}" for part in UTM_PARTS)
 ASSIGNMENT_FIELDS = ("custom_nh_assignment_deadline", "custom_nh_assignment_link")
@@ -133,12 +133,6 @@ APPLICANT_FIELDS = [
 ANSWERS_FIELD = ("custom_nh_application_answers",)
 PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company", "custom_nh_notice_period")
 
-
-# Sent only to users who may email the candidate. See `get_candidate`.
-CONTACT_FIELDS = ("email_id", "phone_number")
-# The expected salary: sent only to users who may read these fields (their permission
-# level), so a site decides who sees salary in Role Permission Manager, as in Desk.
-SALARY_FIELDS = ("currency", "lower_range", "upper_range")
 # The fields the profile panel edits in place, as Desk's form does. Saved with
 # `frappe.client.set_value`, so Frappe checks the permissions and validates.
 EDITABLE_FIELDS = (
@@ -180,6 +174,7 @@ def get_candidate(name: str) -> dict:
 	history = _status_history(applicant)
 	assignee = first_assignee(applicant._assign)
 	can_write = bool(frappe.has_permission(JOB_APPLICANT, "write", doc=name))
+	layout = panel_sections(name, can_email, can_see_salary, can_write)
 	return {
 		**{
 			field: applicant[field]
@@ -228,8 +223,10 @@ def get_candidate(name: str) -> dict:
 		"can_create_offer": can_write and bool(frappe.has_permission(JOB_OFFER, "create")),
 		# How the expected salary's currency writes numbers ("#,##,###.##" for INR), as Desk does.
 		"salary_format": number_format(applicant.currency) if can_see_salary else None,
+		# The user's side panel sections (Candidate Field Layout), each field with its value.
+		"layout": layout,
 		# The fields this user may edit in the profile panel.
-		"editable": _editable_fields(name, can_email),
+		"editable": _editable_fields(name, can_email, editable_in(layout)),
 		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
 		"ask_stage_emails": get_settings().stage_email_mode != STAGE_EMAIL_AUTO,
 	}
@@ -683,18 +680,19 @@ def _can_read_fields(fieldnames: tuple[str, ...]) -> bool:
 	)
 
 
-def _editable_fields(name: str, can_email: bool) -> list[str]:
-	"""EDITABLE_FIELDS the user may change: write on the candidate, and each field's
-	permission level for write, as Desk allows. Contact details only for users who see them.
-	A Link field also needs select on the doctype it links to, or its picker has nothing
-	to offer (an Interviewer cannot read Job Applicant Source in stock HRMS)."""
+def _editable_fields(name: str, can_email: bool, extra: list[str] | tuple = ()) -> list[str]:
+	"""EDITABLE_FIELDS and `extra` (the side panel's fields) the user may change: write
+	on the candidate, and each field's permission level for write, as Desk allows.
+	Contact details only for users who see them. A Link field also needs select on the
+	doctype it links to, or its picker has nothing to offer (an Interviewer cannot read
+	Job Applicant Source in stock HRMS)."""
 	if not frappe.has_permission(JOB_APPLICANT, "write", doc=name):
 		return []
 	meta = frappe.get_meta(JOB_APPLICANT)
 	levels = meta.get_permlevel_access("write")
 	return [
 		fieldname
-		for fieldname in EDITABLE_FIELDS
+		for fieldname in dict.fromkeys((*EDITABLE_FIELDS, *extra))
 		if (df := meta.get_field(fieldname))
 		and df.permlevel in levels
 		and not df.read_only
@@ -907,10 +905,11 @@ def _emails(name: str, limit: int) -> list[dict]:
 			"recipients": row.recipients,
 			"cc": row.cc,
 			"subject": row.subject,
+			# The start of the text, for the closed email's line.
 			"text": _text(row.content),
-			# The text above is cut: "Read more" loads the whole email (`get_email`).
 			"name": row.name,
-			"more": _is_cut(row.content),
+			# The email as sent, sanitized: the Activity tab shows it in a sandboxed frame.
+			"html": sanitize_html(row.content or ""),
 			"reminder": reminders.get(row.email_template)
 			if row.reference_doctype == INTERVIEW and row.email_template
 			else None,
@@ -1339,10 +1338,6 @@ def _text(html: str | None) -> str | None:
 	if len(text) > TEXT_LENGTH:
 		text = text[: TEXT_LENGTH - 1] + "…"
 	return text or None
-
-
-def _is_cut(html: str | None) -> bool:
-	return len(_plain(html)) > TEXT_LENGTH
 
 
 def _plain(html: str | None) -> str:

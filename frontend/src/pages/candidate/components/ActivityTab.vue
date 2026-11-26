@@ -6,7 +6,6 @@ import EmptyState from "../../../components/state/EmptyState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import EmailCard from "./EmailCard.vue";
-import EmailReadDialog from "./EmailReadDialog.vue";
 import NoteEditor from "./NoteEditor.vue";
 import { DocType } from "../../../constants";
 import { boot } from "../../../data/boot";
@@ -128,16 +127,6 @@ function emailSenderImage(email: Email): string | undefined {
 		? activity.data?.people[email.by]?.image ?? undefined
 		: undefined;
 }
-
-const reading = ref<string | null>(null);
-const readOpen = ref(false);
-function read(communication: string) {
-	reading.value = communication;
-	readOpen.value = true;
-}
-
-// Notes are Desk comments on the Job Applicant: anyone who reads the candidate adds one,
-// as in Desk, and Frappe notifies the people a note @mentions.
 type Note = Extract<ActivityItem, { kind: "note" }>;
 const NOTE_API = "next_hire.api.candidate.";
 const draft = ref("");
@@ -312,7 +301,6 @@ function time(value: string): string {
 									<span :class="ICONS[item.kind]" class="size-3.5" />
 								</span>
 								<div class="flex min-w-0 flex-1 flex-col gap-2">
-									<!-- An email's card names its sender and time. -->
 									<p
 										v-if="item.kind !== 'email'"
 										class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-gray-6"
@@ -407,7 +395,6 @@ function time(value: string): string {
 										:email="item"
 										:sender="emailSender(item)"
 										:sender-image="emailSenderImage(item)"
-										@read="read(item.name)"
 										@reply="(all) => emit('reply', { email: item, all })"
 									/>
 
@@ -440,7 +427,6 @@ function time(value: string): string {
 											class="prose prose-sm max-w-none rounded-4 border border-outline-gray-1 px-3 py-2 text-ink-gray-7"
 											v-html="item.html"
 										/>
-										<!-- eslint-enable vue/no-v-html -->
 										<span
 											v-if="confirmingDelete === item.name"
 											class="flex items-center justify-end gap-2"
@@ -484,6 +470,5 @@ function time(value: string): string {
 				</div>
 			</div>
 		</div>
-		<EmailReadDialog v-model:open="readOpen" :name="name" :communication="reading" />
 	</div>
 </template>
