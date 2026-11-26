@@ -456,29 +456,31 @@ def delete_note(name: str) -> None:
 def get_email(name: str, communication: str) -> dict:
 	"""One email of the candidate in full, for "Read more" in Activity and a reminder's
 	"Reminded" link. The same checks as the Activity list: the candidate can be read and
-	emailed, and the email is linked to them or to one of their interviews the user may
-	read. The content is shown as HTML, so it is sanitized."""
+	emailed, and the email is one of `_email_references`. The content is shown as HTML,
+	so it is sanitized."""
 	_check_applicant(name)
 	if not _can_email(name):
 		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
-	row = frappe.db.get_value(
-		COMMUNICATION,
-		{"name": communication, "communication_type": "Communication"},
-		[
-			"communication_date",
-			"creation",
-			"sent_or_received",
-			"sender",
-			"sender_full_name",
-			"recipients",
-			"subject",
-			"content",
-			"reference_doctype",
-			"reference_name",
-		],
-		as_dict=True,
-	)
-	if not (row and _is_candidate_email(name, row)):
+	row = None
+	for reference in _email_references(name):
+		row = frappe.db.get_value(
+			COMMUNICATION,
+			{"name": communication, "communication_type": "Communication", **reference},
+			[
+				"communication_date",
+				"creation",
+				"sent_or_received",
+				"sender",
+				"sender_full_name",
+				"recipients",
+				"subject",
+				"content",
+			],
+			as_dict=True,
+		)
+		if row:
+			break
+	if not row:
 		frappe.throw(_("Email {0} not found").format(communication), frappe.DoesNotExistError)
 	return {
 		"on": row.communication_date or row.creation,
@@ -489,12 +491,6 @@ def get_email(name: str, communication: str) -> dict:
 		"subject": row.subject,
 		"message": sanitize_html(row.content or ""),
 	}
-
-
-def _is_candidate_email(name: str, row: frappe._dict) -> bool:
-	if row.reference_doctype == JOB_APPLICANT:
-		return row.reference_name == name
-	return row.reference_doctype == INTERVIEW and row.reference_name in _interview_names(name)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -898,10 +894,7 @@ def _emails(name: str, limit: int) -> list[dict]:
 	"""Emails linked to the candidate, and the ones sent about their interviews (the
 	feedback and interview reminders), marked with `reminder`. Reads Communication like
 	the Desk form timeline (`get_communication_data`); the applicant was checked."""
-	rows = _communications({"reference_doctype": JOB_APPLICANT, "reference_name": name}, limit)
-	interviews = _interview_names(name)
-	if interviews:
-		rows += _communications({"reference_doctype": INTERVIEW, "reference_name": ["in", interviews]}, limit)
+	rows = [row for reference in _email_references(name) for row in _communications(reference, limit)]
 	reminders = _reminder_templates()
 	return [
 		{
@@ -948,6 +941,17 @@ def _communications(filters: dict, limit: int) -> list[frappe._dict]:
 		order_by="communication_date desc",
 		limit=limit,
 	)
+
+
+def _email_references(name: str) -> list[dict]:
+	"""What the candidate's emails are linked to, as Communication filters: the applicant,
+	and their interviews the user may read. Activity lists these emails and `get_email`
+	opens only these."""
+	references = [{"reference_doctype": JOB_APPLICANT, "reference_name": name}]
+	interviews = _interview_names(name)
+	if interviews:
+		references.append({"reference_doctype": INTERVIEW, "reference_name": ["in", interviews]})
+	return references
 
 
 def _interview_names(name: str) -> list[str]:
