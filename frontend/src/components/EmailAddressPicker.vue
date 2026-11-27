@@ -112,7 +112,7 @@ const hidden = computed(() => value.value.length - shown.value.length);
 				<span
 					v-for="email in shown"
 					:key="email"
-					class="flex items-center gap-1 rounded-full bg-surface-gray-2 py-0.5 pe-1 ps-0.5 text-sm text-ink-gray-8"
+					class="flex min-w-0 items-center gap-1 rounded-full bg-surface-gray-2 py-0.5 pe-1 ps-0.5 text-sm text-ink-gray-8"
 				>
 					<UserAvatar
 						:label="chipLabel(email)"

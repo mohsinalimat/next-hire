@@ -30,6 +30,7 @@ import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
 import { refreshAll, useCachedCall } from "../../data/call";
 import { deskUrl } from "../../data/desk";
+import { isNarrow, isPhone } from "../../data/screen";
 import { useJobFormDialog, type JobFormTab } from "../../data/jobForm";
 import { shortDate } from "../../data/format";
 import { useQueryState } from "../../data/query";
@@ -181,7 +182,25 @@ function deleted() {
 	router.push({ name: "Jobs" });
 }
 
+const headerActions = computed(() => {
+	if (!isNarrow.value || !job.data) return [];
+	const page = careers.value?.url;
+	return [
+		...(page
+			? [
+					{
+						label: "Careers page",
+						icon: "lucide-external-link",
+						onClick: () => window.open(page, "_blank", "noopener"),
+					},
+			  ]
+			: []),
+		...(canEdit ? [{ label: "Edit", icon: "lucide-pencil", onClick: () => edit() }] : []),
+	];
+});
+
 const moreActions = computed(() => [
+	...headerActions.value,
 	...(canEdit && job.data
 		? [
 				job.data.state === JobState.CLOSED
@@ -231,15 +250,25 @@ const moreActions = computed(() => [
 				{ label: title, route: { name: 'Job', params: { name: jobName } } },
 			]"
 		/>
-		<div v-if="job.data" class="flex items-center gap-2">
+		<div v-if="job.data" class="flex shrink-0 items-center gap-2">
 			<Button
-				v-if="careers"
+				v-if="careers && !isNarrow"
 				icon-left="lucide-external-link"
 				label="Careers page"
 				:href="careers.url"
 			/>
-			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
-			<AddCandidateMenu v-if="canAddCandidate" :job="jobName" @added="refreshAll()" />
+			<Button
+				v-if="canEdit && !isNarrow"
+				icon-left="lucide-pencil"
+				label="Edit"
+				@click="edit()"
+			/>
+			<AddCandidateMenu
+				v-if="canAddCandidate"
+				:job="jobName"
+				:icon-only="isPhone"
+				@added="refreshAll()"
+			/>
 			<Dropdown :options="moreActions" align="end">
 				<Button
 					icon="lucide-ellipsis"

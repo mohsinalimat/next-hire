@@ -174,7 +174,7 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 			{{ data.error.message }}
 		</p>
 
-		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
 			<template v-if="data.data">
 				<NumberCard
 					v-for="tile in tiles"
@@ -217,33 +217,39 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 				>
 					<template #skeleton><SkeletonList :rows="6" lead="none" /></template>
 					<div class="flex flex-col gap-1.5 text-sm">
-						<div
-							class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.5rem] gap-3 text-xs text-ink-gray-5"
-						>
-							<span>Stage</span><span>Candidates</span
-							><span class="flex items-center justify-end gap-1"
-								>Conversion
-								<InfoTip
-									text="The share of the step before that reached this one."
-							/></span>
-						</div>
-						<div
-							v-for="row in funnel"
-							:key="row.stage"
-							class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.5rem] items-center gap-3"
-						>
-							<span class="truncate text-ink-gray-8">{{ row.stage }}</span>
-							<span class="flex min-w-0 items-center gap-2">
-								<span
-									class="h-4 shrink-0 rounded-2 bg-surface-blue-6"
-									:style="{ width: `${(row.count / funnelMax) * 85}%` }"
-									aria-hidden="true"
-								/>
-								<span class="tabular-nums text-ink-gray-8">{{ row.count }}</span>
-							</span>
-							<span class="text-right tabular-nums text-ink-gray-6">{{
-								row.conversion == null ? "—" : `${row.conversion}%`
-							}}</span>
+						<div class="overflow-x-auto">
+							<div class="flex min-w-[22rem] flex-col gap-1.5">
+								<div
+									class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.5rem] gap-3 text-xs text-ink-gray-5"
+								>
+									<span>Stage</span><span>Candidates</span
+									><span class="flex items-center justify-end gap-1"
+										>Conversion
+										<InfoTip
+											text="The share of the step before that reached this one."
+									/></span>
+								</div>
+								<div
+									v-for="row in funnel"
+									:key="row.stage"
+									class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.5rem] items-center gap-3"
+								>
+									<span class="truncate text-ink-gray-8">{{ row.stage }}</span>
+									<span class="flex min-w-0 items-center gap-2">
+										<span
+											class="h-4 shrink-0 rounded-2 bg-surface-blue-6"
+											:style="{ width: `${(row.count / funnelMax) * 85}%` }"
+											aria-hidden="true"
+										/>
+										<span class="tabular-nums text-ink-gray-8">{{
+											row.count
+										}}</span>
+									</span>
+									<span class="text-right tabular-nums text-ink-gray-6">{{
+										row.conversion == null ? "—" : `${row.conversion}%`
+									}}</span>
+								</div>
+							</div>
 						</div>
 						<p
 							v-if="biggestDrop"
@@ -271,53 +277,57 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 					description="Days in each stage show once candidates move through the stages."
 				>
 					<template #skeleton><SkeletonList :rows="6" lead="none" /></template>
-					<div class="flex flex-col gap-2.5 text-sm">
-						<div class="flex items-center gap-4 text-xs text-ink-gray-6">
-							<span class="flex items-center gap-1.5"
-								><span class="size-2 rounded-full bg-surface-blue-6" /> Within
-								limit</span
-							>
-							<span class="flex items-center gap-1.5"
-								><span class="size-2 rounded-full bg-surface-red-6" /> Over
-								limit</span
-							>
-							<span class="flex items-center gap-1.5"
-								><span class="h-3 w-0.5 rounded-full bg-surface-gray-9" /> Time
-								limit</span
-							>
-						</div>
-						<div
-							v-for="row in times"
-							:key="row.stage"
-							class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_7rem] items-center gap-3"
-						>
-							<span class="truncate text-ink-gray-8">{{ row.stage }}</span>
-							<MeterBar
-								:value="row.avg_days"
-								:max="timesMax"
-								:target="row.time_limit"
-								:label="`${row.stage}: ${row.avg_days} days on average${
-									row.time_limit ? `, limit ${row.time_limit}` : ''
-								}`"
-							/>
-							<span class="flex items-baseline justify-end gap-1.5 tabular-nums">
-								<span class="font-medium text-ink-gray-9"
-									>{{ row.avg_days }}d</span
+					<div class="overflow-x-auto">
+						<div class="flex min-w-[24rem] flex-col gap-2.5 text-sm">
+							<div class="flex items-center gap-4 text-xs text-ink-gray-6">
+								<span class="flex items-center gap-1.5"
+									><span class="size-2 rounded-full bg-surface-blue-6" /> Within
+									limit</span
 								>
-								<span
-									class="text-xs"
-									:class="
-										overBy(row) != null ? 'text-ink-red-7' : 'text-ink-gray-5'
-									"
-									>{{
-										overBy(row) != null
-											? `+${overBy(row)}d over`
-											: row.time_limit
-											? "ok"
-											: "no limit"
-									}}</span
+								<span class="flex items-center gap-1.5"
+									><span class="size-2 rounded-full bg-surface-red-6" /> Over
+									limit</span
 								>
-							</span>
+								<span class="flex items-center gap-1.5"
+									><span class="h-3 w-0.5 rounded-full bg-surface-gray-9" /> Time
+									limit</span
+								>
+							</div>
+							<div
+								v-for="row in times"
+								:key="row.stage"
+								class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_7rem] items-center gap-3"
+							>
+								<span class="truncate text-ink-gray-8">{{ row.stage }}</span>
+								<MeterBar
+									:value="row.avg_days"
+									:max="timesMax"
+									:target="row.time_limit"
+									:label="`${row.stage}: ${row.avg_days} days on average${
+										row.time_limit ? `, limit ${row.time_limit}` : ''
+									}`"
+								/>
+								<span class="flex items-baseline justify-end gap-1.5 tabular-nums">
+									<span class="font-medium text-ink-gray-9"
+										>{{ row.avg_days }}d</span
+									>
+									<span
+										class="text-xs"
+										:class="
+											overBy(row) != null
+												? 'text-ink-red-7'
+												: 'text-ink-gray-5'
+										"
+										>{{
+											overBy(row) != null
+												? `+${overBy(row)}d over`
+												: row.time_limit
+												? "ok"
+												: "no limit"
+										}}</span
+									>
+								</span>
+							</div>
 						</div>
 					</div>
 				</DataState>

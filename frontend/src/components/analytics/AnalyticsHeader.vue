@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Breadcrumbs, Button, PageHeader, Spinner, TabButtons } from "frappe-ui";
+import { Breadcrumbs, Button, Dropdown, PageHeader, Spinner, TabButtons } from "frappe-ui";
 import LinkCombobox from "../LinkCombobox.vue";
 import LinkMultiSelect from "../LinkMultiSelect.vue";
+import PhoneToolbar from "../PhoneToolbar.vue";
 import { LinkDocType } from "../../constants";
 import { PERIODS, shareLink, type AnalyticsPeriod } from "../../data/analytics";
+import { isPhone } from "../../data/screen";
 
-defineProps<{
+const props = defineProps<{
 	title: string;
 	description: string;
 	/** The page is loading new numbers. */
@@ -24,12 +26,25 @@ const hiringManagerValue = computed({
 	set: (value: string | null) => (hiringManager.value = value ?? ""),
 });
 const periodOptions = PERIODS.map((item) => ({ label: item.label, value: item.value }));
+
+const phoneActions = computed(() => [
+	{
+		label: "Export",
+		icon: "lucide-download",
+		disabled: !props.canExport,
+		onClick: () => emit("export"),
+	},
+	{ label: "Share", icon: "lucide-share-2", onClick: shareLink },
+]);
 </script>
 
 <template>
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Analytics' }, { label: title }]" />
-		<span class="flex items-center gap-2">
+		<Dropdown v-if="isPhone" :options="phoneActions" align="end">
+			<Button icon="lucide-ellipsis" aria-label="More actions" class="shrink-0" />
+		</Dropdown>
+		<span v-else class="flex shrink-0 items-center gap-2">
 			<Button
 				icon-left="lucide-download"
 				label="Export"
@@ -47,24 +62,28 @@ const periodOptions = PERIODS.map((item) => ({ label: item.label, value: item.va
 			</h1>
 			<p class="truncate text-sm text-ink-gray-5">{{ description }}</p>
 		</div>
-		<div class="flex shrink-0 items-center gap-2">
-			<TabButtons v-model="period" :options="periodOptions" />
-			<div class="w-48">
-				<LinkMultiSelect
-					v-model="department"
-					:doctype="LinkDocType.DEPARTMENT"
-					placeholder="All departments"
-				/>
-			</div>
-			<LinkCombobox
-				:actions="false"
-				v-model="hiringManagerValue"
-				:doctype="LinkDocType.USER"
-				placeholder="All hiring managers"
-				class="w-44"
-				aria-label="Hiring manager"
-				hiring-first
-			/>
+		<div class="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+			<PhoneToolbar :active="Boolean(department.length || hiringManagerValue)">
+				<TabButtons v-model="period" :options="periodOptions" />
+				<template #more>
+					<div class="w-48">
+						<LinkMultiSelect
+							v-model="department"
+							:doctype="LinkDocType.DEPARTMENT"
+							placeholder="All departments"
+						/>
+					</div>
+					<LinkCombobox
+						:actions="false"
+						v-model="hiringManagerValue"
+						:doctype="LinkDocType.USER"
+						placeholder="All hiring managers"
+						class="w-44"
+						aria-label="Hiring manager"
+						hiring-first
+					/>
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 </template>

@@ -9,6 +9,7 @@ import { showError } from "../../../data/notify";
  * The board's "Google Calendar synced 2 min ago" in the Calendar header, for a user
  * with a connected Google Calendar. A click syncs now.
  */
+defineProps<{ /** Only the icon, for a phone's header. */ compact?: boolean }>();
 const emit = defineEmits<{ synced: [] }>();
 
 const google = useGoogle();
@@ -39,7 +40,23 @@ async function sync() {
 
 <template>
 	<Button
-		v-if="calendar?.connected"
+		v-if="calendar?.connected && compact"
+		variant="ghost"
+		:aria-label="label"
+		:title="calendar.pull ? label : 'Turn on Bring Google events in to sync'"
+		:disabled="!calendar.pull || syncing"
+		@click="sync"
+	>
+		<template #icon>
+			<span
+				class="lucide-refresh-cw size-4 text-ink-gray-5"
+				:class="{ 'animate-spin': syncing }"
+				aria-hidden="true"
+			/>
+		</template>
+	</Button>
+	<Button
+		v-else-if="calendar?.connected"
 		variant="ghost"
 		:title="calendar.pull ? 'Sync now' : 'Turn on Bring Google events in to sync'"
 		:disabled="!calendar.pull || syncing"

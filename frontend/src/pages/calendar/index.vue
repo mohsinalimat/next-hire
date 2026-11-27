@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Breadcrumbs, Button, PageHeader, Spinner, TabButtons, toast } from "frappe-ui";
+import {
+	Badge,
+	Breadcrumbs,
+	Button,
+	PageHeader,
+	Popover,
+	Spinner,
+	TabButtons,
+	toast,
+} from "frappe-ui";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import EmptyState from "../../components/state/EmptyState.vue";
@@ -18,6 +27,7 @@ import { boot, canWrite } from "../../data/boot";
 import { DocType } from "../../constants";
 import { longDate, parseDate, plural, siteToday, timeLabel } from "../../data/format";
 import { showError } from "../../data/notify";
+import { isNarrow, isPhone } from "../../data/screen";
 import type { Person } from "../../data/people";
 import {
 	restoreInterview,
@@ -42,8 +52,14 @@ import {
 
 const today = siteToday();
 
-// Every choice lives in the URL, so a view can be shared.
-const view = useQueryState<CalendarView>("view", "week", VIEWS);
+const viewParam = useQueryState<CalendarView | "">("view", "", VIEWS);
+const defaultView = computed<CalendarView>(() => (isPhone.value ? "day" : "week"));
+const view = computed({
+	get: () => viewParam.value || defaultView.value,
+	// A phone writes its view, so a link shows the same view on any screen.
+	set: (value: CalendarView) =>
+		(viewParam.value = !isPhone.value && value === "week" ? "" : value),
+});
 const dateParam = useQueryState("date");
 const day = computed({
 	get: () => (isIsoDay(dateParam.value) ? dateParam.value : today),
@@ -244,6 +260,8 @@ const viewTabs = [
 	{ label: "Agenda", value: "agenda" },
 ];
 
+const filtersOpen = ref(false);
+
 function openDay(iso: string) {
 	day.value = iso;
 	view.value = "day";
@@ -252,7 +270,8 @@ function openDay(iso: string) {
 function openAction(action: Action) {
 	day.value = action.date;
 	selected.value = action.name;
-	if (view.value === "month" || view.value === "agenda") view.value = "week";
+	filtersOpen.value = false;
+	if (view.value === "month" || view.value === "agenda") view.value = defaultView.value;
 }
 
 const draft = ref<{ day: string; start: number | null; duration: number }>({
@@ -287,7 +306,7 @@ watch(selected, (name) => {
 function scheduled(interview: string, date: string) {
 	closeSchedule();
 	day.value = date;
-	if (view.value === "month" || view.value === "agenda") view.value = "week";
+	if (view.value === "month" || view.value === "agenda") view.value = defaultView.value;
 	selected.value = interview;
 	refresh();
 }
@@ -337,10 +356,18 @@ function refresh() {
 <template>
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Calendar', route: { name: 'Calendar' } }]" />
-		<span class="ms-auto flex items-center gap-2">
-			<GoogleSyncStatus @synced="refresh" />
+		<span class="ms-auto flex shrink-0 items-center gap-2">
+			<GoogleSyncStatus :compact="isPhone" @synced="refresh" />
 			<Button
-				v-if="canSchedule"
+				v-if="canSchedule && isPhone"
+				variant="solid"
+				icon="lucide-calendar-plus"
+				aria-label="Schedule interview"
+				:aria-pressed="Boolean(scheduling)"
+				@click="scheduling ? closeSchedule() : openSchedule()"
+			/>
+			<Button
+				v-else-if="canSchedule"
 				variant="solid"
 				icon-left="lucide-calendar-plus"
 				label="Schedule interview"
@@ -353,7 +380,7 @@ function refresh() {
 	<div
 		class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-outline-gray-2 px-5 py-3"
 	>
-		<div class="flex min-w-0 items-center gap-2">
+		<div class="flex min-w-0 items-center gap-2 max-sm:flex-wrap">
 			<Button label="Today" :disabled="day === today" @click="day = today" />
 			<Button
 				variant="ghost"
@@ -367,7 +394,11 @@ function refresh() {
 				aria-label="Next"
 				@click="day = step(view, day, 1)"
 			/>
-			<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
+			<h1
+				class="truncate text-xl font-semibold text-ink-gray-9 max-sm:order-first max-sm:w-full"
+			>
+				{{ title }}
+			</h1>
 			<span class="shrink-0 text-base text-ink-gray-6">{{ subtitle }}</span>
 			<Spinner v-if="events.fetching" class="size-4 text-ink-gray-5" aria-label="Loading" />
 		</div>
@@ -378,8 +409,33 @@ function refresh() {
 				icon
 				placeholder="Search interviews"
 				aria-label="Search interviews"
-				class="w-52"
+				class="w-52 max-sm:w-auto max-sm:flex-1"
 			/>
+			<Popover v-if="isNarrow" v-model:open="filtersOpen" align="end">
+				<template #trigger>
+					<Button icon-left="lucide-list-filter" label="Filters">
+						<template v-if="actions.data?.rows.length" #suffix>
+							<Badge
+								theme="red"
+								:label="String(actions.data.rows.length)"
+								:title="`${actions.data.rows.length} need your action`"
+							/>
+						</template>
+					</Button>
+				</template>
+				<template #default>
+					<CalendarSidebar
+						v-model:day="day"
+						v-model:hidden="hidden"
+						floating
+						:types="types"
+						:actions="actions.data?.rows ?? null"
+						:actions-loading="actions.pending"
+						@update:day="filtersOpen = false"
+						@open-action="openAction"
+					/>
+				</template>
+			</Popover>
 			<Button
 				v-if="view === 'week'"
 				:label="weekends ? 'Hide weekends' : 'Show weekends'"
@@ -395,8 +451,9 @@ function refresh() {
 		</div>
 	</div>
 
-	<div class="flex min-h-0 flex-1">
+	<div class="relative flex min-h-0 flex-1">
 		<CalendarSidebar
+			v-if="!isNarrow"
 			v-model:day="day"
 			v-model:hidden="hidden"
 			:types="types"

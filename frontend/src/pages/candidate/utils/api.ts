@@ -360,6 +360,7 @@ export type Activity = {
 };
 
 export const CANDIDATE_TABS = [
+  "profile",
   "overview",
   "documents",
   "interview",

@@ -14,6 +14,7 @@ import {
 } from "../../../data/candidates";
 import { relativeTime } from "../../../data/format";
 import { useQueryState } from "../../../data/query";
+import { isPhone } from "../../../data/screen";
 
 const job = defineModel<string>("job", { required: true });
 const emit = defineEmits<{ seeAll: [job: string] }>();
@@ -38,7 +39,12 @@ type TopMatches = {
 	rows: TopMatch[];
 };
 
-const hidden = useQueryState<"" | "0">("top", "", ["", "0"]);
+const top = useQueryState<"" | "0" | "1">("top", "", ["", "0", "1"]);
+const hidden = computed(() => top.value === "0" || (isPhone.value && top.value !== "1"));
+function toggle() {
+	if (hidden.value) top.value = isPhone.value ? "1" : "";
+	else top.value = "0";
+}
 const ownJob = useQueryState("top_job");
 const shownJob = computed({
 	get: () => job.value || ownJob.value,
@@ -129,11 +135,7 @@ const sub = computed(() => {
 				:label="`See all ${matches.data.total} ranked`"
 				@click="emit('seeAll', matches.data.job)"
 			/>
-			<Button
-				variant="ghost"
-				:label="hidden ? 'Show' : 'Hide'"
-				@click="hidden = hidden ? '' : '0'"
-			/>
+			<Button variant="ghost" :label="hidden ? 'Show' : 'Hide'" @click="toggle" />
 		</div>
 
 		<div

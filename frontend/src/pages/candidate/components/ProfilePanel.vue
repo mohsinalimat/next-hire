@@ -37,6 +37,8 @@ const props = defineProps<{
 	interviews: Interview[] | null;
 	/** The status being saved, if any. */
 	saving: string | null;
+	/** Below lg the page shows the summary above the tabs and the fields in a Profile tab. */
+	part?: "all" | "summary" | "fields";
 }>();
 const emit = defineEmits<{
 	status: [status: string];
@@ -356,246 +358,259 @@ const othersLabel = computed(() => {
 
 <template>
 	<div class="flex flex-col gap-4 p-4">
-		<div class="flex flex-col items-center gap-1.5 pt-2 text-center">
-			<UserAvatar :label="candidate.applicant_name" size="3xl" />
-			<h1 class="mt-1 text-lg font-medium text-ink-gray-9">
-				{{ candidate.applicant_name }}
-			</h1>
-			<div class="flex flex-wrap items-center justify-center gap-1.5">
-				<StatusBadge :doctype="DocType.JOB_APPLICANT" :status="candidate.status" />
-				<button
-					v-if="others.count"
-					type="button"
-					class="rounded-4 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
-					@click="showOthers = true"
-				>
-					<Badge theme="amber" :label="othersLabel">
-						<template #prefix>
-							<span class="lucide-copy size-3" aria-hidden="true" />
-						</template>
-					</Badge>
-				</button>
-			</div>
-			<p v-if="candidate.stage" class="text-xs text-ink-gray-6">
-				Stage <span class="font-medium text-ink-gray-8">{{ candidate.stage }}</span>
-				<template v-if="daysInStage != null">
-					·
-					<span
-						:class="
-							stageLimit && daysInStage > stageLimit
-								? 'font-medium text-ink-red-7'
-								: ''
-						"
-						>{{ plural(daysInStage, "day")
-						}}<template v-if="stageLimit"> of {{ stageLimit }}</template></span
+		<template v-if="part !== 'fields'">
+			<div class="flex flex-col items-center gap-1.5 pt-2 text-center">
+				<UserAvatar :label="candidate.applicant_name" size="3xl" />
+				<h1 class="mt-1 text-lg font-medium text-ink-gray-9">
+					{{ candidate.applicant_name }}
+				</h1>
+				<div class="flex flex-wrap items-center justify-center gap-1.5">
+					<StatusBadge :doctype="DocType.JOB_APPLICANT" :status="candidate.status" />
+					<button
+						v-if="others.count"
+						type="button"
+						class="rounded-4 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+						@click="showOthers = true"
 					>
-				</template>
-			</p>
-		</div>
-
-		<div v-if="candidate.can_write" class="flex flex-col gap-2">
-			<Dropdown :options="statusOptions" class="w-full">
-				<Button
-					class="w-full"
-					icon-left="lucide-circle-dot"
-					icon-right="lucide-chevron-down"
-					label="Change status"
-					:loading="Boolean(saving)"
-				/>
-			</Dropdown>
-			<Dropdown v-if="hasStages" :options="stageOptions" class="w-full">
-				<Button
-					class="w-full"
-					icon-left="lucide-arrow-right-left"
-					icon-right="lucide-chevron-down"
-					label="Move to stage"
-					:loading="Boolean(saving)"
-				/>
-			</Dropdown>
-			<template v-else>
-				<Button
-					class="w-full"
-					icon-left="lucide-arrow-right-left"
-					label="Move to stage"
-					disabled
-				/>
-				<p class="text-xs text-ink-gray-5">
-					This job has no stages yet.
-					<RouterLink
-						v-if="addStagesRoute"
-						:to="addStagesRoute"
-						class="text-ink-gray-8 underline"
-						>Add stages to the job</RouterLink
-					>
+						<Badge theme="amber" :label="othersLabel">
+							<template #prefix>
+								<span class="lucide-copy size-3" aria-hidden="true" />
+							</template>
+						</Badge>
+					</button>
+				</div>
+				<p v-if="candidate.stage" class="text-xs text-ink-gray-6">
+					Stage <span class="font-medium text-ink-gray-8">{{ candidate.stage }}</span>
+					<template v-if="daysInStage != null">
+						·
+						<span
+							:class="
+								stageLimit && daysInStage > stageLimit
+									? 'font-medium text-ink-red-7'
+									: ''
+							"
+							>{{ plural(daysInStage, "day")
+							}}<template v-if="stageLimit"> of {{ stageLimit }}</template></span
+						>
+					</template>
 				</p>
-			</template>
-			<Button
-				v-if="!isClosed"
-				theme="red"
-				icon-left="lucide-ban"
-				label="Reject"
-				:disabled="Boolean(saving)"
-				@click="emit('status', JobApplicantStatus.REJECTED)"
-			/>
-		</div>
+			</div>
 
-		<div class="grid grid-cols-2 gap-2">
-			<div class="flex flex-col gap-1 rounded-4 border border-outline-gray-1 px-3 py-2.5">
-				<template v-if="candidate.stage && daysInStage != null">
-					<span class="text-sm text-ink-gray-5">Time in stage</span>
-					<span
-						class="text-base font-medium"
-						:class="
-							stageLimit && daysInStage > stageLimit
-								? 'text-ink-red-7'
-								: 'text-ink-gray-9'
-						"
-						>{{ plural(daysInStage, "day")
-						}}<template v-if="stageLimit"> of {{ stageLimit }}</template></span
-					>
-					<span class="truncate text-xs text-ink-gray-5">{{ candidate.stage }}</span>
-					<Progress
-						v-if="stageLimit"
-						class="mt-1.5"
-						:class="stageBarColor"
-						:value="Math.min((daysInStage / stageLimit) * 100, 100)"
-						size="md"
+			<div v-if="candidate.can_write" class="grid grid-cols-2 gap-2 lg:flex lg:flex-col">
+				<Dropdown :options="statusOptions" class="w-full">
+					<Button
+						class="w-full"
+						icon-left="lucide-circle-dot"
+						icon-right="lucide-chevron-down"
+						label="Change status"
+						:loading="Boolean(saving)"
 					/>
-				</template>
+				</Dropdown>
+				<Dropdown v-if="hasStages" :options="stageOptions" class="w-full">
+					<Button
+						class="w-full"
+						icon-left="lucide-arrow-right-left"
+						icon-right="lucide-chevron-down"
+						label="Move to stage"
+						:loading="Boolean(saving)"
+					/>
+				</Dropdown>
 				<template v-else>
-					<span class="text-sm text-ink-gray-5">Time in status</span>
-					<span class="text-base font-medium text-ink-gray-9">{{
-						plural(daysInStatus, "day")
-					}}</span>
-					<span class="truncate text-xs text-ink-gray-5">{{ candidate.status }}</span>
+					<Button
+						class="w-full"
+						icon-left="lucide-arrow-right-left"
+						label="Move to stage"
+						disabled
+					/>
+					<p class="col-span-2 text-xs text-ink-gray-5">
+						This job has no stages yet.
+						<RouterLink
+							v-if="addStagesRoute"
+							:to="addStagesRoute"
+							class="text-ink-gray-8 underline"
+							>Add stages to the job</RouterLink
+						>
+					</p>
 				</template>
-			</div>
-			<div class="flex flex-col gap-1 rounded-4 border border-outline-gray-1 px-3 py-2.5">
-				<span class="text-sm text-ink-gray-5">Next interview</span>
-				<template v-if="next">
-					<span class="text-base font-medium text-ink-gray-9">{{
-						weekdayDate(next.date!)
-					}}</span>
-					<span class="truncate text-xs text-ink-gray-5">{{
-						timeRange(next.from_time, next.to_time) || next.title
-					}}</span>
-				</template>
-				<span v-else class="text-base text-ink-gray-6">None</span>
-			</div>
-		</div>
-
-		<section
-			v-for="(group, index) in [
-				...sections,
-				{ title: 'Campaign', rows: campaign, scroll: false },
-			].filter((group) => group.rows.length)"
-			:key="`${index}-${group.title}`"
-			class="flex flex-col gap-3 border-t border-outline-gray-1 pt-4"
-		>
-			<div class="flex min-h-7 items-center justify-between gap-2">
-				<h2 class="text-base font-medium text-ink-gray-9">{{ group.title }}</h2>
 				<Button
-					v-if="index === 0 && sections.length"
-					variant="ghost"
-					icon="lucide-square-pen"
-					tooltip="Edit fields layout"
-					aria-label="Edit fields layout"
-					@click="showLayout = true"
+					v-if="!isClosed"
+					class="col-span-2"
+					theme="red"
+					icon-left="lucide-ban"
+					label="Reject"
+					:disabled="Boolean(saving)"
+					@click="emit('status', JobApplicantStatus.REJECTED)"
 				/>
 			</div>
-			<component
-				:is="group.scroll ? FadedScroll : 'div'"
-				:class="group.scroll ? 'max-h-72' : ''"
-			>
-				<dl class="grid grid-cols-[8.75rem_minmax(0,1fr)] items-start gap-y-2 text-base">
-					<ProfileField
-						v-for="row in group.rows"
-						:key="row.key ?? row.label"
-						:label="row.label"
-						:display="row.display"
-						:edit="row.edit"
-						:pair="row.pair"
-						:to="row.to"
-						:applicant="candidate.name"
-						@saved="emit('saved')"
-					/>
-				</dl>
-			</component>
-		</section>
-		<div
-			v-if="!sections.length"
-			class="flex items-center justify-between gap-2 border-t border-outline-gray-1 pt-4"
-		>
-			<p class="text-sm text-ink-gray-5">No fields in your side panel.</p>
-			<Button
-				label="Edit fields layout"
-				icon-left="lucide-square-pen"
-				@click="showLayout = true"
-			/>
-		</div>
-		<FieldLayoutDialog v-model:open="showLayout" :values="previewValues" />
 
-		<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">
-			<h2 class="text-base font-medium text-ink-gray-9">Skills and match</h2>
-			<button
-				type="button"
-				class="-mx-2 flex flex-col gap-2.5 rounded-4 px-2 py-2 text-left hover:bg-surface-gray-1 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
-				:aria-label="`Skills and match of ${candidate.applicant_name}: open the details`"
-				@click="showMatch = true"
-			>
-				<span v-if="candidate.match.score != null" class="flex items-center gap-2">
-					<span class="text-lg font-semibold tabular-nums text-ink-gray-9"
-						>{{ Math.round(candidate.match.score) }}%</span
-					>
-					<Badge :theme="level.theme" :label="level.label" />
-					<span
-						class="lucide-chevron-right ml-auto size-4 text-ink-gray-5"
-						aria-hidden="true"
-					/>
-				</span>
-				<span v-if="warnings.length" class="flex flex-wrap gap-1.5">
-					<Badge v-for="label in warnings" :key="label" theme="red" :label="label">
-						<template #prefix>
-							<span class="lucide-triangle-alert size-3" aria-hidden="true" />
-						</template>
-					</Badge>
-				</span>
-				<span v-if="aiReason" class="flex items-start gap-1.5 text-sm text-ink-gray-7">
-					<span
-						class="lucide-sparkles mt-0.5 size-3.5 shrink-0 text-ink-violet-7"
-						aria-hidden="true"
-					/>
-					<span>{{ aiReason }}</span>
-				</span>
-				<span v-if="sidebarSkills.length" class="flex flex-wrap gap-1.5">
-					<Badge
-						v-for="skill in sidebarSkills"
-						:key="skill"
-						:theme="matchedSkills.has(skill.toLowerCase()) ? 'green' : 'gray'"
-						:label="skill"
-					/>
-					<Badge
-						v-if="candidate.skills.length > SKILLS_SHOWN"
-						:label="`+${candidate.skills.length - SKILLS_SHOWN} more`"
-					/>
-				</span>
-				<span v-else class="text-sm text-ink-gray-5">
-					No skills found yet. They come from the resume once it is read.
-				</span>
-				<span class="text-xs text-ink-gray-5">
-					{{
-						candidate.match.score != null
-							? "Green skills are ones the job asks for. See what matched and what is missing."
-							: "See the skills found in the resume."
-					}}
-				</span>
-			</button>
-			<MatchDialog v-model:open="showMatch" :candidate="candidate" />
+			<div class="grid grid-cols-2 gap-2">
+				<div
+					class="flex flex-col gap-1 rounded-4 border border-outline-gray-1 px-3 py-2.5"
+				>
+					<template v-if="candidate.stage && daysInStage != null">
+						<span class="text-sm text-ink-gray-5">Time in stage</span>
+						<span
+							class="text-base font-medium"
+							:class="
+								stageLimit && daysInStage > stageLimit
+									? 'text-ink-red-7'
+									: 'text-ink-gray-9'
+							"
+							>{{ plural(daysInStage, "day")
+							}}<template v-if="stageLimit"> of {{ stageLimit }}</template></span
+						>
+						<span class="truncate text-xs text-ink-gray-5">{{ candidate.stage }}</span>
+						<Progress
+							v-if="stageLimit"
+							class="mt-1.5"
+							:class="stageBarColor"
+							:value="Math.min((daysInStage / stageLimit) * 100, 100)"
+							size="md"
+						/>
+					</template>
+					<template v-else>
+						<span class="text-sm text-ink-gray-5">Time in status</span>
+						<span class="text-base font-medium text-ink-gray-9">{{
+							plural(daysInStatus, "day")
+						}}</span>
+						<span class="truncate text-xs text-ink-gray-5">{{
+							candidate.status
+						}}</span>
+					</template>
+				</div>
+				<div
+					class="flex flex-col gap-1 rounded-4 border border-outline-gray-1 px-3 py-2.5"
+				>
+					<span class="text-sm text-ink-gray-5">Next interview</span>
+					<template v-if="next">
+						<span class="text-base font-medium text-ink-gray-9">{{
+							weekdayDate(next.date!)
+						}}</span>
+						<span class="truncate text-xs text-ink-gray-5">{{
+							timeRange(next.from_time, next.to_time) || next.title
+						}}</span>
+					</template>
+					<span v-else class="text-base text-ink-gray-6">None</span>
+				</div>
+			</div>
 			<OtherApplicationsDialog
 				v-if="others.count"
 				v-model:open="showOthers"
 				:candidate="candidate"
 			/>
-		</section>
+		</template>
+
+		<template v-if="part !== 'summary'">
+			<section
+				v-for="(group, index) in [
+					...sections,
+					{ title: 'Campaign', rows: campaign, scroll: false },
+				].filter((group) => group.rows.length)"
+				:key="`${index}-${group.title}`"
+				class="flex flex-col gap-3 border-t border-outline-gray-1 pt-4"
+			>
+				<div class="flex min-h-7 items-center justify-between gap-2">
+					<h2 class="text-base font-medium text-ink-gray-9">{{ group.title }}</h2>
+					<Button
+						v-if="index === 0 && sections.length"
+						variant="ghost"
+						icon="lucide-square-pen"
+						tooltip="Edit fields layout"
+						aria-label="Edit fields layout"
+						@click="showLayout = true"
+					/>
+				</div>
+				<component
+					:is="group.scroll ? FadedScroll : 'div'"
+					:class="group.scroll ? 'max-h-72' : ''"
+				>
+					<dl
+						class="grid grid-cols-[8.75rem_minmax(0,1fr)] items-start gap-y-2 text-base"
+					>
+						<ProfileField
+							v-for="row in group.rows"
+							:key="row.key ?? row.label"
+							:label="row.label"
+							:display="row.display"
+							:edit="row.edit"
+							:pair="row.pair"
+							:to="row.to"
+							:applicant="candidate.name"
+							@saved="emit('saved')"
+						/>
+					</dl>
+				</component>
+			</section>
+			<div
+				v-if="!sections.length"
+				class="flex items-center justify-between gap-2 border-t border-outline-gray-1 pt-4"
+			>
+				<p class="text-sm text-ink-gray-5">No fields in your side panel.</p>
+				<Button
+					label="Edit fields layout"
+					icon-left="lucide-square-pen"
+					@click="showLayout = true"
+				/>
+			</div>
+			<FieldLayoutDialog v-model:open="showLayout" :values="previewValues" />
+
+			<section class="flex flex-col gap-2 border-t border-outline-gray-1 pt-4">
+				<h2 class="text-base font-medium text-ink-gray-9">Skills and match</h2>
+				<button
+					type="button"
+					class="-mx-2 flex flex-col gap-2.5 rounded-4 px-2 py-2 text-left hover:bg-surface-gray-1 focus-visible:ring-2 focus-visible:ring-outline-gray-3"
+					:aria-label="`Skills and match of ${candidate.applicant_name}: open the details`"
+					@click="showMatch = true"
+				>
+					<span v-if="candidate.match.score != null" class="flex items-center gap-2">
+						<span class="text-lg font-semibold tabular-nums text-ink-gray-9"
+							>{{ Math.round(candidate.match.score) }}%</span
+						>
+						<Badge :theme="level.theme" :label="level.label" />
+						<span
+							class="lucide-chevron-right ml-auto size-4 text-ink-gray-5"
+							aria-hidden="true"
+						/>
+					</span>
+					<span v-if="warnings.length" class="flex flex-wrap gap-1.5">
+						<Badge v-for="label in warnings" :key="label" theme="red" :label="label">
+							<template #prefix>
+								<span class="lucide-triangle-alert size-3" aria-hidden="true" />
+							</template>
+						</Badge>
+					</span>
+					<span v-if="aiReason" class="flex items-start gap-1.5 text-sm text-ink-gray-7">
+						<span
+							class="lucide-sparkles mt-0.5 size-3.5 shrink-0 text-ink-violet-7"
+							aria-hidden="true"
+						/>
+						<span>{{ aiReason }}</span>
+					</span>
+					<span v-if="sidebarSkills.length" class="flex flex-wrap gap-1.5">
+						<Badge
+							v-for="skill in sidebarSkills"
+							:key="skill"
+							:theme="matchedSkills.has(skill.toLowerCase()) ? 'green' : 'gray'"
+							:label="skill"
+						/>
+						<Badge
+							v-if="candidate.skills.length > SKILLS_SHOWN"
+							:label="`+${candidate.skills.length - SKILLS_SHOWN} more`"
+						/>
+					</span>
+					<span v-else class="text-sm text-ink-gray-5">
+						No skills found yet. They come from the resume once it is read.
+					</span>
+					<span class="text-xs text-ink-gray-5">
+						{{
+							candidate.match.score != null
+								? "Green skills are ones the job asks for. See what matched and what is missing."
+								: "See the skills found in the resume."
+						}}
+					</span>
+				</button>
+				<MatchDialog v-model:open="showMatch" :candidate="candidate" />
+			</section>
+		</template>
 	</div>
 </template>

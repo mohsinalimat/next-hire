@@ -225,7 +225,11 @@ function time(value: string): string {
 	<div class="flex flex-col gap-4">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 class="text-lg font-medium text-ink-gray-9">Activity</h2>
-			<TabButtons v-model="category" :options="categoryOptions" />
+			<TabButtons
+				v-model="category"
+				:options="categoryOptions"
+				class="max-sm:max-w-full max-sm:overflow-x-auto"
+			/>
 		</div>
 
 		<div class="flex flex-col gap-4">

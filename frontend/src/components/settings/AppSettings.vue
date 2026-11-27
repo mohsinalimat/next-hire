@@ -2,6 +2,7 @@
 import { computed, watch } from "vue";
 import {
 	Button,
+	Select,
 	SettingsContent,
 	SettingsDialog,
 	SettingsNavGroup,
@@ -44,11 +45,36 @@ watch(
 	},
 	{ immediate: true }
 );
+const phoneTabs = computed(() => {
+	const shown: Record<string, unknown> = {
+		general: workspace,
+		stages: settings.data?.stages,
+		funnel: settings.data?.funnel,
+		scoring: workspace,
+	};
+	return [
+		{ label: "Profile", value: "profile", icon: "lucide-user" },
+		{ label: "Notifications", value: "notifications", icon: "lucide-bell" },
+		{ label: "General", value: "general", icon: "lucide-settings-2" },
+		{ label: "Hiring stages", value: "stages", icon: "lucide-list" },
+		{ label: "Recruitment funnel", value: "funnel", icon: "lucide-filter" },
+		{ label: "Match scoring", value: "scoring", icon: "lucide-sparkles" },
+		{ label: "Integrations", value: "integrations", icon: "lucide-plug" },
+	].filter((option) => !(option.value in shown) || Boolean(shown[option.value]));
+});
 </script>
 
 <template>
 	<SettingsDialog v-model:open="open" v-model:tab="tab" :unmount-on-hide="false">
-		<SettingsSidebar>
+		<div class="shrink-0 border-b border-outline-gray-1 bg-surface-sidebar p-2 sm:hidden">
+			<Select
+				:model-value="tab"
+				:options="phoneTabs"
+				aria-label="Settings page"
+				@update:model-value="(value) => value && (tab = String(value))"
+			/>
+		</div>
+		<SettingsSidebar class="max-sm:hidden">
 			<span class="block px-2 pb-1 pt-1 text-lg-medium text-ink-gray-9" aria-hidden="true">
 				Settings
 			</span>

@@ -49,7 +49,7 @@ How each part is calculated:
 
 ## Frontend
 
-- Every choice is in the URL: `view` (day, week, month, agenda; week by default), `date`, `weekends`, `who` (all, mine), `people`, `hide` (hidden rounds), `q` and `event` (the open interview).
+- Every choice is in the URL: `view` (day, week, month, agenda; week by default, day on a phone, where the chosen view is always written so a link shows it on any screen), `date`, `weekends`, `who` (all, mine), `people`, `hide` (hidden rounds), `q` and `event` (the open interview).
 - The toolbar has Today, Previous and Next, the range title with its interview count, Refresh, search, Show weekends (Week only), the people menu and the view tabs.
 - Day and Week (`WeekView`) show 8 AM to 7 PM. A day heading has the weekday and date (today in red) on the left and the interview count on the right; weekends are shaded. An earlier or later interview stretches the grid. Interviews that overlap share the column width (`placeEvents` in `utils/dates.ts`). An interview without a time shows in the "No time" row. A red line marks the time now on today. A day heading opens that day.
 - Month (`MonthView`) shows whole Monday-first weeks. A day shows 3 interviews and "+N more". The day number and "+N more" open the day.
@@ -72,3 +72,5 @@ How each part is calculated:
 - An interview's round is the job's stage that uses its Interview Type (`round` from `get_events`, `utils.interview_rounds`), else the type. Interview Types are often per job ("QA Engineer | HM Technical Interview"); the round names the same step the same way across jobs, as the board's event types do. The filter, the colors (`data/typeColors.ts`, from the round's name) and the badges use it. Home's schedule bars use the same colors.
 - Schedule interview and the interview side panel are both 384px wide (`w-96`), so switching between them does not move the grid. Names, designations and sublines that do not fit end in an ellipsis and show the whole text in a tooltip (`TruncatedText`, only when cut off).
 - frappe-ui has no calendar component, so the grids are drawn here with frappe-ui tokens and controls.
+- On a phone (below 640px) the header's Schedule interview and Google Calendar sync show only their icons, the range title has its own line, and Week's day headings stack the weekday over the date.
+- Below 1024px the left column is hidden and a Filters button in the toolbar opens the same content in a popover, with the count of Needs your action on it. The side panels cover the calendar at full width.

@@ -461,21 +461,23 @@ async function save() {
 			</p>
 
 			<Tabs v-model="tab" class="flex flex-col">
-				<TabList class="shrink-0">
-					<TabTrigger value="details" label="Details" />
-					<TabTrigger value="description" label="Description" />
-					<TabTrigger v-if="has('custom_nh_stages')" value="stages" label="Stages" />
-					<TabTrigger
-						v-if="has('custom_nh_application_form')"
-						value="application"
-						label="Application form"
-					/>
-					<TabTrigger
-						v-if="has('custom_nh_assignment_required')"
-						value="assignment"
-						label="Assignment"
-					/>
-				</TabList>
+				<div class="shrink-0 max-sm:overflow-x-auto">
+					<TabList class="shrink-0 max-sm:min-w-max">
+						<TabTrigger value="details" label="Details" />
+						<TabTrigger value="description" label="Description" />
+						<TabTrigger v-if="has('custom_nh_stages')" value="stages" label="Stages" />
+						<TabTrigger
+							v-if="has('custom_nh_application_form')"
+							value="application"
+							label="Application form"
+						/>
+						<TabTrigger
+							v-if="has('custom_nh_assignment_required')"
+							value="assignment"
+							label="Assignment"
+						/>
+					</TabList>
+				</div>
 
 				<TabPanel value="details" :class="['flex flex-col gap-4 pt-4', PANEL]">
 					<SettingsField :label="label('job_title')" required>

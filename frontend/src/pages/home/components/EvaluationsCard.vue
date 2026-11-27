@@ -9,6 +9,7 @@ import { type Evaluations } from "../utils/api";
 import { usePagedCall } from "../../../data/paged";
 import { evaluationRoute } from "../utils/routes";
 import { useQueryState } from "../../../data/query";
+import { isPhone } from "../../../data/screen";
 
 type Row = Evaluations["rows"][number];
 
@@ -17,11 +18,11 @@ const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all", 
 	"waiting",
 	"ready",
 ]);
-const tabs = [
+const tabs = computed(() => [
 	{ label: "All", value: "all" },
-	{ label: "Waiting for panel", value: "waiting" },
-	{ label: "Ready to decide", value: "ready" },
-];
+	{ label: isPhone.value ? "Waiting" : "Waiting for panel", value: "waiting" },
+	{ label: isPhone.value ? "Ready" : "Ready to decide", value: "ready" },
+]);
 
 const PAGE = 5;
 const evaluations = usePagedCall<Evaluations>(
@@ -70,31 +71,42 @@ const emptyText = computed(() =>
 					class="flex items-center gap-3 border-b border-outline-gray-1 p-3 last:border-b-0"
 				>
 					<UserAvatar :label="row.applicant_name" size="lg" />
-					<span class="flex min-w-0 grow flex-col gap-1">
-						<span class="truncate text-base font-medium text-ink-gray-9">{{
-							row.applicant_name
-						}}</span>
-						<span class="truncate text-sm text-ink-gray-6">
-							{{ [row.job_title, row.interview_type].filter(Boolean).join(" · ") }}
+					<span
+						class="flex min-w-0 grow flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+					>
+						<span class="flex min-w-0 grow flex-col gap-1">
+							<span class="truncate text-base font-medium text-ink-gray-9">{{
+								row.applicant_name
+							}}</span>
+							<span class="truncate text-sm text-ink-gray-6">
+								{{
+									[row.job_title, row.interview_type].filter(Boolean).join(" · ")
+								}}
+							</span>
+						</span>
+						<span class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+							<span
+								class="flex shrink-0 items-center gap-1.5 sm:w-30"
+								:class="isReady(row) ? 'text-ink-green-7' : 'text-ink-gray-7'"
+							>
+								<span
+									class="lucide-message-square-text size-4"
+									aria-hidden="true"
+								/>
+								{{ row.submitted }}/{{ row.panel }} in
+							</span>
+							<Button
+								v-if="isReady(row)"
+								theme="green"
+								variant="subtle"
+								icon-left="lucide-circle-check"
+								label="Ready to decide"
+								:route="evaluationRoute(row)"
+							/>
+							<Badge v-else-if="!row.panel" label="No panel" />
+							<Badge v-else theme="amber" label="Waiting for panel" />
 						</span>
 					</span>
-					<span
-						class="flex w-30 shrink-0 items-center gap-1.5"
-						:class="isReady(row) ? 'text-ink-green-7' : 'text-ink-gray-7'"
-					>
-						<span class="lucide-message-square-text size-4" aria-hidden="true" />
-						{{ row.submitted }}/{{ row.panel }} in
-					</span>
-					<Button
-						v-if="isReady(row)"
-						theme="green"
-						variant="subtle"
-						icon-left="lucide-circle-check"
-						label="Ready to decide"
-						:route="evaluationRoute(row)"
-					/>
-					<Badge v-else-if="!row.panel" label="No panel" />
-					<Badge v-else theme="amber" label="Waiting for panel" />
 				</div>
 				<Button
 					v-if="evaluations.hasMore"

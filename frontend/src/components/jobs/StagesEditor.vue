@@ -316,6 +316,7 @@ const GRID = computed(() =>
 		: "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_1.75rem]"
 );
 const INDEX = "text-sm tabular-nums text-ink-gray-5";
+const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 </script>
 
 <template>
@@ -450,9 +451,9 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 					/>
 				</span>
 
-				<!-- On a phone this is one cell under the stage; from sm up its cells are columns. -->
 				<span class="col-start-4 flex min-w-0 items-center gap-2 sm:contents">
 					<span role="cell" class="min-w-0 flex-1">
+						<span :class="PHONE_LABEL" class="mb-1 block">Interview</span>
 						<LinkCombobox
 							:model-value="row.interview_type"
 							:doctype="INTERVIEW_TYPE"
@@ -463,7 +464,11 @@ const INDEX = "text-sm tabular-nums text-ink-gray-5";
 							"
 						/>
 					</span>
-					<span role="cell" class="flex w-36 shrink-0 items-center gap-1 sm:w-auto">
+					<span
+						role="cell"
+						class="flex w-36 shrink-0 items-center gap-1 max-sm:flex-wrap sm:w-auto"
+					>
+						<span :class="PHONE_LABEL" class="w-full">Time limit</span>
 						<Select
 							:model-value="limitChoice(row, key)"
 							:options="limitOptions"

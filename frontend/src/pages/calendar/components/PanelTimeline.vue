@@ -5,6 +5,7 @@ import UserAvatar from "../../../components/UserAvatar.vue";
 import TruncatedText from "./TruncatedText.vue";
 import { weekdayDate } from "../../../data/format";
 import type { Person } from "../../../data/people";
+import { isPhone } from "../../../data/screen";
 import { minutes } from "../utils/dates";
 import { useScheduleHours } from "../utils/slots";
 import { useCalendarCall, type Busy } from "../utils/api";
@@ -35,7 +36,11 @@ const hours = useScheduleHours();
 const span = computed(() => hours.value.end - hours.value.start);
 const ticks = computed(() => {
 	const list: number[] = [];
-	for (let hour = Math.ceil(hours.value.start / 60); hour < hours.value.end / 60; hour += 2)
+	for (
+		let hour = Math.ceil(hours.value.start / 60);
+		hour < hours.value.end / 60;
+		hour += isPhone.value ? 4 : 2
+	)
 		list.push(hour);
 	return list;
 });
@@ -73,7 +78,9 @@ const STRIPES =
 
 <template>
 	<div class="flex flex-col gap-2 rounded-4 border border-outline-gray-1 px-3.5 py-3">
-		<div class="grid grid-cols-[170px_minmax(0,1fr)] gap-2.5 text-xs text-ink-gray-5">
+		<div
+			class="grid grid-cols-[170px_minmax(0,1fr)] max-sm:grid-cols-[104px_minmax(0,1fr)] gap-2.5 text-xs text-ink-gray-5"
+		>
 			<span>{{ weekdayDate(day) }} · panel</span>
 			<span class="relative h-3.5">
 				<span
@@ -88,7 +95,7 @@ const STRIPES =
 		<div
 			v-for="row in rows"
 			:key="row.person.user"
-			class="grid grid-cols-[170px_minmax(0,1fr)] items-center gap-2.5"
+			class="grid grid-cols-[170px_minmax(0,1fr)] max-sm:grid-cols-[104px_minmax(0,1fr)] items-center gap-2.5"
 		>
 			<span class="flex min-w-0 items-center gap-1.5">
 				<UserAvatar

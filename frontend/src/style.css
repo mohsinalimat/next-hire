@@ -48,6 +48,22 @@
 	padding-block: 1px;
 }
 
+@media (max-width: 639.98px) {
+	.dialog-content [data-orientation="vertical"]:has(> [role="tablist"]) {
+		width: 100%;
+		height: calc(100dvh - 6rem);
+	}
+	.dialog-content [data-orientation="vertical"]:has(> [role="tablist"]) [role="tabpanel"] {
+		min-width: 0;
+	}
+}
+
+@media (max-width: 639.98px) {
+	.nh-nav-button [data-slot="desktop-shell-content"] > div:first-child > header {
+		padding-inline-start: 2.75rem;
+	}
+}
+
 :root,
 [data-theme="dark"] {
 	--ink-gray-5: var(--ink-gray-6);

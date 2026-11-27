@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DebouncedInput from "../../../components/DebouncedInput.vue";
 import SortControl from "../../../components/SortControl.vue";
+import PhoneToolbar from "../../../components/PhoneToolbar.vue";
 import RefreshButton from "../../../components/RefreshButton.vue";
 import { useSort } from "../../../data/sort";
 import { computed, ref } from "vue";
@@ -85,33 +86,39 @@ function changed() {
 			label="View in Candidates"
 			:route="candidatesRoute"
 		/>
-		<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-			<RefreshButton :refresh="refresh" />
-			<TabButtons v-model="view" :options="views" aria-label="View" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="busy && Boolean(search)"
-				placeholder="Search candidates"
-				class="w-50"
-			/>
-			<Combobox
-				v-model="statusFilter"
-				:options="statusOptions"
-				trigger="button"
-				hide-search
-				class="w-48 shrink-0"
-				aria-label="Status"
-			>
-				<template #item-suffix="{ item }">
-					<span
-						v-if="(item as { count?: number }).count != null"
-						class="ms-auto shrink-0 text-sm tabular-nums text-ink-gray-6"
-						>{{ (item as { count?: number }).count }}</span
-					>
+		<div class="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full">
+			<PhoneToolbar :active="Boolean(status)">
+				<template #start>
+					<RefreshButton :refresh="refresh" />
+					<TabButtons v-model="view" :options="views" aria-label="View" />
 				</template>
-			</Combobox>
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="busy && Boolean(search)"
+					placeholder="Search candidates"
+					class="w-50"
+				/>
+				<template #more>
+					<Combobox
+						v-model="statusFilter"
+						:options="statusOptions"
+						trigger="button"
+						hide-search
+						class="w-48 shrink-0"
+						aria-label="Status"
+					>
+						<template #item-suffix="{ item }">
+							<span
+								v-if="(item as { count?: number }).count != null"
+								class="ms-auto shrink-0 text-sm tabular-nums text-ink-gray-6"
+								>{{ (item as { count?: number }).count }}</span
+							>
+						</template>
+					</Combobox>
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 
