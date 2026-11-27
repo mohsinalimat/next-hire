@@ -58,9 +58,7 @@ const {
 	missing,
 	ready,
 } = useRecordEditor(form);
-// Close drops what was not saved: a new record, or the same one, opens again from the
-// cached form, which would not reset on its own.
-watch(open, (isOpen) => isOpen && reset());
+watch(open, (isOpen) => isOpen && reset(), { immediate: true });
 
 async function setField(fieldname: string, value: unknown) {
 	values.value[fieldname] = value;
@@ -69,8 +67,6 @@ async function setField(fieldname: string, value: unknown) {
 }
 
 useFormScript(() => props.doctype, values);
-
-// An Interview Type with a booking page: warn while its panel and the page's members differ.
 const isInterviewType = computed(() => props.doctype === DocType.INTERVIEW_TYPE);
 const panelUsers = computed(() =>
 	((values.value.interviewers as { user?: string | null }[] | null) ?? [])
@@ -82,8 +78,7 @@ const state = computed<RecordState>(() =>
 	form.data?.docstatus === 1 ? "submitted" : form.data?.docstatus === 2 ? "cancelled" : "draft"
 );
 const isNew = computed(() => current.value === null);
-// One dialog opens one row after another: until the row asked for has loaded, the form
-// still holds the last one, so it shows the spinner instead of the last row's values.
+
 const loading = computed(
 	() => form.pending || Boolean(form.data && (form.data.name ?? null) !== current.value)
 );
@@ -205,7 +200,10 @@ function remove() {
 		<p v-else-if="!form.data" class="py-10 text-center text-p-base text-ink-gray-6">
 			{{ form.error?.message ?? `Could not open the ${label}.` }}
 		</p>
-		<div v-else class="-m-1 flex max-h-[calc(100dvh-16rem)] flex-col overflow-y-auto p-1">
+		<div
+			v-else
+			class="-m-1 flex max-h-[calc(100dvh-16rem)] flex-col overflow-y-auto p-1 max-sm:max-h-[calc(100dvh-23rem)]"
+		>
 			<SettingsField v-if="form.data.needs_name" label="Name" required class="mb-2">
 				<TextInput v-model="newName" :placeholder="`Name of the new ${label}`" />
 			</SettingsField>
@@ -256,7 +254,10 @@ function remove() {
 						:label="`Cancel ${label}`"
 						@click="confirming = 'cancel'"
 					/>
-					<span class="ml-auto text-sm text-ink-gray-5" aria-live="polite">
+					<span
+						class="ml-auto text-sm text-ink-gray-5 max-sm:order-first max-sm:basis-full max-sm:truncate"
+						aria-live="polite"
+					>
 						{{
 							loading
 								? ""
@@ -267,7 +268,12 @@ function remove() {
 								: ""
 						}}
 					</span>
-					<Button label="Close" :disabled="Boolean(busy)" @click="open = false" />
+					<Button
+						label="Close"
+						class="max-sm:ml-auto"
+						:disabled="Boolean(busy)"
+						@click="open = false"
+					/>
 					<Button
 						v-if="
 							loading || (editable && (isNew || changed || !form.data?.can_submit))

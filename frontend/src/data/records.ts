@@ -179,8 +179,13 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   watch(
     () => form.data,
     (next, previous) => {
-      // Another record, or nothing typed yet: start from the new answer.
-      if (!next || !previous || next.name !== previous.name || !changed.value)
+      if (
+        !next ||
+        !previous ||
+        next.name !== previous.name ||
+        !saved.value ||
+        !changed.value
+      )
         return reset();
       values.value = keepEdits(
         cleanRich(values.value),
