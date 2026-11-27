@@ -29,12 +29,10 @@ export type Email = {
   cc: string | null;
   subject: string | null;
   text: string | null;
-  /** The Communication: "Read more" loads it whole (`get_email`). */
   name: string;
-  /** The text is cut. */
-  more: boolean;
   /** A reminder to the panel about one of the candidate's interviews, else null. */
   reminder: "feedback" | "interview" | null;
+  html: string;
 };
 
 /** One email in full, for "Read more". `message` is sanitized HTML. */
@@ -122,8 +120,9 @@ export type Candidate = {
   can_see_salary: boolean;
   /** The salary currency's number format (Frappe's), such as "#,##,###.##". */
   salary_format: string | null;
-  /** Fields this user may edit in the profile panel (`EDITABLE_FIELDS`). */
+  /** Fields this user may edit in the profile panel (`EDITABLE_FIELDS` and the layout's). */
   editable: string[];
+  layout: LayoutSection[];
   /** The candidate's current stage, one of `stages`. */
   stage: string | null;
   stage_since: string | null;
@@ -449,10 +448,35 @@ export const RESULT_THEMES: Record<string, "green" | "red" | "gray"> = {
   Rejected: "red",
 };
 
-/** A profile panel field the user edits in place (`ProfileField`). */
+export type LayoutField = {
+  key: string;
+  label: string;
+  fieldtype: string | null;
+  options?: string | string[] | null;
+  value?: string | number | null;
+};
+export type LayoutSection = { label: string; fields: LayoutField[] };
+
+export type FieldLayout = {
+  sections: { label: string; fields: string[] }[];
+  is_default: boolean;
+  /** The sections a user without a layout sees, for Reset to default. */
+  default_sections: { label: string; fields: string[] }[];
+  fields: { key: string; label: string; fieldtype: string | null }[];
+};
+
 export type FieldEdit = {
   field: string;
-  kind: "text" | "email" | "phone" | "number" | "link";
+  kind:
+    | "text"
+    | "email"
+    | "phone"
+    | "number"
+    | "link"
+    | "select"
+    | "date"
+    | "check"
+    | "textarea";
   value: string | number | null;
   /** For a link: the doctype it picks from, and the label of the current value. */
   doctype?: string;
@@ -465,6 +489,7 @@ export type FieldEdit = {
   unit?: string;
   /** For a number: whole numbers only. */
   integer?: boolean;
+  options?: string[];
   /** Saves the value itself, for a value that is not a field (the owner). */
   save?: (value: string | number | null) => Promise<unknown>;
 };
