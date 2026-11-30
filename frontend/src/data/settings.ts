@@ -25,6 +25,10 @@ export type SettingsValues = {
   interview_day_end: string | null;
   /** Minutes between the start times offered: "15", "30" or "60". */
   slot_interval: string | null;
+  /** The Email Template of the candidate's interview emails; empty sends the built-in one. */
+  candidate_interview_template: string | null;
+  /** The Email Template Resend in Scheduling links sends; empty sends the built-in one. */
+  booking_link_template: string | null;
   /** Entering this Interview Stage starts the job's assignment. */
   assignment_stage: string | null;
   /** The Job Applicant status a candidate gets on entering the assignment stage. */

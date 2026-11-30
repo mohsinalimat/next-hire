@@ -11,9 +11,11 @@ import {
 	toast,
 } from "frappe-ui";
 import DebouncedInput from "../../components/DebouncedInput.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import EmptyState from "../../components/state/EmptyState.vue";
 import AgendaView from "./components/AgendaView.vue";
+import SchedulingLinksDialog from "./components/SchedulingLinksDialog.vue";
 import CalendarSidebar from "./components/CalendarSidebar.vue";
 import EventPanel from "./components/EventPanel.vue";
 import GoogleSyncStatus from "./components/GoogleSyncStatus.vue";
@@ -38,6 +40,9 @@ import {
 	type Busy,
 	type CalendarEvent,
 	type Events,
+	type Tracker,
+	type TrackerGroup,
+	type TrackerRow,
 } from "./utils/api";
 import {
 	AGENDA_DAYS,
@@ -79,11 +84,19 @@ const scheduleApplicant = computed({
 	set: (value: string | null) => (scheduleFor.value = value ?? ""),
 });
 const canSchedule = canWrite(DocType.INTERVIEW);
-// The interviewers picked in Schedule interview. While it is open, the Day and Week
-// grid shows when they and the candidate are busy; the panel hides one.
+const TRACKER_GROUPS: TrackerGroup[] = ["needs_time", "waiting", "declined", "confirmed"];
+const linksGroup = useQueryState<TrackerGroup | "">("links", "", ["", ...TRACKER_GROUPS]);
+const linksOpen = computed({
+	get: () => Boolean(linksGroup.value),
+	set: (value: boolean) => (linksGroup.value = value ? linksGroup.value || "needs_time" : ""),
+});
+const trackerGroup = computed({
+	get: () => linksGroup.value || "needs_time",
+	set: (value: TrackerGroup) => (linksGroup.value = value),
+});
+const tracker = useCalendarCall<Tracker>("get_tracker", undefined, () => linksOpen.value);
+
 const schedulePanel = ref<Person[]>([]);
-// Not in the URL: the panel's interviewers are not either, so after a reload it would
-// name nobody.
 const busyHidden = ref<string[]>([]);
 const CANDIDATE_KEY = "candidate";
 
@@ -262,9 +275,27 @@ const viewTabs = [
 
 const filtersOpen = ref(false);
 
+const toolbarActive = computed(
+	() =>
+		Boolean(people.value.length || hidden.value.length || weekends.value) ||
+		who.value === "mine"
+);
+
 function openDay(iso: string) {
 	day.value = iso;
 	view.value = "day";
+}
+
+function viewTracked(row: TrackerRow) {
+	linksOpen.value = false;
+	if (row.date) day.value = row.date;
+	selected.value = row.name;
+	if (view.value === "month" || view.value === "agenda") view.value = defaultView.value;
+}
+function scheduleTracked(row: TrackerRow) {
+	linksOpen.value = false;
+	openSchedule();
+	scheduleFor.value = row.job_applicant;
 }
 
 function openAction(action: Action) {
@@ -323,7 +354,7 @@ function moved(date: string, before: CalendarEvent, notify: boolean) {
 		},
 	});
 }
-function cancelled(before: CalendarEvent) {
+function cancelled(before: CalendarEvent, emailed: boolean) {
 	selected.value = "";
 	refresh();
 	toast.success("Interview cancelled", {
@@ -332,10 +363,13 @@ function cancelled(before: CalendarEvent) {
 		// Zoom meeting): the candidate books again instead of an Undo.
 		action: before.booked
 			? undefined
-			: { label: "Undo", onClick: () => undo(() => restoreInterview(before), before) },
+			: {
+					label: "Undo",
+					onClick: () => undo(() => restoreInterview(before, emailed), before),
+			  },
 	});
 }
-/** Undo a reschedule or a cancel, then show the interview where it was. */
+
 async function undo(run: () => Promise<unknown>, before: CalendarEvent) {
 	try {
 		await run();
@@ -349,7 +383,7 @@ async function undo(run: () => Promise<unknown>, before: CalendarEvent) {
 }
 
 function refresh() {
-	return Promise.all([events.reload(), actions.reload()]);
+	return Promise.all([events.reload(), actions.reload(), tracker.reload()]);
 }
 </script>
 
@@ -357,7 +391,14 @@ function refresh() {
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Calendar', route: { name: 'Calendar' } }]" />
 		<span class="ms-auto flex shrink-0 items-center gap-2">
-			<GoogleSyncStatus :compact="isPhone" @synced="refresh" />
+			<GoogleSyncStatus :compact="isNarrow" @synced="refresh" />
+			<Button
+				:icon="isNarrow ? 'lucide-link' : undefined"
+				:icon-left="isNarrow ? undefined : 'lucide-link'"
+				:label="isNarrow ? undefined : 'Scheduling links'"
+				aria-label="Scheduling links"
+				@click="linksOpen = true"
+			/>
 			<Button
 				v-if="canSchedule && isPhone"
 				variant="solid"
@@ -402,52 +443,58 @@ function refresh() {
 			<span class="shrink-0 text-base text-ink-gray-6">{{ subtitle }}</span>
 			<Spinner v-if="events.fetching" class="size-4 text-ink-gray-5" aria-label="Loading" />
 		</div>
-		<div class="flex flex-wrap items-center justify-end gap-2">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				placeholder="Search interviews"
-				aria-label="Search interviews"
-				class="w-52 max-sm:w-auto max-sm:flex-1"
-			/>
-			<Popover v-if="isNarrow" v-model:open="filtersOpen" align="end">
-				<template #trigger>
-					<Button icon-left="lucide-list-filter" label="Filters">
-						<template v-if="actions.data?.rows.length" #suffix>
-							<Badge
-								theme="red"
-								:label="String(actions.data.rows.length)"
-								:title="`${actions.data.rows.length} need your action`"
+		<div class="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
+			<PhoneToolbar :active="toolbarActive">
+				<template #start>
+					<RefreshButton :refresh="refresh" />
+					<Popover v-if="isNarrow" v-model:open="filtersOpen" align="end">
+						<template #trigger>
+							<Button icon-left="lucide-list-filter" label="Filters">
+								<template v-if="actions.data?.rows.length" #suffix>
+									<Badge
+										theme="red"
+										:label="String(actions.data.rows.length)"
+										:title="`${actions.data.rows.length} need your action`"
+									/>
+								</template>
+							</Button>
+						</template>
+						<template #default>
+							<CalendarSidebar
+								v-model:day="day"
+								v-model:hidden="hidden"
+								floating
+								:types="types"
+								:actions="actions.data?.rows ?? null"
+								:actions-loading="actions.pending"
+								@update:day="filtersOpen = false"
+								@open-action="openAction"
 							/>
 						</template>
-					</Button>
+					</Popover>
 				</template>
-				<template #default>
-					<CalendarSidebar
-						v-model:day="day"
-						v-model:hidden="hidden"
-						floating
-						:types="types"
-						:actions="actions.data?.rows ?? null"
-						:actions-loading="actions.pending"
-						@update:day="filtersOpen = false"
-						@open-action="openAction"
+				<DebouncedInput
+					v-model="search"
+					icon
+					placeholder="Search interviews"
+					aria-label="Search interviews"
+					class="w-52"
+				/>
+				<template #more>
+					<Button
+						v-if="view === 'week'"
+						:label="weekends ? 'Hide weekends' : 'Show weekends'"
+						@click="weekends = weekends ? '' : '1'"
 					/>
+					<WhoMenu
+						v-model:who="who"
+						v-model:people="people"
+						:options="whoOptions"
+						:counts="whoCounts"
+					/>
+					<TabButtons v-model="view" :options="viewTabs" />
 				</template>
-			</Popover>
-			<Button
-				v-if="view === 'week'"
-				:label="weekends ? 'Hide weekends' : 'Show weekends'"
-				@click="weekends = weekends ? '' : '1'"
-			/>
-			<WhoMenu
-				v-model:who="who"
-				v-model:people="people"
-				:options="whoOptions"
-				:counts="whoCounts"
-			/>
-			<TabButtons v-model="view" :options="viewTabs" />
+			</PhoneToolbar>
 		</div>
 	</div>
 
@@ -535,4 +582,14 @@ function refresh() {
 			@cancelled="cancelled"
 		/>
 	</div>
+
+	<SchedulingLinksDialog
+		v-model:open="linksOpen"
+		v-model:group="trackerGroup"
+		:tracker="tracker.data"
+		:loading="tracker.pending"
+		:can-schedule="canSchedule"
+		@view-event="viewTracked"
+		@schedule="scheduleTracked"
+	/>
 </template>

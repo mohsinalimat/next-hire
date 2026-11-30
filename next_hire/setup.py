@@ -76,6 +76,10 @@ def after_install():
 	make_permissions()
 	make_indexes()
 	store_settings_defaults()
+	# Patches are marked done on install without running: the candidate's emails need this one.
+	from next_hire.patches import set_candidate_email_templates
+
+	set_candidate_email_templates.execute()
 	# An install marks every patch as done without running it, so the jobs a site
 	# already has get their required skills here (the patch does it on existing installs),
 	# and the active candidates of the open jobs are matched against them. The rest wait

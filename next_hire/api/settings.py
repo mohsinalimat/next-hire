@@ -34,6 +34,8 @@ SETTINGS_FIELDS = (
 	"interview_day_end",
 	"slot_interval",
 	"feedback_alerts",
+	"candidate_interview_template",
+	"booking_link_template",
 	"assignment_stage",
 	"assignment_status",
 	"assignment_missed_reason",

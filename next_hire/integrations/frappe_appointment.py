@@ -10,22 +10,30 @@ Next Hire works without it. With it:
 - A slot a candidate books sets the Interview's date and times, and its Event gets the
   stock link to the Interview (`link_booking`), so the Calendar shows it like an
   interview HR scheduled.
-
-Next Hire never writes frappe_appointment's own fields (`custom_meeting_provider`,
-`custom_meet_link`, `custom_meet_data`): they drive its Zoom and Google calls.
+- An interview HR schedules gets its meeting from frappe_appointment: Google Meet
+  through its `custom_meeting_provider` (its Google push adds the Meet), and Zoom
+  through its Zoom helpers with the user's Google Calendar (`create_zoom`). The Zoom
+  meeting is kept in `custom_meet_link` and `custom_meet_data` without the Zoom
+  provider: that provider makes frappe_appointment move and delete the meeting through
+  an Appointment Group, which an interview has not, so Next Hire does it
+  (`move_zoom`, `drop_zoom`).
 """
 
+import json
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 import frappe
-from frappe.utils import get_datetime, get_time, get_url, getdate
+from frappe.utils import get_datetime, get_system_timezone, get_time, get_url, getdate
 
 from next_hire.constants import (
 	APPOINTMENT_GROUP,
 	APPOINTMENT_GROUP_MEMBER,
+	APPOINTMENT_SETTINGS,
+	BOOKING_FIELDS,
 	BOOKING_PAGE_ROUTE,
 	EVENT,
 	FRAPPE_APPOINTMENT,
+	GOOGLE_CALENDAR,
 	INTERVIEW,
 	USER_APPOINTMENT_AVAILABILITY,
 )
@@ -45,6 +53,8 @@ EVENT_FIELDS = (
 LINK_SAVEPOINT = "next_hire_link_booking"
 # Booking pages the Scheduler Link picker lists.
 MAX_BOOKING_PAGES = 200
+# The provider that makes frappe_appointment's Google push add a Meet to the Event.
+GOOGLE_MEET_PROVIDER = "Google Meet"
 
 
 def installed() -> bool:
@@ -143,7 +153,9 @@ def link_booking(doc, method=None) -> None:
 
 	An Interview keeps one Event: an older Event of the Interview (one HR scheduled, or
 	an earlier booking) is deleted, so its invite is cancelled and only the booked time
-	stands.
+	stands. When it was a time HR scheduled, the candidate is emailed that it no longer
+	applies (`interview_email.email_replaced`): they are not a guest on HR's Event, so
+	Google tells them nothing.
 
 	Booking runs as the candidate (Guest), so the Interview is saved without permission
 	checks, as careers' booking webhook did. A failure is rolled back to before this
@@ -155,9 +167,10 @@ def link_booking(doc, method=None) -> None:
 	if not interview or not frappe.db.exists(INTERVIEW, interview):
 		return
 	frappe.db.savepoint(LINK_SAVEPOINT)
+	replaced = []
 	try:
 		if (doc.reference_doctype, doc.reference_docname) != (INTERVIEW, interview):
-			_drop_other_events(interview, doc.name)
+			replaced = _drop_other_events(interview, doc.name)
 			doc.db_set(
 				{"reference_doctype": INTERVIEW, "reference_docname": interview}, update_modified=False
 			)
@@ -166,6 +179,9 @@ def link_booking(doc, method=None) -> None:
 		frappe.db.rollback(save_point=LINK_SAVEPOINT)
 		frappe.clear_last_message()
 		frappe.log_error(f"Next Hire could not link booked Event {doc.name} to Interview {interview}")
+		return
+	for event in replaced:
+		_email_replaced(interview, event)
 
 
 def _booked_interview(event) -> str | None:
@@ -180,15 +196,31 @@ def _booked_interview(event) -> str | None:
 	)
 
 
-def _drop_other_events(interview: str, keep: str) -> None:
+def _drop_other_events(interview: str, keep: str) -> list:
 	"""Delete the Interview's other Events: their invites are cancelled (Frappe, or
-	frappe_appointment for its Zoom meeting), and the booked Event is the one left."""
-	for name in frappe.get_all(
+	frappe_appointment for its Zoom meeting), and the booked Event is the one left.
+	Returns the ones HR scheduled (not booked), with their times."""
+	events = frappe.get_all(
 		EVENT,
 		filters={"reference_doctype": INTERVIEW, "reference_docname": interview, "name": ["!=", keep]},
-		pluck="name",
-	):
-		frappe.delete_doc(EVENT, name, ignore_permissions=True)
+		fields=["name", "starts_on", "ends_on", *BOOKING_FIELDS],
+	)
+	for event in events:
+		frappe.delete_doc(EVENT, event.name, ignore_permissions=True)
+	return [event for event in events if not is_booked(event)]
+
+
+def _email_replaced(interview: str, event) -> None:
+	"""Tell the candidate a time HR scheduled no longer applies. Never fails the booking."""
+	from next_hire import interview_email
+
+	try:
+		interview_email.email_replaced(frappe.get_doc(INTERVIEW, interview), event.starts_on, event.ends_on)
+	except Exception:
+		frappe.clear_last_message()
+		frappe.log_error(
+			f"Next Hire could not email the candidate of Interview {interview} the replaced time"
+		)
 
 
 def _set_interview_time(interview: str, event) -> None:
@@ -264,3 +296,95 @@ def link_existing_bookings() -> int:
 		except Exception:
 			frappe.log_error(f"Next Hire could not link booked Event {event.name} to Interview {interview}")
 	return linked
+
+
+def zoom_ready(calendar: str | None) -> bool:
+	"""frappe_appointment can make a Zoom meeting with this Google Calendar: Zoom is on in
+	its Appointment Settings and the calendar has a Zoom user email."""
+	if not (calendar and installed()):
+		return False
+	if not frappe.db.get_single_value(APPOINTMENT_SETTINGS, "enable_zoom"):
+		return False
+	return bool(frappe.db.get_value(GOOGLE_CALENDAR, calendar, "custom_zoom_user_email"))
+
+
+def create_zoom(event, calendar: str) -> str:
+	"""Make the Event's Zoom meeting with frappe_appointment, keep it on the Event and
+	return its link. The meeting is made before the Event is saved (its link goes in the
+	invite), so a rolled back request deletes it again."""
+	from frappe_appointment.helpers.zoom import create_meeting
+
+	link, data = create_meeting(
+		calendar,
+		event.subject,
+		event.starts_on,
+		_minutes(event),
+		event.description,
+		timezone=get_system_timezone(),
+	)
+	event.custom_meet_link = link
+	event.custom_meet_data = json.dumps(data, indent=4)
+	meeting = data.get("id")
+	frappe.db.after_rollback.add(lambda: _delete_zoom(calendar, meeting))
+	return link
+
+
+def move_zoom(event) -> None:
+	"""Move the Event's Zoom meeting to its time."""
+	from frappe_appointment.helpers.zoom import update_meeting
+
+	update_meeting(
+		event.google_calendar,
+		_zoom_id(event),
+		event.subject,
+		event.starts_on,
+		_minutes(event),
+		event.description,
+		timezone=get_system_timezone(),
+	)
+
+
+def drop_zoom(event, method=None) -> None:
+	"""Take the Zoom meeting Next Hire made off an interview's Event (also the Event hook
+	on delete), and delete it once the change is committed. A booked Event's meeting is
+	frappe_appointment's own."""
+	if event.get("reference_doctype") != INTERVIEW or not has_zoom(event):
+		return
+	if event.get("custom_meeting_provider") == "Zoom" or not event.get("google_calendar"):
+		return
+	calendar, meeting, name = event.google_calendar, _zoom_id(event), event.name
+	event.custom_meet_link = None
+	event.custom_meet_data = None
+	frappe.db.after_commit.add(lambda: _delete_dropped_zoom(name, calendar, meeting))
+
+
+def _delete_dropped_zoom(event: str, calendar: str, meeting) -> None:
+	"""After commit: delete the meeting unless the Event still holds it, which happens when
+	a savepoint undid its delete or change (a rejection whose email failed)."""
+	data = frappe.db.get_value(EVENT, event, "custom_meet_data") if event else None
+	if data and json.loads(data).get("id") == meeting:
+		return
+	_delete_zoom(calendar, meeting)
+
+
+def _delete_zoom(calendar: str, meeting) -> None:
+	"""Delete a Zoom meeting. A failure is logged: the Event change still stands."""
+	from frappe_appointment.helpers.zoom import delete_meeting
+
+	try:
+		delete_meeting(calendar, meeting)
+	except Exception:
+		frappe.log_error(f"Next Hire could not delete Zoom meeting {meeting}")
+
+
+def has_zoom(event) -> bool:
+	"""The Event has a Zoom meeting Next Hire made."""
+	return bool(installed() and not is_booked(event) and event.get("custom_meet_data"))
+
+
+def _zoom_id(event):
+	return json.loads(event.custom_meet_data).get("id")
+
+
+def _minutes(event) -> int:
+	return int((get_datetime(event.ends_on) - get_datetime(event.starts_on)).total_seconds() // 60)

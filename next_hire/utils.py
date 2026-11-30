@@ -11,6 +11,7 @@ from frappe.query_builder.functions import Count
 from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
 
 from next_hire.constants import (
+	BOOKING_FIELDS,
 	COMMENT,
 	COMMUNICATION,
 	CURRENCY,
@@ -534,16 +535,22 @@ def feedback_reminders(interview_names: list[str]) -> dict[tuple[str, str], dict
 
 
 def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
-	"""The (interview, interviewer) pairs who accepted the calendar invite.
+	"""The (interview, interviewer) pairs who accepted the calendar invite."""
+	return {key for key, reply in event_replies(interview_names).items() if reply == EVENT_ATTENDING}
+
+
+def event_replies(interview_names: list[str]) -> dict[tuple[str, str], str]:
+	"""Each (interview, user or email)'s reply to the calendar invite: Yes, No or Maybe.
 
 	Reads the stock Event linked to the interview (`reference_doctype` Interview): its
-	participants marked Attending "Yes", and its owner when the Event's own Attending is
-	"Yes" (Frappe keeps the owner's reply there, not in a participant row). Event and its
-	participants are read without their permissions, the same as `submitted_feedback`:
-	only who accepted is returned, for interviews the user can read.
+	participants' Attending, and its owner's from the Event's own Attending (Frappe keeps
+	the owner's reply there, not in a participant row). A participant with a User is
+	keyed by the user, else by the email. Event and its participants are read without
+	their permissions, the same as `submitted_feedback`: only the replies are returned,
+	for interviews the user can read.
 	"""
 	if not interview_names:
-		return set()
+		return {}
 	rows = frappe.get_all(
 		EVENT,
 		fields=["name", "reference_docname", "owner", "attending"],
@@ -551,12 +558,12 @@ def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
 	)
 	events = {row.name: row.reference_docname for row in rows}
 	if not events:
-		return set()
-	owners = {(row.reference_docname, row.owner) for row in rows if row.attending == EVENT_ATTENDING}
+		return {}
+	replies = {(row.reference_docname, row.owner): row.attending for row in rows if row.attending}
 	participants = frappe.get_all(
 		EVENT_PARTICIPANTS,
-		fields=["parent", "email"],
-		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": EVENT_ATTENDING},
+		fields=["parent", "email", "attending"],
+		filters={"parent": ["in", list(events)], "parenttype": EVENT, "attending": ["is", "set"]},
 	)
 	emails = {row.email for row in participants if row.email}
 	users = (
@@ -568,12 +575,12 @@ def accepted_invites(interview_names: list[str]) -> set[tuple[str, str]]:
 		if emails
 		else {}
 	)
-	return owners | {(events[row.parent], users.get(row.email, row.email)) for row in participants}
+	for row in participants:
+		replies[(events[row.parent], users.get(row.email, row.email))] = row.attending
+	return replies
 
 
 CANDIDATE_REPLIES = {"Yes": "accepted", "No": "declined", "Maybe": "maybe"}
-# frappe_appointment's Event fields that mark a slot the candidate booked.
-BOOKING_FIELDS = ("custom_appointment_group", "custom_user_calendar")
 
 
 def candidate_replies(interview_names: list[str]) -> dict[str, str]:
