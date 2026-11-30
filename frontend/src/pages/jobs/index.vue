@@ -3,7 +3,16 @@ import SortControl from "../../components/SortControl.vue";
 import { useSort, type SortOption } from "../../data/sort";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Badge, Breadcrumbs, Button, Combobox, Dropdown, PageHeader, toast } from "frappe-ui";
+import {
+	Badge,
+	Breadcrumbs,
+	Button,
+	Combobox,
+	Dropdown,
+	PageHeader,
+	toast,
+	Tooltip,
+} from "frappe-ui";
 import TableFooter from "../../components/TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
 import StatusBar from "./components/StatusBar.vue";
@@ -36,6 +45,7 @@ import {
 	type FilterField,
 } from "../../data/filters";
 import { useQueryJson, useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import LinkMultiSelect from "../../components/LinkMultiSelect.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
@@ -43,6 +53,7 @@ import SelectionBar from "../../components/SelectionBar.vue";
 import DeleteDialog from "../../components/DeleteDialog.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import ColumnsMenu from "../../components/ColumnsMenu.vue";
 import LayoutMenu from "../../components/LayoutMenu.vue";
@@ -324,10 +335,18 @@ function actions(job: JobRow) {
 			<span class="text-ink-gray-4" aria-hidden="true">/</span>
 			<LayoutMenu ref="layoutMenu" :layout="layout" />
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex shrink-0 items-center gap-2">
 			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
+			<Tooltip v-if="canCreateJob && isPhone" text="Create job">
+				<Button
+					variant="solid"
+					icon="lucide-plus"
+					aria-label="Create job"
+					@click="createJob"
+				/>
+			</Tooltip>
 			<Button
-				v-if="canCreateJob"
+				v-else-if="canCreateJob"
 				variant="solid"
 				icon-left="lucide-plus"
 				label="Create job"
@@ -355,59 +374,82 @@ function actions(job: JobRow) {
 			</p>
 		</div>
 		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="jobs.fetching && Boolean(search)"
-				placeholder="Search jobs"
-				class="min-w-30 flex-[0_1_13.75rem]"
-			/>
-			<div class="w-44 shrink-0">
-				<LinkMultiSelect
-					v-model="departments"
-					:doctype="LinkDocType.DEPARTMENT"
-					placeholder="All departments"
-				/>
-			</div>
-			<div class="w-44 shrink-0">
-				<LinkMultiSelect
-					v-model="designations"
-					:doctype="LinkDocType.DESIGNATION"
-					placeholder="All designations"
-				/>
-			</div>
-			<Combobox
-				v-model="tab"
-				:options="tabs"
-				trigger="button"
-				hide-search
-				class="w-44 shrink-0"
-				aria-label="Status"
+			<PhoneToolbar
+				:active="
+					Boolean(
+						departments.length ||
+							designations.length ||
+							tab !== 'all' ||
+							complete.length
+					)
+				"
 			>
-				<template #prefix>
-					<span class="size-1.5 rounded-full" :class="DOTS[tab]" aria-hidden="true" />
+				<template #start>
+					<RefreshButton :refresh="refresh" />
 				</template>
-				<template #item-prefix="{ item }">
-					<span
-						class="size-1.5 rounded-full"
-						:class="DOTS[(item as { value: Tab }).value]"
-						aria-hidden="true"
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="jobs.fetching && Boolean(search)"
+					placeholder="Search jobs"
+					class="min-w-30 flex-[0_1_13.75rem]"
+				/>
+				<template #more>
+					<div class="w-44 shrink-0">
+						<LinkMultiSelect
+							v-model="departments"
+							:doctype="LinkDocType.DEPARTMENT"
+							placeholder="All departments"
+						/>
+					</div>
+					<div class="w-44 shrink-0">
+						<LinkMultiSelect
+							v-model="designations"
+							:doctype="LinkDocType.DESIGNATION"
+							placeholder="All designations"
+						/>
+					</div>
+					<Combobox
+						v-model="tab"
+						:options="tabs"
+						trigger="button"
+						hide-search
+						class="w-44 shrink-0"
+						aria-label="Status"
+					>
+						<template #prefix>
+							<span
+								class="size-1.5 rounded-full"
+								:class="DOTS[tab]"
+								aria-hidden="true"
+							/>
+						</template>
+						<template #item-prefix="{ item }">
+							<span
+								class="size-1.5 rounded-full"
+								:class="DOTS[(item as { value: Tab }).value]"
+								aria-hidden="true"
+							/>
+						</template>
+					</Combobox>
+					<FilterMenu
+						v-model="filterRows"
+						:fields="filterFields"
+						:busy="jobs.fetching"
+					/>
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+					<ColumnsMenu
+						v-model="layout.columnKeys"
+						:columns="JOB_COLUMNS"
+						:fixed="JOBS_LAYOUT.fixed"
 					/>
 				</template>
-			</Combobox>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="jobs.fetching" />
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
-			<ColumnsMenu
-				v-model="layout.columnKeys"
-				:columns="JOB_COLUMNS"
-				:fixed="JOBS_LAYOUT.fixed"
-			/>
+			</PhoneToolbar>
 		</div>
 	</div>
 
 	<div
-		class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 text-xs text-ink-gray-5"
+		class="flex shrink-0 max-sm:hidden flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 text-xs text-ink-gray-5"
 	>
 		<span>Applicant status:</span>
 		<span

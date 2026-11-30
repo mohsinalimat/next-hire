@@ -12,13 +12,7 @@ import { copyText } from "../../../data/clipboard";
 import { showError } from "../../../data/notify";
 import { useAddContext } from "../../../data/sourcing";
 
-/**
- * The Add candidate menu (the design's "Add candidate · Menu"). Opened from a job, it
- * offers every flow; without a job (the Candidates page with no job picked), the add
- * dialogs ask for the job, and the flows that need one (talent pool, links,
- * referrals) are left out.
- */
-const props = defineProps<{ job: string | null }>();
+const props = defineProps<{ job: string | null; iconOnly?: boolean }>();
 const emit = defineEmits<{ added: [] }>();
 
 const context = useAddContext(() => props.job);
@@ -103,24 +97,25 @@ const options = computed(() => {
 		...(sharing.length ? [{ group: "Share", hideLabel: true, options: sharing }] : []),
 	];
 });
-
-// A closed job takes no candidates.
 const disabled = computed(() => Boolean(props.job && context.data && !context.data.open));
+
+const button = computed(() =>
+	props.iconOnly
+		? { icon: "lucide-plus", "aria-label": "Add candidate" }
+		: { iconLeft: "lucide-plus", label: "Add candidate" }
+);
 </script>
 
 <template>
-	<!-- A disabled trigger inside the Dropdown still opens the menu, so a closed job
-	     gets the button alone. -->
 	<Button
 		v-if="disabled"
 		variant="solid"
-		icon-left="lucide-plus"
-		label="Add candidate"
+		v-bind="button"
 		disabled
 		title="This job is not open, so it takes no new candidates"
 	/>
 	<Dropdown v-else :options="options" align="end">
-		<Button variant="solid" icon-left="lucide-plus" label="Add candidate" />
+		<Button variant="solid" v-bind="button" />
 	</Dropdown>
 
 	<AddCandidateDialog v-model:open="manualOpen" :job="job" @added="emit('added')" />

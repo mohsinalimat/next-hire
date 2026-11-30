@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Badge, Breadcrumbs, Button, Combobox, PageHeader } from "frappe-ui";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import TableFooter from "../../components/TableFooter.vue";
 import RecordDialog from "../../components/setup/RecordDialog.vue";
@@ -165,24 +166,34 @@ const hasFilters = computed(
 	</PageHeader>
 	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
 		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ DocType.STAFFING_PLAN }}</h1>
-		<div class="flex flex-wrap items-center justify-end gap-2">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="plans.fetching && Boolean(search)"
-				:placeholder="`Search ${DocType.STAFFING_PLAN}`"
-				class="w-56"
-			/>
-			<Combobox
-				v-model="tab"
-				:options="tabs"
-				trigger="button"
-				hide-search
-				class="w-40 shrink-0"
-				aria-label="Status"
-			/>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="plans.fetching" />
+		<div class="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
+			<PhoneToolbar :active="tab !== 'all' || complete.length > 0">
+				<template #start>
+					<RefreshButton :refresh="refresh" />
+				</template>
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="plans.fetching && Boolean(search)"
+					:placeholder="`Search ${DocType.STAFFING_PLAN}`"
+					class="w-56"
+				/>
+				<template #more>
+					<Combobox
+						v-model="tab"
+						:options="tabs"
+						trigger="button"
+						hide-search
+						class="w-40 shrink-0"
+						aria-label="Status"
+					/>
+					<FilterMenu
+						v-model="filterRows"
+						:fields="filterFields"
+						:busy="plans.fetching"
+					/>
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 

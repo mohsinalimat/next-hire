@@ -26,7 +26,10 @@ const current = computed(() => MEETING_TYPES.find((item) => item.value === type.
 </script>
 
 <template>
-	<div v-if="row" class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3">
+	<div
+		v-if="row"
+		class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-3 max-sm:grid-cols-1"
+	>
 		<div class="flex flex-col gap-1.5">
 			<span class="text-sm text-ink-gray-7">Meeting type</span>
 			<Select v-model="selected" :options="options" aria-label="Meeting type">

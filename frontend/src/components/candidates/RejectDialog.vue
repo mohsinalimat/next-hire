@@ -190,7 +190,7 @@ async function reject(sendEmail: boolean) {
 		</DialogBody>
 
 		<template #actions>
-			<div class="flex justify-end gap-2">
+			<div class="flex flex-wrap justify-end gap-2">
 				<Button label="Cancel" :disabled="Boolean(saving)" @click="open = false" />
 				<Button
 					label="Reject only"
@@ -199,6 +199,7 @@ async function reject(sendEmail: boolean) {
 					@click="reject(false)"
 				/>
 				<Button
+					class="max-w-full"
 					variant="solid"
 					theme="red"
 					:label="emailLabel"

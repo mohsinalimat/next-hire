@@ -197,11 +197,10 @@ const durationText = computed({
 </script>
 
 <template>
-	<!-- The Reschedule board: a day strip with the range, then time cards. -->
 	<div v-if="variant === 'modal'" class="flex flex-col gap-5">
 		<div class="flex flex-col gap-2">
-			<div class="flex items-center justify-between gap-2">
-				<span class="flex items-center gap-1.5 text-sm">
+			<div class="flex items-center justify-between gap-2 max-sm:flex-wrap">
+				<span class="flex items-center gap-1.5 whitespace-nowrap text-sm">
 					<span class="text-ink-gray-7">Pick a day</span>
 					<span class="text-ink-gray-5">· {{ rangeText }}</span>
 					<Spinner
@@ -236,7 +235,7 @@ const durationText = computed({
 					</span>
 				</span>
 			</div>
-			<div class="grid grid-cols-6 gap-1.5">
+			<div class="grid grid-cols-6 gap-1.5 max-sm:grid-cols-3">
 				<button
 					v-for="item in days"
 					:key="item.iso"
@@ -270,7 +269,7 @@ const durationText = computed({
 		</div>
 
 		<div class="flex flex-col gap-2">
-			<div class="flex items-center justify-between gap-2">
+			<div class="flex items-center justify-between gap-2 max-sm:flex-wrap">
 				<span class="text-sm text-ink-gray-7">{{
 					showAll
 						? `All start times · ${duration} min`
@@ -286,7 +285,12 @@ const durationText = computed({
 					/>
 				</span>
 			</div>
-			<div class="grid gap-1.5" :class="showAll ? 'grid-cols-6' : 'grid-cols-3'">
+			<div
+				class="grid gap-1.5"
+				:class="
+					showAll ? 'grid-cols-6 max-sm:grid-cols-4' : 'grid-cols-3 max-sm:grid-cols-2'
+				"
+			>
 				<button
 					v-for="slot in shown"
 					:key="slot.start"
@@ -315,11 +319,14 @@ const durationText = computed({
 						aria-hidden="true"
 					/>
 					<span class="flex min-w-0 flex-col gap-px">
-						<span class="whitespace-nowrap text-base font-medium tabular-nums">{{
-							showAll
-								? timeRange(clock(slot.start), null)
-								: timeRange(clock(slot.start), clock(slot.end))
-						}}</span>
+						<span
+							class="whitespace-nowrap text-base font-medium tabular-nums max-sm:whitespace-normal"
+							>{{
+								showAll
+									? timeRange(clock(slot.start), null)
+									: timeRange(clock(slot.start), clock(slot.end))
+							}}</span
+						>
 						<span
 							v-if="!showAll"
 							class="truncate text-xs"

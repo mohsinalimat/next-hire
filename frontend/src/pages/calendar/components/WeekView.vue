@@ -227,7 +227,8 @@ function ghostFor(day: string): { start: number; end: number } | null {
 				v-for="column in columns"
 				:key="column.day"
 				type="button"
-				class="flex items-center gap-1.5 border-s border-outline-gray-1 px-2 pb-1.5 pt-2 text-left hover:bg-surface-gray-1"
+				class="flex min-w-0 items-center gap-1.5 overflow-hidden border-s border-outline-gray-1 px-2 pb-1.5 pt-2 text-left hover:bg-surface-gray-1"
+				:class="days.length > 1 ? 'max-sm:flex-col max-sm:gap-0.5 max-sm:px-0.5' : ''"
 				:aria-label="`Open ${column.date.toLocaleDateString(undefined, {
 					dateStyle: 'full',
 				})}`"
@@ -246,7 +247,11 @@ function ghostFor(day: string): { start: number; end: number } | null {
 				>
 					{{ column.date.getDate() }}
 				</span>
-				<span v-if="column.count" class="ms-auto text-xs tabular-nums text-ink-gray-6">
+				<span
+					v-if="column.count"
+					class="ms-auto text-xs tabular-nums text-ink-gray-6"
+					:class="days.length > 1 ? 'max-sm:hidden' : ''"
+				>
 					{{ column.count }}
 				</span>
 			</button>

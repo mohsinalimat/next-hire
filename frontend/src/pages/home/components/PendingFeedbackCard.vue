@@ -68,11 +68,14 @@ function late(days: number): string {
 							<span class="font-medium">{{ row.interviewer.full_name }}</span>
 							<span class="text-ink-gray-5"> → {{ row.applicant_name }}</span>
 						</span>
-						<span class="truncate text-xs text-ink-gray-5">
-							{{ [row.interview_type, row.job_title].filter(Boolean).join(" · ") }} ·
+						<span class="flex min-w-0 gap-1 text-xs text-ink-gray-5">
+							<span class="truncate">{{
+								[row.interview_type, row.job_title].filter(Boolean).join(" · ")
+							}}</span>
 							<span
+								class="shrink-0"
 								:class="row.days_late > 0 ? 'text-ink-amber-8' : 'text-ink-gray-6'"
-								>{{ late(row.days_late) }}</span
+								>· {{ late(row.days_late) }}</span
 							>
 						</span>
 					</span>

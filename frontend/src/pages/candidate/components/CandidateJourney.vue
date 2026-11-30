@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef, watch } from "vue";
 import { daysAgo, shortDate } from "../../../data/format";
 import type { Journey } from "../utils/api";
 
@@ -9,7 +9,6 @@ const props = defineProps<{
 }>();
 
 const day = computed(() => Math.max(daysAgo(props.applied), 0) + 1);
-/** A connector's color: none at the ends, green up to the furthest step reached, gray after. */
 function line(exists: boolean, reached: boolean): string {
 	if (!exists) return "bg-transparent";
 	return reached ? "bg-surface-green-7" : "bg-surface-gray-3";
@@ -23,6 +22,18 @@ const steps = computed(() =>
 	}))
 );
 const reached = computed(() => props.journey.filter((step) => step.state !== "upcoming").length);
+
+const track = useTemplateRef<HTMLElement>("track");
+watch(
+	track,
+	() => {
+		const box = track.value;
+		const current = box?.querySelector<HTMLElement>("[data-current]");
+		if (!box || !current || box.scrollWidth <= box.clientWidth) return;
+		box.scrollLeft = current.offsetLeft - (box.clientWidth - current.offsetWidth) / 2;
+	},
+	{ flush: "post" }
+);
 </script>
 
 <template>
@@ -38,8 +49,7 @@ const reached = computed(() => props.journey.filter((step) => step.state !== "up
 			</p>
 		</div>
 		<p v-if="!journey.length" class="text-sm text-ink-gray-6">This job has no stages yet.</p>
-		<!-- Only the steps scroll sideways, when there are more than fit. -->
-		<div v-else class="overflow-x-auto pb-1">
+		<div v-else ref="track" class="relative overflow-x-auto pb-1">
 			<ol
 				class="grid min-w-full"
 				:style="{ gridTemplateColumns: `repeat(${steps.length}, minmax(5.25rem, 1fr))` }"
@@ -48,6 +58,7 @@ const reached = computed(() => props.journey.filter((step) => step.state !== "up
 					v-for="step in steps"
 					:key="step.name"
 					class="flex flex-col items-center gap-1.5 text-center"
+					:data-current="step.state === 'current' || undefined"
 				>
 					<span class="flex w-full items-center">
 						<span class="h-0.5 flex-1" :class="step.before" />

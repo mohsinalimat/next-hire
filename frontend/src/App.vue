@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch, type ComponentPublicInstance } from "vue";
 import { useRoute, type RouteLocationNormalizedLoaded } from "vue-router";
-import { DesktopShell, FrappeUIProvider } from "frappe-ui";
+import { Button, DesktopShell, FrappeUIProvider } from "frappe-ui";
 import AppSidebar from "./components/AppSidebar.vue";
 import PageLoading from "./components/PageLoading.vue";
 import RecordDialogHost from "./components/setup/RecordDialogHost.vue";
@@ -10,6 +10,7 @@ import { appError } from "./data/error";
 import ErrorPage from "./pages/ErrorPage.vue";
 import NoAccess from "./pages/NoAccess.vue";
 import { canOpen, routeLoading, router } from "./router";
+import { isPhone, navOpen } from "./data/screen";
 
 const route = useRoute();
 
@@ -47,7 +48,10 @@ function pageKey(current: RouteLocationNormalizedLoaded): string {
 
 <template>
 	<FrappeUIProvider>
-		<div class="h-screen bg-surface-base text-ink-gray-8">
+		<div
+			class="h-screen bg-surface-base text-ink-gray-8"
+			:class="{ 'nh-nav-button': isPhone && showSidebar }"
+		>
 			<a
 				v-if="!appError && ready && hasAppAccess()"
 				:href="`#${MAIN_ID}`"
@@ -62,6 +66,16 @@ function pageKey(current: RouteLocationNormalizedLoaded): string {
 			<DesktopShell v-else ref="shell" :scroll="!routeLoading && !route.meta.fill">
 				<template v-if="showSidebar" #sidebar>
 					<AppSidebar />
+					<Button
+						v-if="isPhone"
+						class="fixed start-2 top-2.5 z-30"
+						variant="ghost"
+						icon="lucide-menu"
+						aria-label="Open menu"
+						data-nav-button
+						:aria-expanded="navOpen"
+						@click="navOpen = true"
+					/>
 				</template>
 				<PageLoading v-if="routeLoading" />
 				<NoAccess

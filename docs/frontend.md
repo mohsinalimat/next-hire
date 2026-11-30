@@ -41,6 +41,21 @@ A route with `meta: { layout: "blank" }` renders without the sidebar. The 404 pa
 
 A route with `meta: { fill: true }` fills the content area and scrolls its own parts. Jobs and Candidates use it (see Tables).
 
+## Small screens
+
+Every page works on a phone (375px) and a tablet (768px). At 768 the sidebar is open, so a page has about 530px. The shell's scroll area hides sideways overflow: content wider than its box is cut off and cannot be reached.
+
+- `data/screen.ts` has `isPhone` (below 640px) and `isNarrow` (below 1024px). Use Tailwind classes (`max-sm:`, `sm:`, `flex-wrap`, `min-w-0`) first, and these refs only when the markup must change.
+- Navigation: on a phone the sidebar is a drawer, not an icon rail, so every page shows its label and section. The menu button sits at the start of the page header (`App.vue`, with room made in `style.css`). The drawer closes on a page change, Escape or a tap beside it (`navOpen` in `data/screen.ts`).
+- List toolbars use `components/PhoneToolbar.vue`. Wider than a phone it renders its slots in place: `#start` (Refresh), the default slot (search), then `#more`. On a phone it shows Refresh, the search and a More options button that opens `#more` in a dialog; a dot on the button shows that a filter is set. Candidates, Jobs, the Job page's Candidates tab, Staffing Plan, the Setup lists and the Analytics filters use it. The Calendar keeps its own Filters popover.
+- On a phone the Jobs status legend and the list footer's page sizes are hidden, Top matches starts folded (`top=1` in the URL shows it), and the number tiles on Home, Dashboard and the Job page sit two to a row.
+- Page header: the action group is `shrink-0`, so the breadcrumb truncates and stays visible. On a narrow screen the header keeps its main buttons and the ... menu, and the other buttons move to the top of the ... menu (Candidate, Job). On a phone a solid main button shows only its icon, with an `aria-label` (Create job, Add candidate, the Setup pages' New, Schedule interview).
+- Rows of tabs or filters that cannot fit scroll sideways (`overflow-x-auto`) or wrap. Put the scroll on a wrapper around a `TabList`, not on the `TabList`: its underline sits 1px below the list and the scroll box would cut it off.
+- Tables scroll sideways inside their card with a minimum width. Every column scrolls, the first one too.
+- Card grids use `minmax(min(<size>, 100%), 1fr)`, so a card is never wider than the page.
+- Side panels (the Calendar's interview panels) cover the calendar below 1024px. Dialogs keep their buttons on screen: button rows wrap, and long forms scroll inside the dialog.
+- The Settings dialog shows its sections as a Select on a phone instead of the side list.
+
 ## Loading states
 
 | When | What shows |

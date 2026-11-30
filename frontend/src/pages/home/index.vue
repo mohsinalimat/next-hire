@@ -60,7 +60,7 @@ const greeting = computed(() => {
 
 		<JobsCard v-if="show.jobs" />
 
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] gap-4">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(20rem,100%),1fr))] gap-4">
 			<ApplicantsCard v-if="show.applicants" />
 			<TasksCard v-if="show.tasks" />
 			<OffersCard v-if="show.offers" />
@@ -68,7 +68,7 @@ const greeting = computed(() => {
 
 		<div
 			v-if="show.interviews"
-			class="grid grid-cols-[repeat(auto-fit,minmax(26.25rem,1fr))] gap-4"
+			class="grid grid-cols-[repeat(auto-fit,minmax(min(26.25rem,100%),1fr))] gap-4"
 		>
 			<PendingFeedbackCard />
 		</div>

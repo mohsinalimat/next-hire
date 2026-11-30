@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import SortControl from "../../components/SortControl.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import { useSort } from "../../data/sort";
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
 import TopMatches from "./components/TopMatches.vue";
@@ -36,6 +37,7 @@ import { DocType } from "../../constants";
 import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -106,6 +108,18 @@ const stages = useCandidatesCall<Stages>(
 );
 // From the job menu's own call: the open job count and the jobs it lists.
 const jobOptions = ref<JobOptions | null>(null);
+// On a phone the job menu waits in the More options dialog, unmounted, so the page
+// makes the same call. The menu then finds it cached.
+const phoneJobOptions = useCandidatesCall<JobOptions>(
+	"get_job_options",
+	() => ({ search: undefined, selected: job.value || undefined }),
+	() => isPhone.value
+);
+watch(
+	() => phoneJobOptions.data,
+	(data) => data && (jobOptions.value = data),
+	{ immediate: true }
+);
 
 const filterFields = computed<FilterField[]>(() => [
 	{
@@ -260,9 +274,14 @@ function refresh() {
 			<span class="text-ink-gray-4" aria-hidden="true">/</span>
 			<LayoutMenu ref="layoutMenu" :layout="layout" />
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex shrink-0 items-center gap-2">
 			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
-			<AddCandidateMenu v-if="canAdd" :job="job || null" @added="refreshAll()" />
+			<AddCandidateMenu
+				v-if="canAdd"
+				:job="job || null"
+				:icon-only="isPhone"
+				@added="refreshAll()"
+			/>
 		</div>
 	</PageHeader>
 
@@ -283,32 +302,36 @@ function refresh() {
 			</p>
 		</div>
 		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="busy && Boolean(search)"
-				placeholder="Search candidates"
-				class="min-w-30 flex-[0_1_13.75rem]"
-			/>
-			<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
-			<Button
-				:theme="overdue ? 'red' : 'gray'"
-				icon-left="lucide-clock"
-				:aria-pressed="Boolean(overdue)"
-				@click="overdue = overdue ? '' : '1'"
-			>
-				Overdue
-			</Button>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
-			<ColumnsMenu
-				v-if="isList"
-				v-model="layout.columnKeys"
-				:columns="CANDIDATE_COLUMNS"
-				:fixed="CANDIDATES_LAYOUT.fixed"
-			/>
-			<TabButtons v-model="view" :options="views" aria-label="View" />
+			<PhoneToolbar :active="Boolean(job || overdue || complete.length)">
+				<template #start><RefreshButton :refresh="refresh" /></template>
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="busy && Boolean(search)"
+					placeholder="Search candidates"
+					class="min-w-30 flex-[0_1_13.75rem]"
+				/>
+				<template #more>
+					<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
+					<Button
+						:theme="overdue ? 'red' : 'gray'"
+						icon-left="lucide-clock"
+						:aria-pressed="Boolean(overdue)"
+						@click="overdue = overdue ? '' : '1'"
+					>
+						Overdue
+					</Button>
+					<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+					<ColumnsMenu
+						v-if="isList"
+						v-model="layout.columnKeys"
+						:columns="CANDIDATE_COLUMNS"
+						:fixed="CANDIDATES_LAYOUT.fixed"
+					/>
+					<TabButtons v-model="view" :options="views" aria-label="View" />
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 

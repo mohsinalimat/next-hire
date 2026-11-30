@@ -110,11 +110,14 @@ async function onHandleKey(event: KeyboardEvent, index: number, key: string) {
 <template>
 	<Popover align="end">
 		<template #trigger>
-			<!-- One button, so the open panel keeps its anchor when the count shows. -->
 			<Button
-				:icon="hidden ? undefined : 'lucide-columns-3-cog'"
-				:icon-left="hidden ? 'lucide-columns-3-cog' : undefined"
-				:label="hidden ? String(hidden) : undefined"
+				icon="lucide-columns-3-cog"
+				class="relative"
+				:class="
+					hidden
+						? 'after:absolute after:end-1 after:top-1 after:size-1.5 after:rounded-full after:bg-surface-blue-7'
+						: ''
+				"
 				tooltip="Columns"
 				:aria-label="hidden ? `Columns, ${hidden} hidden` : 'Columns'"
 			/>

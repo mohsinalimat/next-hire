@@ -324,7 +324,7 @@ const where = computed(() => {
 
 <template>
 	<aside
-		class="flex w-96 shrink-0 flex-col overflow-y-auto border-s border-outline-gray-2 bg-surface-base"
+		class="flex w-96 shrink-0 flex-col overflow-y-auto border-s border-outline-gray-2 bg-surface-base max-lg:absolute max-lg:inset-0 max-lg:z-30 max-lg:w-auto max-lg:border-s-0"
 		aria-label="Interview details"
 	>
 		<div class="flex flex-col gap-3 border-b border-outline-gray-1 p-4">
