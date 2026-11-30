@@ -34,7 +34,7 @@ const total = computed(() => {
 <template>
 	<ListFooter
 		v-model="pageLength"
-		class="shrink-0 border-t border-outline-gray-1 px-5 py-2"
+		class="shrink-0 flex-wrap border-t border-outline-gray-1 px-5 py-2"
 		:options="{ rowCount }"
 	>
 		<template #left>
@@ -48,10 +48,11 @@ const total = computed(() => {
 					}))
 				"
 				aria-label="Rows per load"
+				class="max-sm:hidden"
 			/>
 		</template>
 		<template #right>
-			<div class="flex items-center">
+			<div class="ms-auto flex items-center">
 				<template v-if="hasMore">
 					<Button
 						label="Load More"

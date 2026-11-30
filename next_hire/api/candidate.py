@@ -13,20 +13,27 @@ from html import unescape
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, now_datetime, strip_html
+from frappe.desk.doctype.notification_log.notification_log import (
+	enqueue_create_notification,
+	get_title,
+	get_title_html,
+)
+from frappe.desk.notifications import extract_mentions
+from frappe.utils import cint, flt, get_fullname, now_datetime, strip_html
 from frappe.utils.html_utils import sanitize_html
 
 from next_hire.api.evaluation import evaluation_score, feedback_answers
 from next_hire.constants import (
 	COMMENT,
+	COMMENT_NOTE,
 	COMMUNICATION,
 	CONTACT,
-	CURRENCY,
 	EMAIL_TEMPLATE,
 	EMPLOYEE,
 	EXPECTED_SKILL_SET,
 	FILE,
 	HIRING_MANAGERS_FIELD,
+	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_TYPE,
@@ -36,6 +43,7 @@ from next_hire.constants import (
 	JOB_HIRING_MANAGER,
 	JOB_OFFER,
 	JOB_OPENING,
+	NOTIFICATION_MENTION,
 	SKILL_ASSESSMENT,
 	STAGE_EMAIL_AUTO,
 	STAGE_LOG,
@@ -47,6 +55,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.email import outgoing_accounts, preferred_sender, template_sender
+from next_hire.field_layout import CONTACT_FIELDS, SALARY_FIELDS, editable_in, panel_sections
 from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
 from next_hire.pipeline import email_context, is_assignment_link, job_stages
 from next_hire.resume import applicant_skills
@@ -57,10 +66,12 @@ from next_hire.utils import (
 	accepted_invites,
 	applicant_status_options,
 	candidate_replies,
+	feedback_reminders,
 	first_assignee,
 	interview_ended,
 	interview_panels,
 	interview_rounds,
+	number_format,
 	page_size,
 	round_of,
 	submitted_feedback,
@@ -76,7 +87,6 @@ MAX_OTHER_APPLICATIONS = 20
 MAX_STATUS_CHANGES = 200
 TEXT_LENGTH = 600
 
-# Campaign fields, filled from the careers site's link (`?utm_source=...`) on apply.
 UTM_PARTS = ("source", "medium", "campaign", "term", "content")
 UTM_FIELDS = tuple(f"custom_nh_utm_{part}" for part in UTM_PARTS)
 ASSIGNMENT_FIELDS = ("custom_nh_assignment_deadline", "custom_nh_assignment_link")
@@ -112,6 +122,7 @@ APPLICANT_FIELDS = [
 	"custom_nh_resume_flags",
 	"custom_nh_current_title",
 	"custom_nh_current_company",
+	"custom_nh_notice_period",
 	"custom_nh_previous_application",
 	"custom_nh_rejection_reason",
 	"custom_nh_application_answers",
@@ -120,14 +131,8 @@ APPLICANT_FIELDS = [
 ]
 
 ANSWERS_FIELD = ("custom_nh_application_answers",)
-PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company")
+PROFILE_FIELDS = ("custom_nh_current_title", "custom_nh_current_company", "custom_nh_notice_period")
 
-
-# Sent only to users who may email the candidate. See `get_candidate`.
-CONTACT_FIELDS = ("email_id", "phone_number")
-# The expected salary: sent only to users who may read these fields (their permission
-# level), so a site decides who sees salary in Role Permission Manager, as in Desk.
-SALARY_FIELDS = ("currency", "lower_range", "upper_range")
 # The fields the profile panel edits in place, as Desk's form does. Saved with
 # `frappe.client.set_value`, so Frappe checks the permissions and validates.
 EDITABLE_FIELDS = (
@@ -169,6 +174,7 @@ def get_candidate(name: str) -> dict:
 	history = _status_history(applicant)
 	assignee = first_assignee(applicant._assign)
 	can_write = bool(frappe.has_permission(JOB_APPLICANT, "write", doc=name))
+	layout = panel_sections(name, can_email, can_see_salary, can_write)
 	return {
 		**{
 			field: applicant[field]
@@ -216,9 +222,11 @@ def get_candidate(name: str) -> dict:
 		"offer": _offer(name),
 		"can_create_offer": can_write and bool(frappe.has_permission(JOB_OFFER, "create")),
 		# How the expected salary's currency writes numbers ("#,##,###.##" for INR), as Desk does.
-		"salary_format": _number_format(applicant.currency) if can_see_salary else None,
+		"salary_format": number_format(applicant.currency) if can_see_salary else None,
+		# The user's side panel sections (Candidate Field Layout), each field with its value.
+		"layout": layout,
 		# The fields this user may edit in the profile panel.
-		"editable": _editable_fields(name, can_email),
+		"editable": _editable_fields(name, can_email, editable_in(layout)),
 		# Ask "Send the stage emails?" when moving to a stage with email (Next Hire Settings).
 		"ask_stage_emails": get_settings().stage_email_mode != STAGE_EMAIL_AUTO,
 	}
@@ -421,51 +429,54 @@ def get_activity(name: str, limit: int = 50, kinds: str | list | None = None) ->
 	return {"items": items, "people": user_info(item["by"] for item in items)}
 
 
-@frappe.whitelist(methods=["GET"])
-def get_emails(name: str, limit: int = 20, offset: int = 0) -> dict:
-	"""The candidate's emails, newest first, a page at a time, for the Email tab: who
-	sent each, to and cc (for Reply all), the subject and the text, cut like Activity.
-	Only users who may email the candidate read them."""
-	_check_applicant(name)
-	if not _can_email(name):
-		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
-	limit = page_size(limit, MAX_ACTIVITY)
-	rows = _emails(name, limit + 1, cint(offset))
-	return {
-		"rows": rows[:limit],
-		"has_more": len(rows) > limit,
-		"people": user_info(row["by"] for row in rows[:limit]),
-	}
+@frappe.whitelist(methods=["POST"])
+def update_note(name: str, content: str) -> None:
+	"""Change the user's own note. The people tagged by the edit are notified."""
+	note = _note(name)
+	doc = frappe.get_doc(COMMENT, note.name)
+	before = set(extract_mentions(doc.content or ""))
+	doc.content = content
+	doc.save(ignore_permissions=True)
+	added = [user for user in dict.fromkeys(extract_mentions(doc.content or "")) if user not in before]
+	if added:
+		_notify_mentions(doc, added)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_note(name: str) -> None:
+	"""Delete the user's own note (a System Manager deletes anyone's)."""
+	note = _note(name, deleting=True)
+	frappe.delete_doc(COMMENT, note.name, ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["GET"])
 def get_email(name: str, communication: str) -> dict:
-	"""One email of the candidate in full, for "Read more" in Activity. The same
-	checks as the Activity list: the candidate can be read and emailed, and the email is
-	linked to them. The content is shown as HTML, so it is sanitized."""
+	"""One email of the candidate in full, for "Read more" in Activity and a reminder's
+	"Reminded" link. The same checks as the Activity list: the candidate can be read and
+	emailed, and the email is one of `_email_references`. The content is shown as HTML,
+	so it is sanitized."""
 	_check_applicant(name)
 	if not _can_email(name):
 		frappe.throw(_("Not permitted to read the emails of {0}").format(name), frappe.PermissionError)
-	row = frappe.db.get_value(
-		COMMUNICATION,
-		{
-			"name": communication,
-			"reference_doctype": JOB_APPLICANT,
-			"reference_name": name,
-			"communication_type": "Communication",
-		},
-		[
-			"communication_date",
-			"creation",
-			"sent_or_received",
-			"sender",
-			"sender_full_name",
-			"recipients",
-			"subject",
-			"content",
-		],
-		as_dict=True,
-	)
+	row = None
+	for reference in _email_references(name):
+		row = frappe.db.get_value(
+			COMMUNICATION,
+			{"name": communication, "communication_type": "Communication", **reference},
+			[
+				"communication_date",
+				"creation",
+				"sent_or_received",
+				"sender",
+				"sender_full_name",
+				"recipients",
+				"subject",
+				"content",
+			],
+			as_dict=True,
+		)
+		if row:
+			break
 	if not row:
 		frappe.throw(_("Email {0} not found").format(communication), frappe.DoesNotExistError)
 	return {
@@ -669,25 +680,19 @@ def _can_read_fields(fieldnames: tuple[str, ...]) -> bool:
 	)
 
 
-def _number_format(currency: str | None) -> str:
-	"""The currency's number format (Currency `number_format`), else the site's."""
-	return (currency and frappe.db.get_value(CURRENCY, currency, "number_format")) or (
-		frappe.db.get_default("number_format") or "#,###.##"
-	)
-
-
-def _editable_fields(name: str, can_email: bool) -> list[str]:
-	"""EDITABLE_FIELDS the user may change: write on the candidate, and each field's
-	permission level for write, as Desk allows. Contact details only for users who see them.
-	A Link field also needs select on the doctype it links to, or its picker has nothing
-	to offer (an Interviewer cannot read Job Applicant Source in stock HRMS)."""
+def _editable_fields(name: str, can_email: bool, extra: list[str] | tuple = ()) -> list[str]:
+	"""EDITABLE_FIELDS and `extra` (the side panel's fields) the user may change: write
+	on the candidate, and each field's permission level for write, as Desk allows.
+	Contact details only for users who see them. A Link field also needs select on the
+	doctype it links to, or its picker has nothing to offer (an Interviewer cannot read
+	Job Applicant Source in stock HRMS)."""
 	if not frappe.has_permission(JOB_APPLICANT, "write", doc=name):
 		return []
 	meta = frappe.get_meta(JOB_APPLICANT)
 	levels = meta.get_permlevel_access("write")
 	return [
 		fieldname
-		for fieldname in EDITABLE_FIELDS
+		for fieldname in dict.fromkeys((*EDITABLE_FIELDS, *extra))
 		if (df := meta.get_field(fieldname))
 		and df.permlevel in levels
 		and not df.read_only
@@ -859,6 +864,16 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 			order_by="changed_on asc",
 		)
 	}
+	return journey_steps(applicant, stages, entered)
+
+
+def journey_steps(applicant: frappe._dict, stages: list[str], entered: dict) -> list[dict]:
+	"""The journey from loaded data: the job's stages in order, and when the candidate
+	last entered each (`to_stage` -> `changed_on`). The Notifications sheet loads these
+	for many candidates at once."""
+	if not stages:
+		return []
+	entered = dict(entered)
 	current = applicant.custom_nh_stage
 	if current and applicant.custom_nh_stage_since:
 		entered[current] = applicant.custom_nh_stage_since
@@ -873,9 +888,12 @@ def _journey(applicant: frappe._dict) -> list[dict]:
 	]
 
 
-def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:
-	"""Emails linked to the candidate. Reads Communication like the Desk form timeline
-	(`get_communication_data`); the applicant was checked."""
+def _emails(name: str, limit: int) -> list[dict]:
+	"""Emails linked to the candidate, and the ones sent about their interviews (the
+	feedback and interview reminders), marked with `reminder`. Reads Communication like
+	the Desk form timeline (`get_communication_data`); the applicant was checked."""
+	rows = [row for reference in _email_references(name) for row in _communications(reference, limit)]
+	reminders = _reminder_templates()
 	return [
 		{
 			"kind": "email",
@@ -887,50 +905,163 @@ def _emails(name: str, limit: int, offset: int = 0) -> list[dict]:
 			"recipients": row.recipients,
 			"cc": row.cc,
 			"subject": row.subject,
+			# The start of the text, for the closed email's line.
 			"text": _text(row.content),
-			# The text above is cut: "Read more" loads the whole email (`get_email`).
 			"name": row.name,
-			"more": _is_cut(row.content),
+			# The email as sent, sanitized: the Activity tab shows it in a sandboxed frame.
+			"html": sanitize_html(row.content or ""),
+			"reminder": reminders.get(row.email_template)
+			if row.reference_doctype == INTERVIEW and row.email_template
+			else None,
 		}
-		for row in frappe.get_all(
-			COMMUNICATION,
-			fields=[
-				"name",
-				"communication_date",
-				"creation",
-				"owner",
-				"sent_or_received",
-				"sender",
-				"sender_full_name",
-				"recipients",
-				"cc",
-				"subject",
-				"content",
-			],
-			filters={
-				"reference_doctype": JOB_APPLICANT,
-				"reference_name": name,
-				"communication_type": "Communication",
-			},
-			order_by="communication_date desc",
-			limit=limit,
-			start=offset,
-		)
+		for row in rows
 	]
 
 
+def _communications(filters: dict, limit: int) -> list[frappe._dict]:
+	return frappe.get_all(
+		COMMUNICATION,
+		fields=[
+			"name",
+			"communication_date",
+			"creation",
+			"owner",
+			"sent_or_received",
+			"sender",
+			"sender_full_name",
+			"recipients",
+			"cc",
+			"subject",
+			"content",
+			"reference_doctype",
+			"email_template",
+		],
+		filters={**filters, "communication_type": "Communication"},
+		order_by="communication_date desc",
+		limit=limit,
+	)
+
+
+def _email_references(name: str) -> list[dict]:
+	"""What the candidate's emails are linked to, as Communication filters: the applicant,
+	and their interviews the user may read. Activity lists these emails and `get_email`
+	opens only these."""
+	references = [{"reference_doctype": JOB_APPLICANT, "reference_name": name}]
+	interviews = _interview_names(name)
+	if interviews:
+		references.append({"reference_doctype": INTERVIEW, "reference_name": ["in", interviews]})
+	return references
+
+
+def _interview_names(name: str) -> list[str]:
+	"""The candidate's interviews the user may read, cancelled ones too: their emails
+	were sent all the same."""
+	if not frappe.has_permission(INTERVIEW, "read"):
+		return []
+	return frappe.get_list(
+		INTERVIEW,
+		filters={"job_applicant": name},
+		pluck="name",
+		limit=MAX_INTERVIEWS,
+		order_by="creation desc",
+	)
+
+
+def _reminder_templates() -> dict[str, str]:
+	"""HR Settings' reminder templates, to the kind of reminder each sends."""
+	settings = frappe.db.get_value(
+		HR_SETTINGS,
+		None,
+		["feedback_reminder_notification_template", "interview_reminder_template"],
+		as_dict=True,
+	)
+	if not settings:
+		return {}
+	templates = {settings.interview_reminder_template: "interview"}
+	templates[settings.feedback_reminder_notification_template] = "feedback"
+	return {template: kind for template, kind in templates.items() if template}
+
+
 def _notes(name: str, limit: int) -> list[dict]:
-	"""Comments on the candidate. Read like the Desk form timeline (`get_comments`)."""
+	"""Comments on the candidate. Read like the Desk form timeline (`get_comments`).
+	`html` keeps the @mentions. It is sanitized again here, JSON-looking text too, since
+	the page shows it as HTML and a row may not have gone through Comment's `validate`."""
 	return [
-		{"kind": "note", "on": row.creation, "by": row.owner, "text": _text(row.content)}
+		{
+			"kind": "note",
+			"name": row.name,
+			"on": row.creation,
+			"by": row.owner,
+			"text": _text(row.content),
+			"html": sanitize_html(row.content or "", always_sanitize=True),
+			"edited": row.modified > row.creation,
+			"can_edit": _may_change_note(row.owner),
+			"can_delete": _may_change_note(row.owner, deleting=True),
+		}
 		for row in frappe.get_all(
 			COMMENT,
-			fields=["creation", "owner", "content"],
-			filters={"reference_doctype": JOB_APPLICANT, "reference_name": name, "comment_type": "Comment"},
+			fields=["name", "creation", "modified", "owner", "content"],
+			filters={
+				"reference_doctype": JOB_APPLICANT,
+				"reference_name": name,
+				"comment_type": COMMENT_NOTE,
+			},
 			order_by="creation desc",
 			limit=limit,
 		)
 	]
+
+
+def _may_change_note(owner: str, deleting: bool = False) -> bool:
+	"""Only the writer edits a note, as Desk's `update_comment`. The writer or a System
+	Manager deletes it, as the Desk timeline offers."""
+	user = frappe.session.user
+	if user in (owner, "Administrator"):
+		return True
+	return deleting and SYSTEM_MANAGER in frappe.get_roles(user)
+
+
+def _note(name: str, deleting: bool = False):
+	"""A note on a candidate the user can read, that the user may change."""
+	note = frappe.db.get_value(
+		COMMENT, name, ["name", "comment_type", "reference_doctype", "reference_name", "owner"], as_dict=True
+	)
+	if not note or note.comment_type != COMMENT_NOTE or note.reference_doctype != JOB_APPLICANT:
+		frappe.throw(_("Note {0} not found").format(name), frappe.DoesNotExistError)
+	_check_applicant(note.reference_name)
+	if not _may_change_note(note.owner, deleting):
+		frappe.throw(_("Only the person who wrote a note can change it"), frappe.PermissionError)
+	return note
+
+
+def _notify_mentions(note, users: list[str]) -> None:
+	"""Frappe's mention notification (`notify_mentions`) for the users added by an edit
+	only: the ones tagged before were notified when the note was saved."""
+	recipients = frappe.get_all(
+		USER,
+		filters={"name": ["in", users], "enabled": 1, "user_type": SYSTEM_USER, "allowed_in_mentions": 1},
+		pluck="email",
+	)
+	if not recipients:
+		return
+	title = get_title(note.reference_doctype, note.reference_name)
+	enqueue_create_notification(
+		recipients,
+		{
+			"type": NOTIFICATION_MENTION,
+			"document_type": note.reference_doctype,
+			"document_name": note.reference_name,
+			"source_doctype": COMMENT,
+			"source_name": note.name,
+			"subject": _("{0} mentioned you in a comment in {1} {2}").format(
+				frappe.bold(get_fullname(frappe.session.user)),
+				frappe.bold(note.reference_doctype),
+				get_title_html(title),
+			),
+			"from_user": frappe.session.user,
+			"email_content": note.content,
+		},
+	)
 
 
 def _interview_activity(name: str, limit: int) -> list[dict]:
@@ -1012,6 +1143,8 @@ def _interviews(name: str) -> list[dict]:
 	accepted = accepted_invites(names)
 	replies = candidate_replies(names)
 	feedback = _feedback(names)
+	reminders = feedback_reminders(names)
+	can_email = _can_email(name)
 	people = user_info(
 		[user for panel in panels.values() for user in panel]
 		+ [row["interviewer"] for rows in feedback.values() for row in rows]
@@ -1066,6 +1199,7 @@ def _interviews(name: str) -> list[dict]:
 						**_person(people, user),
 						"submitted": (row.name, user) in submitted,
 						"accepted": (row.name, user) in accepted,
+						"reminders": _reminders(reminders.get((row.name, user)), can_email),
 					}
 					for user in panel
 				],
@@ -1076,6 +1210,14 @@ def _interviews(name: str) -> list[dict]:
 			}
 		)
 	return rows
+
+
+def _reminders(sent: dict | None, can_email: bool) -> dict | None:
+	"""The feedback reminders a panel member got. The email opens only for users who
+	may read the candidate's emails (`get_email`)."""
+	if not sent:
+		return None
+	return {**sent, "email": sent["email"] if can_email else None}
 
 
 def _feedback(interview_names: list[str]) -> dict[str, list[dict]]:
@@ -1196,10 +1338,6 @@ def _text(html: str | None) -> str | None:
 	if len(text) > TEXT_LENGTH:
 		text = text[: TEXT_LENGTH - 1] + "…"
 	return text or None
-
-
-def _is_cut(html: str | None) -> bool:
-	return len(_plain(html)) > TEXT_LENGTH
 
 
 def _plain(html: str | None) -> str:

@@ -542,7 +542,7 @@ async function save() {
 				<div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2 gap-y-3">
 					<SettingsField
 						label="Feedback reminder template"
-						description="Rendered with the Interview. Required for the feedback reminder. Remind (on Home, the candidate and the Calendar) emails it too."
+						description="Required for the feedback reminder. Remind (on Home, the candidate and the Calendar) emails it too. It can use the Interview's fields and {{ applicant_name }}, {{ job_title }}, {{ interview_date }}, {{ candidate_url }} and {{ feedback_url }}, which opens the Evaluate form."
 					>
 						<LinkCombobox
 							v-model="form.feedback_template"

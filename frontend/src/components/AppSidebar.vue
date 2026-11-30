@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import {
+	Badge,
 	KeyboardShortcut,
 	ScrollArea,
 	Sidebar,
@@ -14,6 +15,7 @@ import {
 import AppMenu from "./AppMenu.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import SearchPalette from "./SearchPalette.vue";
+import NotificationsSheet from "./NotificationsSheet.vue";
 import AppSettings from "./settings/AppSettings.vue";
 import { DESK_ROUTE, LOGIN_ROUTE } from "../constants";
 import { boot } from "../data/boot";
@@ -21,6 +23,8 @@ import { useRoute, useRouter } from "vue-router";
 import { navRoutes } from "../router";
 import { openSettings, settingsOpen } from "../data/settingsDialog";
 import { googleResult, type GoogleResult } from "../data/integrations";
+import { startUnreadPolling, unreadCount } from "../data/notifications";
+import { isPhone, navOpen } from "../data/screen";
 
 const { resolvedColorScheme, toggleColorScheme } = useColorScheme();
 
@@ -154,9 +158,31 @@ function isCollapsed(label: string): boolean {
 	return Boolean(collapsed.value[label]);
 }
 
-function comingSoon(feature: string) {
-	toast.info(`${feature} is coming soon.`);
+const notificationsOpen = ref(false);
+const sidebar = ref<{ $el: HTMLElement } | null>(null);
+const sheetLeft = ref(0);
+function toggleNotifications() {
+	if (isPhone.value) navOpen.value = false;
+	sheetLeft.value = isPhone.value ? 0 : sidebar.value?.$el.getBoundingClientRect().right ?? 0;
+	notificationsOpen.value = !notificationsOpen.value;
 }
+
+const drawer = ref<HTMLElement | null>(null);
+watch(
+	() => route.fullPath,
+	() => (navOpen.value = false)
+);
+watch(isPhone, (phone) => !phone && (navOpen.value = false));
+// The page behind is inert while the drawer is open, so Tab stays in the drawer.
+watch(navOpen, (open) => {
+	document.getElementById("main-content")?.toggleAttribute("inert", open);
+	if (open) setTimeout(() => drawer.value?.focus());
+	else if (isPhone.value) document.querySelector<HTMLElement>("[data-nav-button]")?.focus();
+});
+function closeOnLink(event: MouseEvent) {
+	if ((event.target as HTMLElement).closest("a")) navOpen.value = false;
+}
+startUnreadPolling();
 
 async function logout() {
 	await call("logout");
@@ -165,59 +191,100 @@ async function logout() {
 </script>
 
 <template>
-	<Sidebar class="border-e border-outline-gray-1">
-		<div class="flex h-full flex-col p-2">
-			<AppMenu :user-name="boot.fullName" :options="menuItems" />
+	<div
+		v-if="isPhone && navOpen"
+		class="fixed inset-0 z-40 bg-black/40"
+		aria-hidden="true"
+		@click="navOpen = false"
+	/>
+	<div
+		ref="drawer"
+		:class="
+			isPhone
+				? [
+						'fixed inset-y-0 start-0 z-50 shadow-xl transition-transform duration-200 focus:outline-none',
+						navOpen ? 'translate-x-0' : 'invisible -translate-x-full',
+				  ]
+				: 'contents'
+		"
+		:role="isPhone ? 'dialog' : undefined"
+		:aria-modal="isPhone ? 'true' : undefined"
+		:aria-label="isPhone ? 'Menu' : undefined"
+		:tabindex="isPhone ? -1 : undefined"
+		@keydown.esc="navOpen = false"
+		@click="isPhone && closeOnLink($event)"
+	>
+		<Sidebar
+			ref="sidebar"
+			v-bind="isPhone ? { collapsed: false } : {}"
+			class="border-e border-outline-gray-1"
+		>
+			<div class="flex h-full flex-col p-2">
+				<AppMenu :user-name="boot.fullName" :options="menuItems" />
 
-			<ScrollArea class="-mx-2 mt-2 min-h-0 flex-1" viewport-class="px-2">
-				<div class="flex flex-col gap-0.5">
-					<SidebarItem
-						label="Search"
-						icon="lucide-search"
-						data-search-trigger
-						@click="openSearch"
-					>
-						<template #suffix>
-							<KeyboardShortcut combo="Mod+K" class="me-2 text-ink-gray-5" />
-						</template>
-					</SidebarItem>
-					<SidebarItem
-						label="Notifications"
-						icon="lucide-bell"
-						@click="comingSoon('Notifications')"
-					/>
+				<ScrollArea class="-mx-2 mt-2 min-h-0 flex-1" viewport-class="px-2">
+					<div class="flex flex-col gap-0.5">
+						<SidebarItem
+							label="Search"
+							icon="lucide-search"
+							data-search-trigger
+							@click="openSearch"
+						>
+							<template #suffix>
+								<KeyboardShortcut combo="Mod+K" class="me-2 text-ink-gray-5" />
+							</template>
+						</SidebarItem>
+						<SidebarItem
+							label="Notifications"
+							icon="lucide-bell"
+							:active="notificationsOpen"
+							@click="toggleNotifications"
+						>
+							<template v-if="unreadCount" #suffix>
+								<Badge
+									class="me-1"
+									theme="blue"
+									:label="unreadCount > 99 ? '99+' : String(unreadCount)"
+									:aria-label="`${unreadCount} unread`"
+								/>
+							</template>
+						</SidebarItem>
+					</div>
+
+					<div class="mt-4 flex flex-col gap-0.5">
+						<SidebarItem
+							v-for="item in mainItems"
+							:key="item.name"
+							:label="item.label"
+							:icon="item.icon"
+							:route="item.route"
+							:active="isActive(item)"
+						/>
+					</div>
+
+					<div class="mt-0.5 flex flex-col gap-0.5">
+						<SidebarGroup
+							v-for="section in sections"
+							:key="section.label"
+							:label="section.label"
+							:icon="SECTION_ICONS[section.label] ?? 'lucide-folder'"
+							:items="
+								section.items.map((item) => ({ ...item, active: isActive(item) }))
+							"
+							:collapsed="isCollapsed(section.label)"
+							@update:collapsed="(value: boolean) => setCollapsed(section.label, value)"
+						/>
+					</div>
+				</ScrollArea>
+
+				<div v-if="!isPhone" class="mt-auto flex flex-col gap-2">
+					<SidebarCollapseToggle />
 				</div>
-
-				<div class="mt-4 flex flex-col gap-0.5">
-					<SidebarItem
-						v-for="item in mainItems"
-						:key="item.name"
-						:label="item.label"
-						:icon="item.icon"
-						:route="item.route"
-						:active="isActive(item)"
-					/>
-				</div>
-
-				<div class="mt-0.5 flex flex-col gap-0.5">
-					<SidebarGroup
-						v-for="section in sections"
-						:key="section.label"
-						:label="section.label"
-						:icon="SECTION_ICONS[section.label] ?? 'lucide-folder'"
-						:items="section.items.map((item) => ({ ...item, active: isActive(item) }))"
-						:collapsed="isCollapsed(section.label)"
-						@update:collapsed="(value: boolean) => setCollapsed(section.label, value)"
-					/>
-				</div>
-			</ScrollArea>
-
-			<div class="mt-auto flex flex-col gap-2">
-				<SidebarCollapseToggle />
 			</div>
-		</div>
-	</Sidebar>
+		</Sidebar>
+	</div>
 
 	<SearchPalette v-model:open="searchOpen" />
+	<NotificationsSheet v-model:open="notificationsOpen" :left="sheetLeft" />
 	<AppSettings v-if="settingsMounted" v-model:open="settingsOpen" />
 </template>

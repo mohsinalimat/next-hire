@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Badge, Button, Dropdown, Tooltip, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import ConfirmSend from "../../../components/ConfirmSend.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
+import EmailReadDialog from "./EmailReadDialog.vue";
 import FeedbackCard from "./FeedbackCard.vue";
+import ReminderLine from "./ReminderLine.vue";
 import FormSetupDialog from "../../../components/evaluation/FormSetupDialog.vue";
-import { DocType, INTERVIEW_UNDECIDED, VERDICTS, type Verdict } from "../../../constants";
-import { boot, canWrite } from "../../../data/boot";
+import { INTERVIEW_UNDECIDED, VERDICTS, type Verdict } from "../../../constants";
+import { boot } from "../../../data/boot";
 import { copyText } from "../../../data/clipboard";
 import { daysAgo, plural, shortDate } from "../../../data/format";
 import { showError } from "../../../data/notify";
 import type { Person } from "../../../data/people";
-import type { Feedback, Interview, Interviews, PanelMember } from "../utils/api";
+import type { Feedback, Interview, Interviews } from "../utils/api";
 import { evaluateRoute } from "../../../data/candidates";
-import { VERDICT_FILLS, isYes, remindFeedback, verdictOf } from "../utils/evaluation";
+import { VERDICT_FILLS, isYes, verdictOf } from "../utils/evaluation";
+import { useFeedbackReminders } from "../utils/reminders";
 
 const props = defineProps<{
 	name: string;
@@ -243,27 +246,18 @@ const waiting = computed(() =>
 				}))
 		)
 );
-const canRemind = boot.hrStaff && canWrite(DocType.INTERVIEW);
-const reminded = reactive(new Set<string>());
-const remindOpen = ref(false);
-const remindRow = ref<{ interview: Interview; member: PanelMember } | null>(null);
-function askRemind(interview: Interview, member: PanelMember) {
-	remindRow.value = { interview, member };
-	remindOpen.value = true;
-}
-async function remind(): Promise<boolean> {
-	const row = remindRow.value;
-	if (!row) return false;
-	try {
-		await remindFeedback(row.interview.name, row.member.user);
-		reminded.add(`${row.interview.name}|${row.member.user}`);
-		toast.success(`Reminder sent to ${row.member.full_name}`);
-		return true;
-	} catch (error) {
-		showError(error, "Could not send the reminder");
-		return false;
-	}
-}
+const {
+	canRemind,
+	remindOpen,
+	remindRow,
+	readOpen,
+	reading,
+	remindersOf,
+	remindedToday,
+	askRemind,
+	remind,
+	readReminder,
+} = useFeedbackReminders(() => props.interviews);
 function scorecardLink(interview: string): string {
 	return new URL(
 		router.resolve(evaluateRoute(props.name, interview)).href,
@@ -387,6 +381,10 @@ async function copyScorecardLink(interview: string) {
 									.join(" · ")
 							}}
 						</span>
+						<ReminderLine
+							:reminders="remindersOf(row.interview, row.member)"
+							@read="readReminder"
+						/>
 					</span>
 					<Badge
 						:theme="row.late > 0 ? 'red' : 'amber'"
@@ -395,20 +393,20 @@ async function copyScorecardLink(interview: string) {
 					<Button
 						v-if="canRemind && row.member.user !== boot.user"
 						:icon-left="
-							reminded.has(`${row.interview.name}|${row.member.user}`)
+							remindedToday(row.interview, row.member)
 								? 'lucide-check'
 								: 'lucide-bell'
 						"
-						:disabled="reminded.has(`${row.interview.name}|${row.member.user}`)"
+						:disabled="remindedToday(row.interview, row.member)"
 						:aria-label="
-							reminded.has(`${row.interview.name}|${row.member.user}`)
+							remindedToday(row.interview, row.member)
 								? `Reminder sent to ${row.member.full_name}`
 								: `Send reminder to ${row.member.full_name}`
 						"
 						@click="askRemind(row.interview, row.member)"
 					>
 						{{
-							reminded.has(`${row.interview.name}|${row.member.user}`)
+							remindedToday(row.interview, row.member)
 								? "Reminder sent"
 								: "Send reminder"
 						}}
@@ -727,5 +725,6 @@ async function copyScorecardLink(interview: string) {
 			:message="`This emails the feedback reminder to ${remindRow.member.full_name} about ${candidateName}'s interview. They can get one a day at most.`"
 			:send="remind"
 		/>
+		<EmailReadDialog v-model:open="readOpen" :name="name" :communication="reading" />
 	</div>
 </template>

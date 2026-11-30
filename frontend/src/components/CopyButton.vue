@@ -3,12 +3,6 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { Button, Tooltip } from "frappe-ui";
 import { copyText } from "../data/clipboard";
 
-/**
- * Copies `text` to the clipboard and says so on the button itself, as frappe-ui's own
- * code block does: the icon turns to a tick and the tooltip to "Copied" for a moment
- * (a cross and "Could not copy" when the browser refuses). No toast, so it works inside
- * dialogs, where closing a toast would close the dialog.
- */
 const props = withDefaults(
 	defineProps<{
 		text: string;

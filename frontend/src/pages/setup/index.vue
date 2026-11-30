@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Breadcrumbs, Button, PageHeader } from "frappe-ui";
+import { Breadcrumbs, Button, PageHeader, Tooltip } from "frappe-ui";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import SortControl from "../../components/SortControl.vue";
 import DebouncedInput from "../../components/DebouncedInput.vue";
@@ -19,6 +20,7 @@ import {
 	type FilterField,
 } from "../../data/filters";
 import { useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import { durationLabel, relativeTime, shortDate } from "../../data/format";
 import { useListCount, usePagedCall } from "../../data/paged";
 import {
@@ -156,28 +158,52 @@ function rowRoute(row: RecordListRow) {
 <template>
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: page.section }]" />
+		<Tooltip v-if="canCreateRecord && isPhone" :text="`New ${page.doctype}`">
+			<Button
+				variant="solid"
+				icon="lucide-plus"
+				:aria-label="`New ${page.doctype}`"
+				class="shrink-0"
+				@click="show(null)"
+			/>
+		</Tooltip>
 		<Button
-			v-if="canCreateRecord"
+			v-else-if="canCreateRecord"
 			variant="solid"
 			icon-left="lucide-plus"
 			:label="`New ${page.doctype}`"
+			class="shrink-0"
 			@click="show(null)"
 		/>
 	</PageHeader>
 
 	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
 		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ page.doctype }}</h1>
-		<div class="flex flex-wrap items-center justify-end gap-2">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="records.fetching && Boolean(search)"
-				:placeholder="`Search ${page.doctype}`"
-				class="w-56"
-			/>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="records.fetching" />
-			<SortControl v-model:sort="sort" v-model:order="order" :options="RECORD_SORTS" />
+		<div class="flex flex-wrap items-center justify-end gap-2 max-sm:w-full">
+			<PhoneToolbar :active="complete.length > 0">
+				<template #start>
+					<RefreshButton :refresh="refresh" />
+				</template>
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="records.fetching && Boolean(search)"
+					:placeholder="`Search ${page.doctype}`"
+					class="w-56"
+				/>
+				<template #more>
+					<FilterMenu
+						v-model="filterRows"
+						:fields="filterFields"
+						:busy="records.fetching"
+					/>
+					<SortControl
+						v-model:sort="sort"
+						v-model:order="order"
+						:options="RECORD_SORTS"
+					/>
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 

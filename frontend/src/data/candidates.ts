@@ -3,6 +3,8 @@ import { useCachedCall } from "./call";
 import type { Person } from "./people";
 import type { SortOption } from "./sort";
 import type { StageKind } from "./status";
+import type { DataTableColumn } from "../components/DataTable.vue";
+import type { LayoutSetup } from "./layouts";
 
 const API = "next_hire.api.candidates.";
 
@@ -269,6 +271,10 @@ export type RejectResult = BulkResult & {
 /** At most this many candidates in one bulk action (`MAX_BULK_CANDIDATES`). */
 export const MAX_BULK_CANDIDATES = 200;
 
+/** What a delete takes with a candidate, and what keeps them (the Delete dialog). */
+export const CANDIDATE_DELETE_NOTE =
+  "Their stage history and notes go with them. A candidate who still has an interview, a job offer or a referral is kept: delete or cancel those first.";
+
 export type BulkOptions = {
   /** The stages of the candidates' jobs, in pipeline order. */
   stages: { stage: string; candidates: number; interview_types: string[] }[];
@@ -278,3 +284,25 @@ export type BulkOptions = {
 
 /** What a bulk action did. `failed` lists each candidate it could not change, with why. */
 export type BulkResult = { failed: { name: string; error: string }[] };
+
+/** The candidate list's columns, in the default order. */
+export const CANDIDATE_COLUMNS: DataTableColumn[] = [
+  { key: "candidate", label: "Candidate", width: "minmax(11rem,1.7fr)" },
+  { key: "role", label: "Role", width: "minmax(9.375rem,1.2fr)" },
+  { key: "stage", label: "Stage", width: "8rem" },
+  { key: "status", label: "Status", width: "7.5rem" },
+  { key: "source", label: "Source", width: "7rem" },
+  { key: "applied", label: "Applied", width: "6rem" },
+  { key: "next_step", label: "Next step", width: "minmax(10rem,1.5fr)" },
+  { key: "last_activity", label: "Last activity", width: "6.5rem" },
+  { key: "owner", label: "Owner", width: "8rem" },
+];
+
+/** What a saved layout of the Candidates page keeps. */
+export const CANDIDATES_LAYOUT: LayoutSetup = {
+  page: "Candidates",
+  keys: ["job", "overdue", "view", "q", "filters", "sort", "order"],
+  columns: CANDIDATE_COLUMNS.map((column) => column.key),
+  fixed: ["candidate"],
+  storageKey: "candidates",
+};

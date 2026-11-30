@@ -74,7 +74,7 @@ const toolbar = [
 			<EditorFixedMenu
 				v-if="!disabled"
 				:items="toolbar"
-				class="border-b border-outline-gray-2 p-1"
+				class="flex-wrap border-b border-outline-gray-2 p-1"
 				@mousedown="emit('edited')"
 			/>
 			<EditorContent

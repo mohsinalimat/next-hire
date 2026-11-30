@@ -1,21 +1,13 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
-import { call, Spinner, TextInput } from "frappe-ui";
+import { call, Checkbox, DatePicker, Select, Spinner, Textarea, TextInput } from "frappe-ui";
 import LinkCombobox from "../../../components/LinkCombobox.vue";
 import { DocType } from "../../../constants";
 import { queuedSave } from "../../../data/applicant";
 import { showError } from "../../../data/notify";
 import type { FieldEdit } from "../utils/api";
 
-/**
- * One row of the profile panel: a label and its value. With `edit`, the value is a
- * field the user changes in place, as on Desk's form: a text or number field saves
- * when it loses focus or on Enter, a link field when a record is picked. With `pair`
- * too, two number fields side by side (a range, such as the expected salary), saved
- * together when the editor closes. It saves with `frappe.client.set_value`, so Frappe
- * checks the permissions and validates.
- */
 const props = defineProps<{
 	label: string;
 	/** The value as text, for a field the user cannot edit. */
@@ -44,7 +36,6 @@ watch(
 );
 
 const saving = ref(false);
-/** The typed text as the field's value: null when empty, a number for a number field. */
 function parsed(edit: FieldEdit, typed: string): string | number | null {
 	if (typed === "") return null;
 	return edit.kind === "number" ? Number(typed) : typed;
@@ -54,11 +45,22 @@ async function save(edit: FieldEdit | null | undefined) {
 	const typed = draft.value.trim();
 	if (typed === text(edit.value)) return;
 	const value = parsed(edit, typed);
-	if (typeof value === "number" && !Number.isFinite(value)) {
-		showError(`${props.label} must be a number.`, `Could not save ${props.label}`);
+	if (
+		typeof value === "number" &&
+		(!Number.isFinite(value) || (edit.integer && (!Number.isInteger(value) || value < 0)))
+	) {
+		showError(
+			edit.integer
+				? `${props.label} must be a whole number, 0 or more.`
+				: `${props.label} must be a number.`,
+			`Could not save ${props.label}`
+		);
 		draft.value = text(edit.value);
 		return;
 	}
+	await commit(edit, value);
+}
+async function commit(edit: FieldEdit, value: string | number | null) {
 	saving.value = true;
 	try {
 		const own = edit.save;
@@ -82,12 +84,11 @@ function setValues(values: Record<string, string | number | null>) {
 	);
 }
 
-// Numbers use a text field with a numeric keyboard: a number field's arrows take room.
 const INPUT_TYPES = { text: "text", email: "email", phone: "tel", number: "text" } as const;
 const inputType = (edit: FieldEdit) => INPUT_TYPES[edit.kind as keyof typeof INPUT_TYPES];
 
-// A link saves as soon as a record is picked.
-function pick(value: string | null) {
+// A link, select or date saves as soon as one is picked.
+function pick(value: string | null | undefined) {
 	draft.value = value ?? "";
 	save(props.edit);
 }
@@ -149,6 +150,10 @@ async function saveRange() {
 	}
 }
 
+function check(on: boolean) {
+	if (props.edit && !saving.value) commit(props.edit, on ? 1 : 0);
+}
+
 function enterBlurs(event: KeyboardEvent) {
 	(event.target as HTMLInputElement).blur();
 }
@@ -169,6 +174,41 @@ function enterBlurs(event: KeyboardEvent) {
 			:aria-label="label"
 			@update:model-value="pick"
 		/>
+		<Select
+			v-else-if="edit?.kind === 'select'"
+			:model-value="draft"
+			:options="(edit.options ?? []).filter(Boolean)"
+			:disabled="saving"
+			placeholder="Not set"
+			:aria-label="label"
+			@update:model-value="(value) => pick(String(value ?? ''))"
+		/>
+		<DatePicker
+			v-else-if="edit?.kind === 'date'"
+			:model-value="draft || undefined"
+			:disabled="saving"
+			placeholder="Not set"
+			:aria-label="label"
+			@update:model-value="(date?: string) => pick(date || null)"
+		/>
+		<span v-else-if="edit?.kind === 'check'" class="flex min-h-7 items-center gap-2">
+			<Checkbox
+				:model-value="Boolean(edit.value)"
+				:disabled="saving"
+				:aria-label="label"
+				@update:model-value="(on) => check(Boolean(on))"
+			/>
+			<Spinner v-if="saving" class="size-3.5 text-ink-gray-5" aria-label="Saving" />
+		</span>
+		<Textarea
+			v-else-if="edit?.kind === 'textarea'"
+			v-model="draft"
+			:rows="2"
+			:disabled="saving"
+			placeholder="Not set"
+			:aria-label="label"
+			@blur="save(edit)"
+		/>
 		<button
 			v-else-if="edit && pair && !editingRange"
 			type="button"
@@ -177,7 +217,6 @@ function enterBlurs(event: KeyboardEvent) {
 			:aria-label="`${label}: ${display || 'Not set'}. Edit`"
 			@click="openRange"
 		>
-			<!-- A long range wraps onto the next line. -->
 			<span class="min-w-0 break-words">{{ display || "Not set" }}</span>
 		</button>
 		<span
@@ -227,15 +266,18 @@ function enterBlurs(event: KeyboardEvent) {
 			v-else-if="edit"
 			v-model="draft"
 			:type="inputType(edit)"
-			:inputmode="edit.kind === 'number' ? 'decimal' : undefined"
+			:inputmode="
+				edit.kind === 'number' ? (edit.integer ? 'numeric' : 'decimal') : undefined
+			"
 			:disabled="saving"
 			placeholder="Not set"
-			:aria-label="label"
+			:aria-label="edit.unit ? `${label}, in ${edit.unit}` : label"
 			@blur="save(edit)"
 			@keydown.enter="enterBlurs"
 		>
-			<template v-if="saving" #suffix>
-				<Spinner class="size-3.5 text-ink-gray-5" aria-label="Saving" />
+			<template v-if="saving || (edit.unit && draft)" #suffix>
+				<Spinner v-if="saving" class="size-3.5 text-ink-gray-5" aria-label="Saving" />
+				<span v-else class="text-sm text-ink-gray-5">{{ edit.unit }}</span>
 			</template>
 		</TextInput>
 		<RouterLink

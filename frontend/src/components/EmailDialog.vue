@@ -310,7 +310,9 @@ const actions = computed(() => [
 				</div>
 				<div class="flex items-center gap-3 py-2">
 					<span class="w-12 shrink-0 text-base text-ink-gray-5">To</span>
-					<EmailAddressPicker v-model="to" :applicant="applicant" class="flex-1" />
+					<div class="min-w-0 flex-1">
+						<EmailAddressPicker v-model="to" :applicant="applicant" class="flex-1" />
+					</div>
 					<span class="ms-auto flex shrink-0 gap-1 self-start">
 						<Button
 							:variant="showCc ? 'subtle' : 'ghost'"
@@ -328,11 +330,15 @@ const actions = computed(() => [
 				</div>
 				<div v-if="showCc" class="flex items-center gap-3 py-2">
 					<span class="w-12 shrink-0 text-base text-ink-gray-5">Cc</span>
-					<EmailAddressPicker v-model="cc" :applicant="applicant" class="flex-1" />
+					<div class="min-w-0 flex-1">
+						<EmailAddressPicker v-model="cc" :applicant="applicant" class="flex-1" />
+					</div>
 				</div>
 				<div v-if="showBcc" class="flex items-center gap-3 py-2">
 					<span class="w-12 shrink-0 text-base text-ink-gray-5">Bcc</span>
-					<EmailAddressPicker v-model="bcc" :applicant="applicant" class="flex-1" />
+					<div class="min-w-0 flex-1">
+						<EmailAddressPicker v-model="bcc" :applicant="applicant" class="flex-1" />
+					</div>
 				</div>
 				<div class="flex items-center gap-3 py-2">
 					<div class="min-w-0 flex-1">

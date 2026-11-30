@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { placeLabel, setJobsState } from "../../data/jobs";
+import { JOB_DELETE_NOTE, placeLabel, setJobsState } from "../../data/jobs";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -17,6 +17,7 @@ import {
 	toast,
 } from "frappe-ui";
 import PageMessage from "../../components/PageMessage.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import JobSummary from "./components/JobSummary.vue";
 import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
@@ -24,11 +25,12 @@ import PostingTab from "./components/PostingTab.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import { DocType, JobState, type JobStateName } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
 import { refreshAll, useCachedCall } from "../../data/call";
 import { deskUrl } from "../../data/desk";
+import { isNarrow, isPhone } from "../../data/screen";
 import { useJobFormDialog, type JobFormTab } from "../../data/jobForm";
 import { shortDate } from "../../data/format";
 import { useQueryState } from "../../data/query";
@@ -173,7 +175,32 @@ async function setState(state: JobStateName, undo = false) {
 	}
 }
 
+const canDeleteJob = canDelete(DocType.JOB_OPENING);
+const deleteOpen = ref(false);
+function deleted() {
+	refreshAll();
+	router.push({ name: "Jobs" });
+}
+
+const headerActions = computed(() => {
+	if (!isNarrow.value || !job.data) return [];
+	const page = careers.value?.url;
+	return [
+		...(page
+			? [
+					{
+						label: "Careers page",
+						icon: "lucide-external-link",
+						onClick: () => window.open(page, "_blank", "noopener"),
+					},
+			  ]
+			: []),
+		...(canEdit ? [{ label: "Edit", icon: "lucide-pencil", onClick: () => edit() }] : []),
+	];
+});
+
 const moreActions = computed(() => [
+	...headerActions.value,
 	...(canEdit && job.data
 		? [
 				job.data.state === JobState.CLOSED
@@ -202,6 +229,16 @@ const moreActions = computed(() => [
 		icon: "lucide-external-link",
 		onClick: () => window.open(deskUrl(DocType.JOB_OPENING, jobName.value), "_blank"),
 	},
+	...(canDeleteJob
+		? [
+				{
+					label: "Delete job",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ]);
 </script>
 
@@ -213,15 +250,25 @@ const moreActions = computed(() => [
 				{ label: title, route: { name: 'Job', params: { name: jobName } } },
 			]"
 		/>
-		<div v-if="job.data" class="flex items-center gap-2">
+		<div v-if="job.data" class="flex shrink-0 items-center gap-2">
 			<Button
-				v-if="careers"
+				v-if="careers && !isNarrow"
 				icon-left="lucide-external-link"
 				label="Careers page"
 				:href="careers.url"
 			/>
-			<Button v-if="canEdit" icon-left="lucide-pencil" label="Edit" @click="edit()" />
-			<AddCandidateMenu v-if="canAddCandidate" :job="jobName" @added="refreshAll()" />
+			<Button
+				v-if="canEdit && !isNarrow"
+				icon-left="lucide-pencil"
+				label="Edit"
+				@click="edit()"
+			/>
+			<AddCandidateMenu
+				v-if="canAddCandidate"
+				:job="jobName"
+				:icon-only="isPhone"
+				@added="refreshAll()"
+			/>
 			<Dropdown :options="moreActions" align="end">
 				<Button
 					icon="lucide-ellipsis"
@@ -341,4 +388,14 @@ const moreActions = computed(() => [
 			</div>
 		</template>
 	</Dialog>
+	<DeleteDialog
+		v-if="canDeleteJob"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_OPENING"
+		:names="[jobName]"
+		noun="job"
+		:label="title"
+		:description="JOB_DELETE_NOTE"
+		@deleted="deleted"
+	/>
 </template>

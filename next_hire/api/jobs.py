@@ -56,6 +56,7 @@ from next_hire.utils import (
 	in_open_jobs,
 	like_pattern,
 	list_count,
+	number_format,
 	opened_on,
 	page_size,
 	paged,
@@ -293,6 +294,7 @@ def get_job(name: str) -> dict:
 		"opened_on": opened_on(job),
 		"days_open": job.days_open,
 		"vacancies": cint(job.vacancies),
+		"salary_format": number_format(job.currency),
 		# The page shows the description as HTML, so it is cleaned the same way Frappe
 		# cleans user HTML: scripts, event handlers and unsafe links are removed.
 		"description": sanitize_html(job.description or "") or None,

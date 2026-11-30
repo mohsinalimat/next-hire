@@ -1,6 +1,7 @@
 import type { StageRow, TeamPerson } from "../../../data/jobForm";
 import type { JobStateName } from "../../../constants";
 import type { Person } from "../../../data/people";
+import { formatNumber } from "../../../data/format";
 
 /** The numbers of the summary strip. Null when the user cannot read the doctype counted. */
 export type JobSummary = {
@@ -52,6 +53,8 @@ export type Job = {
   lower_range: number | null;
   upper_range: number | null;
   salary_per: string | null;
+  /** How the currency writes numbers (Frappe's), such as "#,##,###.##" for INR. */
+  salary_format: string;
   /** Sanitized HTML. */
   description: string | null;
   /** The job's own short text for listings (`custom_nh_summary`). */
@@ -75,14 +78,15 @@ export type Job = {
 export const JOB_TABS = ["candidates", "plan", "posting"] as const;
 export type JobTab = typeof JOB_TABS[number];
 
-/** "USD 15,000 – 30,000 / month", or null without a range. */
+/** "INR 24,00,000 – 30,00,000 / year", or null without a range. Grouped as the
+ * currency writes numbers. */
 export function salaryRange(job: Job): string | null {
-  if (!job.lower_range && !job.upper_range) return null;
-  const amount = (value: number | null) =>
-    value ? value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "";
-  const range = [job.lower_range, job.upper_range]
-    .filter(Boolean)
-    .map(amount)
+  const amounts = [job.lower_range, job.upper_range].filter(
+    (value): value is number => Boolean(value)
+  );
+  if (!amounts.length) return null;
+  const range = amounts
+    .map((value) => formatNumber(value, job.salary_format))
     .join(" – ");
   const period = job.salary_per ? ` / ${job.salary_per.toLowerCase()}` : "";
   return `${job.currency ?? ""} ${range}${period}`.trim();

@@ -24,20 +24,27 @@ import DocumentsTab from "./components/DocumentsTab.vue";
 import InterviewTab from "./components/InterviewTab.vue";
 import EvaluationTab from "./components/EvaluationTab.vue";
 import ActivityTab from "./components/ActivityTab.vue";
-import EmailTab from "./components/EmailTab.vue";
 import AssignmentCard from "./components/AssignmentCard.vue";
 import EvaluationDialog from "./components/evaluation/EvaluationDialog.vue";
 import EmailDialog from "../../components/EmailDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import { DocType, JobApplicantStatus } from "../../constants";
 import { setApplicantStage, setApplicantStatus } from "../../data/applicant";
-import { canWrite } from "../../data/boot";
-import { candidateRoute, recallList, rememberList } from "../../data/candidates";
+import { canDelete, canWrite } from "../../data/boot";
+import {
+	CANDIDATE_DELETE_NOTE,
+	candidateRoute,
+	forgetCandidateLists,
+	recallList,
+	rememberList,
+} from "../../data/candidates";
 import { useListNeighbors, type Neighbor } from "./utils/neighbors";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
-import { getCall } from "../../data/call";
+import { getCall, refreshAll } from "../../data/call";
+import { isNarrow, isPhone } from "../../data/screen";
 import { deskUrl } from "../../data/desk";
 import { openRecord } from "../../data/recordDialog";
 import { jobRoute } from "../../data/jobs";
@@ -59,7 +66,29 @@ const name = computed(() => String(route.params.name));
 
 const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
 const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
-const tab = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+const tabQuery = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
+
+const tab = computed({
+	get: () => (tabQuery.value === "profile" && !isNarrow.value ? "overview" : tabQuery.value),
+	set: (value: CandidateTab) => (tabQuery.value = value),
+});
+watch(
+	() => tabQuery.value === "profile" && !isNarrow.value,
+	(wide) => wide && (tabQuery.value = "overview"),
+	{ immediate: true }
+);
+
+watch(
+	[tab, () => Boolean(candidate.data)],
+	() =>
+		document
+			.querySelector('[data-candidate-tabs] [role="tab"][data-state="active"]')
+			?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+	{ flush: "post", immediate: true }
+);
+if (route.query.tab === "email") {
+	router.replace({ query: { ...route.query, tab: "activity", activity: "emails" } });
+}
 useRecordTitle(() => candidate.data?.applicant_name);
 
 // Bumped after a note, an email, a status or a stage change, so the activity reloads.
@@ -136,7 +165,7 @@ function evaluated() {
 }
 
 const emailOpen = ref(false);
-// A reply from the Email tab: the email it answers, and whether it goes to all.
+// A reply from Activity: the email it answers, and whether it goes to all.
 const emailReply = ref<EmailReply | null>(null);
 function compose(reply: EmailReply | null = null) {
 	emailReply.value = reply;
@@ -298,7 +327,51 @@ function downloadResume() {
 	link.click();
 }
 
+const canDeleteCandidate = canDelete(DocType.JOB_APPLICANT);
+const deleteOpen = ref(false);
+function deleted() {
+	forgetCandidateLists();
+	refreshAll();
+	router.push({ name: "Candidates" });
+}
+
+const headerActions = computed(() => {
+	if (!isNarrow.value || !candidate.data) return [];
+	return [
+		{ label: "Refresh", icon: "lucide-refresh-ccw", onClick: refreshFromMenu },
+		...(candidate.data.can_email && candidate.data.email_id
+			? [{ label: "Send email", icon: "lucide-mail", onClick: () => compose() }]
+			: []),
+		...(canSchedule
+			? [
+					{
+						label: "Schedule interview",
+						icon: "lucide-calendar-plus",
+						onClick: () => router.push(scheduleTo.value),
+					},
+			  ]
+			: []),
+		...(!canCreateOffer.value && candidate.data.offer
+			? [{ label: "View job offer", icon: "lucide-file-signature", onClick: viewOffer }]
+			: []),
+	];
+});
+
+let refreshing = false;
+async function refreshFromMenu() {
+	if (refreshing) return;
+	refreshing = true;
+	try {
+		await refresh();
+	} catch (error) {
+		showError(error, "Could not refresh");
+	} finally {
+		refreshing = false;
+	}
+}
+
 const moreActions = computed(() => [
+	...headerActions.value,
 	{ label: "Copy profile link", icon: "lucide-copy", onClick: copyProfileLink },
 	...(candidate.data?.resume_attachment || candidate.data?.resume_link
 		? [{ label: "Download resume", icon: "lucide-download", onClick: downloadResume }]
@@ -308,6 +381,16 @@ const moreActions = computed(() => [
 		icon: "lucide-external-link",
 		onClick: () => window.open(deskUrl(DocType.JOB_APPLICANT, name.value), "_blank"),
 	},
+	...(canDeleteCandidate
+		? [
+				{
+					label: "Delete candidate",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ]);
 
 const interviewCount = computed(() => interviews.data?.interviews?.length ?? null);
@@ -321,10 +404,17 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 			class="h-4 w-56 rounded-1 bg-surface-gray-2 motion-safe:animate-pulse"
 			aria-hidden="true"
 		/>
-		<div class="flex items-center gap-2">
+		<div class="flex shrink-0 items-center gap-2">
 			<div v-if="list" class="flex items-center gap-1">
 				<Button
-					v-if="neighbors.moreBefore.value"
+					v-if="neighbors.moreBefore.value && isNarrow"
+					icon="lucide-chevrons-left"
+					aria-label="Load previous 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadPrevious()"
+				/>
+				<Button
+					v-else-if="neighbors.moreBefore.value"
 					icon-left="lucide-chevron-left"
 					label="Load previous 20"
 					:loading="neighbors.loading.value"
@@ -347,7 +437,14 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					/>
 				</Tooltip>
 				<Button
-					v-if="neighbors.moreAfter.value"
+					v-if="neighbors.moreAfter.value && isNarrow"
+					icon="lucide-chevrons-right"
+					aria-label="Load next 20"
+					:loading="neighbors.loading.value"
+					@click="neighbors.loadNext()"
+				/>
+				<Button
+					v-else-if="neighbors.moreAfter.value"
 					icon-right="lucide-chevron-right"
 					label="Load next 20"
 					:loading="neighbors.loading.value"
@@ -370,21 +467,29 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					/>
 				</Tooltip>
 			</div>
-			<RefreshButton :refresh="refresh" />
+			<RefreshButton v-if="!isNarrow" :refresh="refresh" />
 			<Button
-				v-if="candidate.data?.can_email && candidate.data.email_id"
+				v-if="!isNarrow && candidate.data?.can_email && candidate.data.email_id"
 				icon-left="lucide-mail"
 				label="Send email"
 				@click="compose()"
 			/>
 			<Button
-				v-if="canSchedule && candidate.data"
+				v-if="!isNarrow && canSchedule && candidate.data"
 				icon-left="lucide-calendar-plus"
 				label="Schedule interview"
 				:route="scheduleTo"
 			/>
 			<Button
-				v-if="canCreateOffer"
+				v-if="canCreateOffer && isPhone"
+				variant="solid"
+				icon="lucide-file-signature"
+				aria-label="Create job offer"
+				:loading="openingOffer"
+				@click="createOffer"
+			/>
+			<Button
+				v-else-if="canCreateOffer"
 				variant="solid"
 				icon-left="lucide-file-signature"
 				label="Create job offer"
@@ -392,7 +497,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				@click="createOffer"
 			/>
 			<Button
-				v-else-if="candidate.data?.offer"
+				v-else-if="!isNarrow && candidate.data?.offer"
 				icon-left="lucide-file-signature"
 				icon-right="lucide-external-link"
 				label="View job offer"
@@ -426,12 +531,12 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 			class="shrink-0 border-outline-gray-1 max-lg:border-b lg:w-[21.875rem] lg:overflow-y-auto lg:border-r"
 		>
 			<ProfilePanel
+				:part="isNarrow ? 'summary' : 'all'"
 				:candidate="candidate.data"
 				:interviews="interviews.data?.interviews ?? null"
 				:saving="savingStatus"
 				@status="changeStatus"
 				@stage="requestStage"
-				@noted="activityKey++"
 				@saved="
 					candidate.reload();
 					activityKey++;
@@ -440,30 +545,51 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 		</aside>
 
 		<div class="flex min-w-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
-			<CandidateJourney
-				:journey="candidate.data.journey"
-				:applied="candidate.data.creation"
-				class="sticky top-0 z-10 border-b border-outline-gray-1 bg-surface-base"
-			/>
-
 			<Tabs v-model="tab" class="flex flex-col">
-				<TabList class="border-b border-outline-gray-1 px-5">
-					<TabTrigger value="overview" label="Overview" />
-					<TabTrigger value="documents" label="Documents" />
-					<TabTrigger value="interview" label="Interview">
-						<template v-if="interviewCount" #suffix>
-							<span class="text-xs tabular-nums text-ink-gray-5">{{
-								interviewCount
-							}}</span>
-						</template>
-					</TabTrigger>
-					<TabTrigger value="evaluation" label="Evaluation" />
-					<TabTrigger value="assignment" label="Assignment" />
-					<TabTrigger value="email" label="Email" />
-					<TabTrigger value="activity" label="Activity" />
-				</TabList>
+				<div class="bg-surface-base max-lg:contents lg:sticky lg:top-0 lg:z-10">
+					<CandidateJourney
+						:journey="candidate.data.journey"
+						:applied="candidate.data.creation"
+						class="border-b border-outline-gray-1"
+					/>
+					<div
+						data-candidate-tabs
+						class="overflow-x-auto bg-surface-base max-lg:sticky max-lg:top-0 max-lg:z-10"
+					>
+						<TabList
+							class="min-w-max border-b border-outline-gray-1 px-5 max-sm:gap-4 max-sm:px-4"
+						>
+							<TabTrigger v-if="isNarrow" value="profile" label="Profile" />
+							<TabTrigger value="overview" label="Overview" />
+							<TabTrigger value="documents" label="Documents" />
+							<TabTrigger value="interview" label="Interview">
+								<template v-if="interviewCount" #suffix>
+									<span class="text-xs tabular-nums text-ink-gray-5">{{
+										interviewCount
+									}}</span>
+								</template>
+							</TabTrigger>
+							<TabTrigger value="evaluation" label="Evaluation" />
+							<TabTrigger value="assignment" label="Assignment" />
+							<TabTrigger value="activity" label="Activity" />
+						</TabList>
+					</div>
+				</div>
 
-				<div :key="tabsKey" class="px-5 pb-12 pt-5">
+				<div :key="tabsKey" class="px-5 pb-12 pt-5 max-sm:px-4">
+					<TabPanel v-if="isNarrow" value="profile">
+						<ProfilePanel
+							part="fields"
+							class="!p-0"
+							:candidate="candidate.data"
+							:interviews="interviews.data?.interviews ?? null"
+							:saving="savingStatus"
+							@saved="
+								candidate.reload();
+								activityKey++;
+							"
+						/>
+					</TabPanel>
 					<TabPanel value="overview">
 						<OverviewTab :candidate="candidate.data" :interviews="interviews.data" />
 					</TabPanel>
@@ -493,20 +619,12 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 					<TabPanel value="assignment">
 						<AssignmentCard :candidate="candidate.data" />
 					</TabPanel>
-					<TabPanel value="email">
-						<EmailTab
-							:name="name"
-							:candidate-name="candidate.data.applicant_name"
-							:can-email="candidate.data.can_email"
-							:refresh-key="activityKey"
-							@reply="compose"
-						/>
-					</TabPanel>
 					<TabPanel value="activity">
 						<ActivityTab
 							:name="name"
 							:candidate-name="candidate.data.applicant_name"
 							:refresh-key="activityKey"
+							@reply="compose"
 						/>
 					</TabPanel>
 				</div>
@@ -549,5 +667,15 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 				activityKey++;
 			}
 		"
+	/>
+	<DeleteDialog
+		v-if="canDeleteCandidate && candidate.data"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_APPLICANT"
+		:names="[name]"
+		noun="candidate"
+		:label="candidate.data.applicant_name"
+		:description="CANDIDATE_DELETE_NOTE"
+		@deleted="deleted"
 	/>
 </template>

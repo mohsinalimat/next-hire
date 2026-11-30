@@ -1,6 +1,7 @@
 GUEST = "Guest"
 
 APP_ROUTE = "/next-hire"
+APP_NAME = "next_hire"
 LOGIN_ROUTE = "/login"
 
 # HTTP status for the guest redirect. Not 301: Frappe 16 lets the browser cache
@@ -9,6 +10,9 @@ REDIRECT_STATUS = 302
 
 USER = "User"
 NOTIFICATION_SETTINGS = "Notification Settings"
+NOTIFICATION_LOG = "Notification Log"
+# The Notification Log type Frappe gives an @mention in a comment.
+NOTIFICATION_MENTION = "Mention"
 HAS_ROLE = "Has Role"
 # The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
 HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
@@ -44,6 +48,8 @@ EMPLOYEE = "Employee"
 SKILL_ASSESSMENT = "Skill Assessment"
 COMMUNICATION = "Communication"
 COMMENT = "Comment"
+# The comment_type of a note: a comment a person wrote on the record.
+COMMENT_NOTE = "Comment"
 CONTACT = "Contact"
 # A system note on a document's timeline.
 COMMENT_INFO = "Info"
@@ -78,6 +84,10 @@ HIRING_MANAGERS_FIELD = "custom_nh_hiring_managers"
 APPLICATION_FORM_FIELD = "Application Form Field"
 STAGE_LOG = "Stage Log"
 STATUS_LOG = "Status Log"
+LIST_LAYOUT = "List Layout"
+# The list pages a List Layout can belong to, by the doctype each one lists.
+LAYOUT_PAGES = {"Candidates": JOB_APPLICANT, "Jobs": JOB_OPENING}
+CANDIDATE_FIELD_LAYOUT = "Candidate Field Layout"
 RECRUITMENT_FUNNEL = "Recruitment Funnel"
 INTERVIEW_PIPELINE_TEMPLATE = "Interview Pipeline Template"
 INTERVIEW_QUESTION = "Interview Question"

@@ -10,7 +10,9 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import now_datetime
 
 from next_hire import feedback
+from next_hire.api import candidate
 from next_hire.constants import (
+	APP_ROUTE,
 	COMMUNICATION,
 	HR_SETTINGS,
 	INTERVIEW,
@@ -20,6 +22,7 @@ from next_hire.constants import (
 	JOB_APPLICANT,
 	USER,
 )
+from next_hire.utils import feedback_reminders
 
 TEMPLATE = "nh-test-feedback-reminder"
 # A fixed "now", so an interview's end is always on the same day as the run.
@@ -100,8 +103,8 @@ def make_applicant(owner: str | None) -> str:
 	return doc.name
 
 
-def remind_log(interview: str, email: str):
-	"""A reminder sent with the template in the last day, as `send_template` logs it."""
+def remind_log(interview: str, email: str, created: datetime | None = None) -> str:
+	"""A reminder sent with the template (now, by default), as `send_template` logs it."""
 	doc = frappe.new_doc(COMMUNICATION)
 	doc.update(
 		{
@@ -116,7 +119,8 @@ def remind_log(interview: str, email: str):
 			"email_template": TEMPLATE,
 		}
 	)
-	stamp(doc)
+	stamp(doc, created)
+	return doc.name
 
 
 class TestFeedbackReminders(IntegrationTestCase):
@@ -272,3 +276,53 @@ class TestFeedbackAlerts(IntegrationTestCase):
 		with patch("next_hire.feedback.frappe.enqueue") as enqueue:
 			feedback.on_feedback_submit(doc)
 		enqueue.assert_not_called()
+
+
+class TestReminderHistory(IntegrationTestCase):
+	def setUp(self):
+		for email in (OWNER, ALICE, BOB):
+			make_user(email)
+		frappe.db.set_single_value(HR_SETTINGS, "feedback_reminder_notification_template", TEMPLATE)
+		self.applicant = make_applicant(OWNER)
+		self.interview = make_interview(
+			NOW.date(), "10:00:00", [ALICE, BOB], job_applicant=self.applicant, interview_type=None
+		)
+
+	def test_the_template_gets_the_candidate_and_links(self):
+		context = feedback.reminder_context(frappe.get_doc(INTERVIEW, self.interview))
+		self.assertEqual(context["applicant_name"], "Jake Ryan")
+		self.assertEqual(context["name"], self.interview)
+		self.assertIn(f"{APP_ROUTE}/candidates/{self.applicant}", context["candidate_url"])
+		self.assertTrue(
+			context["feedback_url"].endswith(
+				f"/candidates/{self.applicant}?tab=evaluation&evaluate={self.interview}"
+			)
+		)
+
+	def test_counts_each_panel_members_reminders(self):
+		day = now_datetime() - timedelta(days=3)
+		remind_log(self.interview, ALICE, day)
+		last = remind_log(self.interview, f"{BOB}, {ALICE}")
+		sent = feedback_reminders([self.interview])
+		self.assertEqual(sent[(self.interview, ALICE)]["count"], 2)
+		self.assertEqual(sent[(self.interview, ALICE)]["email"], last)
+		self.assertTrue(sent[(self.interview, ALICE)]["recent"])
+		self.assertEqual(sent[(self.interview, BOB)]["count"], 1)
+
+	def test_an_old_reminder_does_not_hold_back_the_next(self):
+		remind_log(self.interview, ALICE, now_datetime() - timedelta(days=2))
+		sent = feedback_reminders([self.interview])
+		self.assertFalse(sent[(self.interview, ALICE)]["recent"])
+
+	def test_the_activity_lists_reminders_and_opens_them(self):
+		sent = remind_log(self.interview, ALICE)
+		emails = [item for item in candidate._emails(self.applicant, 50) if item["name"] == sent]
+		self.assertEqual(len(emails), 1)
+		self.assertEqual(emails[0]["reminder"], "feedback")
+		self.assertEqual(candidate.get_email(self.applicant, sent)["recipients"], ALICE)
+
+	def test_an_email_of_another_candidate_does_not_open(self):
+		other = make_interview(NOW.date(), "10:00:00", [ALICE], job_applicant=make_applicant(None))
+		sent = remind_log(other, ALICE)
+		with self.assertRaises(frappe.DoesNotExistError):
+			candidate.get_email(self.applicant, sent)

@@ -43,6 +43,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.email import default_sender, send_template
+from next_hire.feedback import reminder_context
 from next_hire.integrations import frappe_appointment, invite_replies
 from next_hire.integrations.invite_replies import interview_event as _interview_event
 from next_hire.pipeline import job_stages, stage_interview
@@ -1131,7 +1132,7 @@ def remind_panel(interview: str) -> dict:
 	]
 	if not emails:
 		frappe.throw(_("Everyone on the panel was reminded in the last 24 hours"))
-	send_template(template, emails, doc.as_dict(), INTERVIEW, doc.name)
+	send_template(template, emails, reminder_context(doc), INTERVIEW, doc.name)
 	return {"reminded": len(emails)}
 
 

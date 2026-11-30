@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import SortControl from "../../components/SortControl.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import { useSort } from "../../data/sort";
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import { Breadcrumbs, Button, PageHeader, TabButtons } from "frappe-ui";
 import JobMenu from "./components/JobMenu.vue";
 import TopMatches from "./components/TopMatches.vue";
@@ -12,11 +13,19 @@ import BulkEditDialog from "./components/BulkEditDialog.vue";
 import BulkScheduleDialog from "./components/BulkScheduleDialog.vue";
 import RejectDialog from "../../components/candidates/RejectDialog.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
+import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import LayoutMenu from "../../components/LayoutMenu.vue";
+import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
+import { useListLayout } from "../../data/layouts";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import CandidatesTable from "../../components/candidates/CandidatesTable.vue";
 import CandidateBoard from "../../components/candidates/CandidateBoard.vue";
 import {
+	CANDIDATE_COLUMNS,
+	CANDIDATE_DELETE_NOTE,
+	CANDIDATES_LAYOUT,
 	forgetCandidateLists,
 	MAX_BULK_CANDIDATES,
 	SORTS,
@@ -25,9 +34,10 @@ import {
 	type Stages,
 } from "../../data/candidates";
 import { DocType } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -43,6 +53,9 @@ const view = useQueryState("view", "list", ["list", "board"]);
 const { sort, order } = useSort(SORTS, "last_activity");
 
 const search = useQueryState("q");
+// Saved layouts: the filters, search, sort, view and columns under a name.
+const layout = useListLayout(CANDIDATES_LAYOUT);
+const layoutMenu = ref<InstanceType<typeof LayoutMenu> | null>(null);
 
 // The quick filters (search, job menu, Overdue) and the Filter menu with every Job
 // Applicant field Desk's filter offers, Status included. The job has its own
@@ -95,6 +108,18 @@ const stages = useCandidatesCall<Stages>(
 );
 // From the job menu's own call: the open job count and the jobs it lists.
 const jobOptions = ref<JobOptions | null>(null);
+// On a phone the job menu waits in the More options dialog, unmounted, so the page
+// makes the same call. The menu then finds it cached.
+const phoneJobOptions = useCandidatesCall<JobOptions>(
+	"get_job_options",
+	() => ({ search: undefined, selected: job.value || undefined }),
+	() => isPhone.value
+);
+watch(
+	() => phoneJobOptions.data,
+	(data) => data && (jobOptions.value = data),
+	{ immediate: true }
+);
 
 const filterFields = computed<FilterField[]>(() => [
 	{
@@ -180,6 +205,8 @@ const editOpen = ref(false);
 const scheduleOpen = ref(false);
 const rejectOpen = ref(false);
 const canSchedule = canWrite(DocType.INTERVIEW);
+const canDeleteCandidates = canDelete(DocType.JOB_APPLICANT);
+const deleteOpen = ref(false);
 function bulk(open: Ref<boolean>) {
 	if (selection.value.length > MAX_BULK_CANDIDATES) {
 		showError(
@@ -191,14 +218,32 @@ function bulk(open: Ref<boolean>) {
 	open.value = true;
 }
 const bulkActions = computed(() => [
-	{ label: "Edit stage or status", icon: "lucide-pencil", onClick: () => bulk(editOpen) },
-	{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
-	...(canSchedule
+	...(canMove
+		? [
+				{
+					label: "Edit stage or status",
+					icon: "lucide-pencil",
+					onClick: () => bulk(editOpen),
+				},
+				{ label: "Reject", icon: "lucide-ban", onClick: () => bulk(rejectOpen) },
+		  ]
+		: []),
+	...(canMove && canSchedule
 		? [
 				{
 					label: "Schedule interviews",
 					icon: "lucide-calendar-plus",
 					onClick: () => bulk(scheduleOpen),
+				},
+		  ]
+		: []),
+	...(canDeleteCandidates
+		? [
+				{
+					label: "Delete",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => bulk(deleteOpen),
 				},
 		  ]
 		: []),
@@ -211,6 +256,10 @@ function afterBulk() {
 	selection.value = [];
 	refresh();
 }
+function afterDelete(_deleted: string[], kept: string[]) {
+	selection.value = kept;
+	refresh();
+}
 /** Refresh: the counts per status, the Top matches strip, and the list or board on screen. */
 function refresh() {
 	forgetCandidateLists();
@@ -220,9 +269,19 @@ function refresh() {
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
-		<div class="flex items-center gap-2">
-			<AddCandidateMenu v-if="canAdd" :job="job || null" @added="refreshAll()" />
+		<div class="flex min-w-0 items-center gap-1">
+			<Breadcrumbs :items="[{ label: 'Candidates', route: { name: 'Candidates' } }]" />
+			<span class="text-ink-gray-4" aria-hidden="true">/</span>
+			<LayoutMenu ref="layoutMenu" :layout="layout" />
+		</div>
+		<div class="flex shrink-0 items-center gap-2">
+			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
+			<AddCandidateMenu
+				v-if="canAdd"
+				:job="job || null"
+				:icon-only="isPhone"
+				@added="refreshAll()"
+			/>
 		</div>
 	</PageHeader>
 
@@ -243,26 +302,36 @@ function refresh() {
 			</p>
 		</div>
 		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="busy && Boolean(search)"
-				placeholder="Search candidates"
-				class="min-w-30 flex-[0_1_13.75rem]"
-			/>
-			<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
-			<Button
-				:theme="overdue ? 'red' : 'gray'"
-				icon-left="lucide-clock"
-				:aria-pressed="Boolean(overdue)"
-				@click="overdue = overdue ? '' : '1'"
-			>
-				Overdue
-			</Button>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
-			<TabButtons v-model="view" :options="views" aria-label="View" />
+			<PhoneToolbar :active="Boolean(job || overdue || complete.length)">
+				<template #start><RefreshButton :refresh="refresh" /></template>
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="busy && Boolean(search)"
+					placeholder="Search candidates"
+					class="min-w-30 flex-[0_1_13.75rem]"
+				/>
+				<template #more>
+					<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
+					<Button
+						:theme="overdue ? 'red' : 'gray'"
+						icon-left="lucide-clock"
+						:aria-pressed="Boolean(overdue)"
+						@click="overdue = overdue ? '' : '1'"
+					>
+						Overdue
+					</Button>
+					<FilterMenu v-model="filterRows" :fields="filterFields" :busy="busy" />
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+					<ColumnsMenu
+						v-if="isList"
+						v-model="layout.columnKeys"
+						:columns="CANDIDATE_COLUMNS"
+						:fixed="CANDIDATES_LAYOUT.fixed"
+					/>
+					<TabButtons v-model="view" :options="views" aria-label="View" />
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 
@@ -274,7 +343,9 @@ function refresh() {
 		v-model:busy="listBusy"
 		v-model:loaded="listLoaded"
 		v-model:selection="selection"
-		:selectable="canMove"
+		:selectable="canMove || canDeleteCandidates"
+		:column-keys="layout.columnKeys"
+		:storage-key="layout.storageKey"
 		:params="listParams"
 		:empty-title="overdue ? 'No overdue candidates' : 'No candidates'"
 		:empty-description="
@@ -304,6 +375,15 @@ function refresh() {
 
 	<BulkEditDialog v-model:open="editOpen" :names="selection" @done="afterBulk" />
 	<RejectDialog v-model:open="rejectOpen" :names="selection" @done="afterBulk" />
+	<DeleteDialog
+		v-if="canDeleteCandidates"
+		v-model:open="deleteOpen"
+		:doctype="DocType.JOB_APPLICANT"
+		:names="selection"
+		noun="candidate"
+		:description="CANDIDATE_DELETE_NOTE"
+		@deleted="afterDelete"
+	/>
 	<BulkScheduleDialog
 		v-if="canSchedule"
 		v-model:open="scheduleOpen"

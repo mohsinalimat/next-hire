@@ -79,7 +79,7 @@ const tiles = computed<Tile[]>(() => {
 
 <template>
 	<div
-		class="mt-2 grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-4"
+		class="mt-2 grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2"
 		:aria-busy="loading"
 	>
 		<NumberCard

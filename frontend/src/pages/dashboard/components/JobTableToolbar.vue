@@ -50,7 +50,7 @@ const moreOptions = computed(() => [
 </script>
 
 <template>
-	<span class="flex items-center gap-1">
+	<span class="flex flex-wrap items-center gap-1">
 		<TextInput
 			v-if="searching"
 			ref="input"

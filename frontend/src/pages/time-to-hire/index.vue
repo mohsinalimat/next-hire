@@ -169,7 +169,7 @@ function exportCsv() {
 			{{ data.error.message }}
 		</p>
 
-		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
 			<template v-if="data.data">
 				<NumberCard
 					v-for="tile in tiles"
@@ -364,52 +364,54 @@ function exportCsv() {
 					:description="`Nobody joined, ${periodLabel}.`"
 				>
 					<template #skeleton><SkeletonList :rows="6" lead="none" /></template>
-					<div class="flex flex-col gap-2.5 text-sm">
-						<div class="flex items-center gap-4 text-xs text-ink-gray-6">
-							<span class="flex items-center gap-1.5"
-								><span class="size-2 rounded-full bg-surface-blue-6" /> Avg. time
-								to hire</span
+					<div class="overflow-x-auto">
+						<div class="flex min-w-[28rem] flex-col gap-2.5 text-sm">
+							<div class="flex items-center gap-4 text-xs text-ink-gray-6">
+								<span class="flex items-center gap-1.5"
+									><span class="size-2 rounded-full bg-surface-blue-6" /> Avg.
+									time to hire</span
+								>
+								<span class="flex items-center gap-1.5"
+									><span class="h-3 w-0.5 rounded-full bg-surface-gray-9" />
+									Target</span
+								>
+							</div>
+							<div
+								class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem_3.5rem_6rem] gap-3 text-xs text-ink-gray-5"
 							>
-							<span class="flex items-center gap-1.5"
-								><span class="h-3 w-0.5 rounded-full bg-surface-gray-9" />
-								Target</span
+								<span>Department</span><span /><span class="text-right">Hires</span
+								><span class="text-right">Avg.</span
+								><span class="text-right">vs target</span>
+							</div>
+							<div
+								v-for="row in departments"
+								:key="row.department ?? 'none'"
+								class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem_3.5rem_6rem] items-center gap-3"
 							>
-						</div>
-						<div
-							class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem_3.5rem_6rem] gap-3 text-xs text-ink-gray-5"
-						>
-							<span>Department</span><span /><span class="text-right">Hires</span
-							><span class="text-right">Avg.</span
-							><span class="text-right">vs target</span>
-						</div>
-						<div
-							v-for="row in departments"
-							:key="row.department ?? 'none'"
-							class="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem_3.5rem_6rem] items-center gap-3"
-						>
-							<span class="truncate text-ink-gray-8">{{
-								row.department ?? "Not set"
-							}}</span>
-							<MeterBar
-								:value="row.avg_days ?? 0"
-								:max="departmentMax"
-								:target="target"
-								:label="`${row.department ?? 'Not set'}: ${
-									row.avg_days
-								} days on average, target ${target}`"
-							/>
-							<span class="text-right tabular-nums text-ink-gray-8">{{
-								row.hires
-							}}</span>
-							<span
-								class="whitespace-nowrap text-right font-medium tabular-nums text-ink-gray-9"
-								>{{ Math.round(row.avg_days ?? 0) }}d</span
-							>
-							<span
-								class="whitespace-nowrap text-right text-xs tabular-nums"
-								:class="versus(row.avg_days, target).tone"
-								>{{ versus(row.avg_days, target).text }}</span
-							>
+								<span class="truncate text-ink-gray-8">{{
+									row.department ?? "Not set"
+								}}</span>
+								<MeterBar
+									:value="row.avg_days ?? 0"
+									:max="departmentMax"
+									:target="target"
+									:label="`${row.department ?? 'Not set'}: ${
+										row.avg_days
+									} days on average, target ${target}`"
+								/>
+								<span class="text-right tabular-nums text-ink-gray-8">{{
+									row.hires
+								}}</span>
+								<span
+									class="whitespace-nowrap text-right font-medium tabular-nums text-ink-gray-9"
+									>{{ Math.round(row.avg_days ?? 0) }}d</span
+								>
+								<span
+									class="whitespace-nowrap text-right text-xs tabular-nums"
+									:class="versus(row.avg_days, target).tone"
+									>{{ versus(row.avg_days, target).text }}</span
+								>
+							</div>
 						</div>
 					</div>
 				</DataState>

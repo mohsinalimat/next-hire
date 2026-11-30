@@ -12,6 +12,8 @@ const props = defineProps<{
 	types: { type: string; count: number }[];
 	actions: Action[] | null;
 	actionsLoading: boolean;
+	/** In the toolbar's Filters popover (below lg) instead of the left column. */
+	floating?: boolean;
 }>();
 const emit = defineEmits<{ openAction: [action: Action] }>();
 
@@ -48,7 +50,8 @@ function actionSub(action: Action): string {
 
 <template>
 	<aside
-		class="flex w-64 shrink-0 flex-col gap-5 overflow-y-auto border-e border-outline-gray-2 p-4 max-lg:hidden"
+		class="flex w-64 shrink-0 flex-col gap-5 overflow-y-auto p-4"
+		:class="floating ? 'max-h-[70vh]' : 'border-e border-outline-gray-2 max-lg:hidden'"
 		aria-label="Calendar filters"
 	>
 		<MiniCalendar v-model="day" />

@@ -1,26 +1,15 @@
 <script setup lang="ts" generic="T extends Record<string, unknown>">
 import { computed, ref, watch, type Directive } from "vue";
+import { columnWidths, saveColumnWidths } from "../data/columns";
 import { Spinner } from "frappe-ui";
 import { List, ListCell, ListHeader, ListHeaderCell, ListRow, ListRows } from "frappe-ui/list";
 import EmptyState from "./state/EmptyState.vue";
 
-/**
- * A data table with resizable columns, sticky header, and support for loading and empty states.
- * Give the table a parent with a height (for example `min-h-0 flex-1`) to make
- * only the rows scroll. In a card it takes the height of its rows.
- */
-
 export type DataTableColumn = {
 	key: string;
 	label: string;
-	/** A grid track: "12rem", or "minmax(15rem,2fr)" for a column that takes the free space. */
 	width: string;
-	/** The narrowest this column can be resized to, in px, for content that must fit (stars). */
 	minWidth?: number;
-	/**
-	 * Numbers are "right" (counts, amounts, days, sizes) or "center" (a short visual
-	 * such as stars). Text and dates stay "left". Right and center cells use tabular figures.
-	 */
 	align?: "left" | "right" | "center";
 };
 
@@ -39,33 +28,19 @@ const props = withDefaults(
 		/** Where a row leads: a route object for an app page, or a URL string (Desk), which
 		 * opens in a new tab. Gets the row's place in `rows` too. */
 		rowRoute?: (row: T, index: number) => string | object;
-		/**
-		 * The accessible name of the row link and checkbox. Default: the first column's
-		 * value, else the `rowKey` value.
-		 */
 		rowLabel?: (row: T) => string;
 		/** Remembers resized widths in this browser, under this key. */
 		storageKey?: string;
-		/** Smallest width a column can be resized to, in px. */
 		minWidth?: number;
-		/** The table's minimum width, so narrow windows scroll sideways. */
 		minTableWidth?: string;
-		/** Classes of every row. Default: `h-12`, or none with `rowHeight`. */
 		rowClass?: string;
-		/**
-		 * A fixed row height in px. It turns on virtual rows: only the rows near the
-		 * visible part mount, so a list of 2500 rows draws as fast as one of 20. Use
-		 * it for a long list whose rows have one height. Without it, `rowClass` sizes rows.
-		 */
 		rowHeight?: number;
 		loading?: boolean;
 		refreshing?: boolean;
 		error?: string | null;
 		emptyTitle: string;
 		emptyDescription?: string;
-		/** Skeleton rows while loading. They are clipped to the table height. */
 		skeletonRows?: number;
-		/** Skeleton row height in px, close to the real rows. */
 		skeletonRowHeight?: number;
 		/** A checkbox on every row and select-all in the header. Bind `v-model:selection`. */
 		selectable?: boolean;
@@ -95,39 +70,22 @@ defineSlots<{
 	cell?: (props: { column: DataTableColumn; row: T }) => unknown;
 }>();
 
-const STORAGE_PREFIX = "next-hire:column-widths:v2:";
-
-function savedWidths(): Record<string, string> {
-	if (!props.storageKey) return {};
-	try {
-		return JSON.parse(window.localStorage.getItem(STORAGE_PREFIX + props.storageKey) || "{}");
-	} catch {
-		return {};
-	}
-}
+const localWidths = ref<Record<string, string>>({});
+const widths = computed<Record<string, string>>({
+	get: () => (props.storageKey ? columnWidths(props.storageKey).value : localWidths.value),
+	set: (value) => {
+		if (props.storageKey) columnWidths(props.storageKey).value = value;
+		else localWidths.value = value;
+	},
+});
 
 function saveWidths() {
-	if (!props.storageKey) return;
-	try {
-		window.localStorage.setItem(
-			STORAGE_PREFIX + props.storageKey,
-			JSON.stringify(widths.value)
-		);
-	} catch {
-		// Private windows can block storage. The width still applies for this visit.
-	}
+	if (props.storageKey) saveColumnWidths(props.storageKey);
 }
-
-const widths = ref<Record<string, string>>(savedWidths());
-watch(
-	() => props.storageKey,
-	() => (widths.value = savedWidths())
-);
 
 const tracks = computed(() => {
 	const sized = props.columns.map((column) => {
 		const saved = widths.value[column.key];
-		// A width saved before the column had its minimum is raised to it.
 		if (saved && column.minWidth && parseFloat(saved) < column.minWidth)
 			return `${column.minWidth}px`;
 		return saved ?? column.width;
@@ -163,7 +121,6 @@ const resizing = ref<string | null>(null);
 
 function startResize(event: PointerEvent, key: string) {
 	const column = props.columns.find((item) => item.key === key);
-	// The handle renders inside the cell's label span, so find the cell itself.
 	const cell = (event.currentTarget as HTMLElement).closest("[data-slot='list-header-cell']");
 	if (!cell) return;
 	const startX = event.clientX;

@@ -29,10 +29,10 @@ export type Email = {
   cc: string | null;
   subject: string | null;
   text: string | null;
-  /** The Communication: "Read more" loads it whole (`get_email`). */
   name: string;
-  /** The text is cut. */
-  more: boolean;
+  /** A reminder to the panel about one of the candidate's interviews, else null. */
+  reminder: "feedback" | "interview" | null;
+  html: string;
 };
 
 /** One email in full, for "Read more". `message` is sanitized HTML. */
@@ -58,6 +58,8 @@ export type Candidate = {
   /** The candidate's job and company now (Add candidate fills them). */
   custom_nh_current_title: string | null;
   custom_nh_current_company: string | null;
+  /** In weeks. */
+  custom_nh_notice_period: number | null;
   status: string;
   source: string | null;
   source_name: string | null;
@@ -118,8 +120,9 @@ export type Candidate = {
   can_see_salary: boolean;
   /** The salary currency's number format (Frappe's), such as "#,##,###.##". */
   salary_format: string | null;
-  /** Fields this user may edit in the profile panel (`EDITABLE_FIELDS`). */
+  /** Fields this user may edit in the profile panel (`EDITABLE_FIELDS` and the layout's). */
   editable: string[];
+  layout: LayoutSection[];
   /** The candidate's current stage, one of `stages`. */
   stage: string | null;
   stage_since: string | null;
@@ -224,7 +227,21 @@ export function matchRequirements(match: Candidate["match"]): {
   return { matched, missing };
 }
 
-export type PanelMember = Person & { submitted: boolean; accepted: boolean };
+/** The feedback reminders a panel member got about one interview. */
+export type Reminders = {
+  count: number;
+  last: string;
+  /** The last reminder's Communication; null when the user cannot read the candidate's emails. */
+  email: string | null;
+  /** Sent in the last 24 hours, so the next one waits. */
+  recent: boolean;
+};
+
+export type PanelMember = Person & {
+  submitted: boolean;
+  accepted: boolean;
+  reminders: Reminders | null;
+};
 
 export type Feedback = {
   name: string;
@@ -301,7 +318,20 @@ export type ActivityItem =
   | { kind: "applied"; on: string; by: string }
   | { kind: "status"; on: string; by: string; from: string; to: string }
   | { kind: "stage"; on: string; by: string; from: string; to: string }
-  | { kind: "note"; on: string; by: string; text: string | null }
+  | {
+      kind: "note";
+      /** The Comment. */
+      name: string;
+      on: string;
+      by: string;
+      text: string | null;
+      /** The note as saved, with its @ mentions; sanitized on the server. */
+      html: string;
+      edited: boolean;
+      /** Only the writer edits a note; the writer or a System Manager deletes it. */
+      can_edit: boolean;
+      can_delete: boolean;
+    }
   | Email
   | {
       kind: "interview";
@@ -330,22 +360,16 @@ export type Activity = {
 };
 
 export const CANDIDATE_TABS = [
+  "profile",
   "overview",
   "documents",
   "interview",
   "evaluation",
   "assignment",
-  "email",
   "activity",
 ] as const;
 
-export type Emails = {
-  rows: Email[];
-  has_more: boolean;
-  people: Record<string, Person>;
-};
-
-/** Reply or Reply all to an email of the Email tab: the dialog fills the addresses from it. */
+/** Reply or Reply all to an email in Activity: the dialog fills the addresses from it. */
 export type EmailReply = {
   email: Email;
   all: boolean;
@@ -425,10 +449,35 @@ export const RESULT_THEMES: Record<string, "green" | "red" | "gray"> = {
   Rejected: "red",
 };
 
-/** A profile panel field the user edits in place (`ProfileField`). */
+export type LayoutField = {
+  key: string;
+  label: string;
+  fieldtype: string | null;
+  options?: string | string[] | null;
+  value?: string | number | null;
+};
+export type LayoutSection = { label: string; fields: LayoutField[] };
+
+export type FieldLayout = {
+  sections: { label: string; fields: string[] }[];
+  is_default: boolean;
+  /** The sections a user without a layout sees, for Reset to default. */
+  default_sections: { label: string; fields: string[] }[];
+  fields: { key: string; label: string; fieldtype: string | null }[];
+};
+
 export type FieldEdit = {
   field: string;
-  kind: "text" | "email" | "phone" | "number" | "link";
+  kind:
+    | "text"
+    | "email"
+    | "phone"
+    | "number"
+    | "link"
+    | "select"
+    | "date"
+    | "check"
+    | "textarea";
   value: string | number | null;
   /** For a link: the doctype it picks from, and the label of the current value. */
   doctype?: string;
@@ -437,6 +486,11 @@ export type FieldEdit = {
   valueImage?: string | null;
   /** For a user link: holders of an HRMS hiring role first. */
   hiringFirst?: boolean;
+  /** For a number: the unit shown after it, such as "weeks". */
+  unit?: string;
+  /** For a number: whole numbers only. */
+  integer?: boolean;
+  options?: string[];
   /** Saves the value itself, for a value that is not a field (the owner). */
   save?: (value: string | number | null) => Promise<unknown>;
 };

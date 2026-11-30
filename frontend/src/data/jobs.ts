@@ -3,6 +3,8 @@ import { useCachedCall } from "./call";
 import { showError } from "./notify";
 import type { JobStateName } from "../constants";
 import type { Person } from "./people";
+import type { DataTableColumn } from "../components/DataTable.vue";
+import type { LayoutSetup } from "./layouts";
 
 const API = "next_hire.api.jobs.";
 
@@ -87,6 +89,10 @@ export function jobMeta(job: JobRow, ...extra: string[]): string {
 }
 
 /** The Job page of a Job Opening. */
+/** What a delete takes with a job, and what keeps it (the Delete dialog). */
+export const JOB_DELETE_NOTE =
+  "A job that still has candidates, a staffing plan row or other linked records is kept: close it instead to stop applications.";
+
 export function jobRoute(name: string) {
   return { name: "Job", params: { name } };
 }
@@ -113,3 +119,25 @@ export async function setJobsState(
     return [];
   }
 }
+
+/** The Jobs list's columns, in the default order. The row menu (`actions`) is not one. */
+export const JOB_COLUMNS: DataTableColumn[] = [
+  { key: "title", label: "Job Title", width: "minmax(10rem,1.6fr)" },
+  { key: "state", label: "Status", width: "5.5rem" },
+  { key: "priority", label: "Priority", width: "5rem" },
+  { key: "openings", label: "Openings", width: "5.5rem", align: "right" },
+  { key: "statuses", label: "Applicant status", width: "minmax(9.5rem,1.4fr)" },
+  { key: "new", label: "New", width: "4rem", align: "right" },
+  { key: "days_open", label: "Days open", width: "4.5rem", align: "right" },
+  { key: "team", label: "Hiring team", width: "5.5rem" },
+  { key: "last_activity", label: "Last activity", width: "minmax(6rem,0.6fr)" },
+];
+
+/** What a saved layout of the Jobs page keeps. */
+export const JOBS_LAYOUT: LayoutSetup = {
+  page: "Jobs",
+  keys: ["state", "q", "department", "designation", "filters", "sort", "order"],
+  columns: JOB_COLUMNS.map((column) => column.key),
+  fixed: ["title"],
+  storageKey: "jobs",
+};

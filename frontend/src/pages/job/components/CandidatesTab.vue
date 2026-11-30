@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DebouncedInput from "../../../components/DebouncedInput.vue";
 import SortControl from "../../../components/SortControl.vue";
+import PhoneToolbar from "../../../components/PhoneToolbar.vue";
 import RefreshButton from "../../../components/RefreshButton.vue";
 import { useSort } from "../../../data/sort";
 import { computed, ref } from "vue";
@@ -17,8 +18,8 @@ const props = defineProps<{
 	refreshJob: () => Promise<unknown>;
 }>();
 
-// Combobox items cannot have an empty value, so "Active" (no status filter) uses this one.
-const ACTIVE = "__active__";
+// Combobox items cannot have an empty value, so "All" (no status filter) uses this one.
+const ALL = "__all__";
 
 const view = useQueryState("view", "board", ["list", "board"]);
 const status = useQueryState("status");
@@ -32,7 +33,11 @@ const params = computed(() => ({
 const stages = useCandidatesCall<Stages>("get_stages", () => params.value);
 
 const statusOptions = computed(() => [
-	{ label: "Active", value: ACTIVE, count: stages.data?.active },
+	{
+		label: "All",
+		value: ALL,
+		count: stages.data?.stages.reduce((total, row) => total + row.count, 0),
+	},
 	...(stages.data?.stages ?? []).map((row) => ({
 		label: row.status,
 		value: row.status,
@@ -40,8 +45,8 @@ const statusOptions = computed(() => [
 	})),
 ]);
 const statusFilter = computed({
-	get: () => status.value || ACTIVE,
-	set: (value: string) => (status.value = value === ACTIVE ? "" : value),
+	get: () => status.value || ALL,
+	set: (value: string) => (status.value = value === ALL ? "" : value),
 });
 
 const isList = computed(() => view.value === "list");
@@ -81,33 +86,39 @@ function changed() {
 			label="View in Candidates"
 			:route="candidatesRoute"
 		/>
-		<div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-			<RefreshButton :refresh="refresh" />
-			<TabButtons v-model="view" :options="views" aria-label="View" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="busy && Boolean(search)"
-				placeholder="Search candidates"
-				class="w-50"
-			/>
-			<Combobox
-				v-model="statusFilter"
-				:options="statusOptions"
-				trigger="button"
-				hide-search
-				class="w-48 shrink-0"
-				aria-label="Status"
-			>
-				<template #item-suffix="{ item }">
-					<span
-						v-if="(item as { count?: number }).count != null"
-						class="ms-auto shrink-0 text-sm tabular-nums text-ink-gray-6"
-						>{{ (item as { count?: number }).count }}</span
-					>
+		<div class="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full">
+			<PhoneToolbar :active="Boolean(status)">
+				<template #start>
+					<RefreshButton :refresh="refresh" />
+					<TabButtons v-model="view" :options="views" aria-label="View" />
 				</template>
-			</Combobox>
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="busy && Boolean(search)"
+					placeholder="Search candidates"
+					class="w-50"
+				/>
+				<template #more>
+					<Combobox
+						v-model="statusFilter"
+						:options="statusOptions"
+						trigger="button"
+						hide-search
+						class="w-48 shrink-0"
+						aria-label="Status"
+					>
+						<template #item-suffix="{ item }">
+							<span
+								v-if="(item as { count?: number }).count != null"
+								class="ms-auto shrink-0 text-sm tabular-nums text-ink-gray-6"
+								>{{ (item as { count?: number }).count }}</span
+							>
+						</template>
+					</Combobox>
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+				</template>
+			</PhoneToolbar>
 		</div>
 	</div>
 

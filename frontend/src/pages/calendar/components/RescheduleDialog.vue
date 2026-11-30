@@ -241,13 +241,13 @@ async function save() {
 		</DialogBody>
 
 		<template #actions>
-			<div class="flex items-center justify-between gap-2">
+			<div class="flex items-center justify-between gap-2 max-sm:flex-wrap">
 				<span
-					class="min-w-0 truncate text-sm"
+					class="min-w-0 truncate text-sm max-sm:basis-full max-sm:whitespace-normal"
 					:class="clash.length || problem ? 'text-ink-amber-8' : 'text-ink-gray-6'"
 					>{{ summary }}</span
 				>
-				<span class="flex shrink-0 gap-2">
+				<span class="ms-auto flex shrink-0 gap-2">
 					<Button label="Cancel" :disabled="saving" @click="open = false" />
 					<Button
 						variant="solid"

@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, ref } from "vue";
 import { Badge, Button, call, Dropdown, TabButtons, toast } from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import StatusBadge from "../../../components/StatusBadge.vue";
 import ConfirmSend from "../../../components/ConfirmSend.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import AvatarRow from "./AvatarRow.vue";
+import EmailReadDialog from "./EmailReadDialog.vue";
 import FeedbackCard from "./FeedbackCard.vue";
+import ReminderLine from "./ReminderLine.vue";
 import { DocType, INTERVIEW_UNDECIDED, InterviewStatus } from "../../../constants";
 import { boot, canWrite } from "../../../data/boot";
 import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
-import { remindFeedback, summaryTone, verdictOf, verdictSummary } from "../utils/evaluation";
+import { summaryTone, verdictOf, verdictSummary } from "../utils/evaluation";
+import { useFeedbackReminders } from "../utils/reminders";
 import { CANDIDATE_REPLY_BADGES, interviewRoute, scheduleRoute } from "../../../data/interviews";
 import { daysAgo, parseDate, shortDate, timeRange } from "../../../data/format";
 import { useQueryState } from "../../../data/query";
-import type { Interview, Interviews, PanelMember } from "../utils/api";
+import type { Interview, Interviews } from "../utils/api";
 
 const props = defineProps<{
 	name: string;
@@ -93,29 +96,18 @@ const TONE_TEXT = {
 // Expand all / Collapse all on the open interview's feedback.
 const allOpen = ref(false);
 
-// Send reminder: the HRMS feedback reminder email, once a day per person. It emails
-// someone, so it asks first (`ConfirmSend`), as Home's Remind does.
-const canRemind = boot.hrStaff && canWrite(DocType.INTERVIEW);
-const reminded = reactive(new Set<string>());
-const remindOpen = ref(false);
-const remindRow = ref<{ interview: Interview; member: PanelMember } | null>(null);
-function askRemind(interview: Interview, member: PanelMember) {
-	remindRow.value = { interview, member };
-	remindOpen.value = true;
-}
-async function remind(): Promise<boolean> {
-	const row = remindRow.value;
-	if (!row) return false;
-	try {
-		await remindFeedback(row.interview.name, row.member.user);
-		reminded.add(`${row.interview.name}|${row.member.user}`);
-		toast.success(`Reminder sent to ${row.member.full_name}`);
-		return true;
-	} catch (error) {
-		showError(error, "Could not send the reminder");
-		return false;
-	}
-}
+const {
+	canRemind,
+	remindOpen,
+	remindRow,
+	readOpen,
+	reading,
+	remindersOf,
+	remindedToday,
+	askRemind,
+	remind,
+	readReminder,
+} = useFeedbackReminders(() => props.interviews);
 
 // No Under Review: Next Hire reminds the panel of Pending interviews that ended, and an
 // Under Review one would fall to HRMS's daily reminder instead (`next_hire/feedback.py`).
@@ -265,9 +257,11 @@ const evaluatedSelected = computed(() =>
 						<span v-else class="lucide-calendar-x size-4 text-ink-gray-4" />
 					</span>
 					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span class="truncate text-base text-ink-gray-9">
-							{{ interview.title || "Interview" }}
-							<span class="text-xs text-ink-gray-5"
+						<span class="flex min-w-0 items-baseline gap-1">
+							<span class="truncate text-base text-ink-gray-9">{{
+								interview.title || "Interview"
+							}}</span>
+							<span class="shrink-0 text-xs text-ink-gray-5"
 								>· {{ progress(interview) }}</span
 							>
 						</span>
@@ -324,7 +318,12 @@ const evaluatedSelected = computed(() =>
 		<section v-if="rows.length" class="flex flex-col gap-3">
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<h2 class="text-lg font-medium text-ink-gray-9">Every round at a glance</h2>
-				<TabButtons v-model="roundFilter" :options="roundOptions" aria-label="Rounds" />
+				<TabButtons
+					v-model="roundFilter"
+					:options="roundOptions"
+					aria-label="Rounds"
+					class="max-sm:max-w-full max-sm:overflow-x-auto"
+				/>
 			</div>
 			<p v-if="!filtered.length" class="text-sm text-ink-gray-5">No round matches.</p>
 			<div v-else class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2.5">
@@ -449,28 +448,24 @@ const evaluatedSelected = computed(() =>
 							? `Feedback due since ${shortDate(selected.date)}`
 							: "Feedback opens after the interview"
 					}}</span>
+					<ReminderLine
+						:reminders="remindersOf(selected, member)"
+						@read="readReminder"
+					/>
 				</span>
 				<Badge theme="amber" label="Not submitted" />
 				<Button
 					v-if="canRemind && selected.ended && member.user !== boot.user"
-					:icon-left="
-						reminded.has(`${selected.name}|${member.user}`)
-							? 'lucide-check'
-							: 'lucide-bell'
-					"
-					:disabled="reminded.has(`${selected.name}|${member.user}`)"
+					:icon-left="remindedToday(selected, member) ? 'lucide-check' : 'lucide-bell'"
+					:disabled="remindedToday(selected, member)"
 					:aria-label="
-						reminded.has(`${selected.name}|${member.user}`)
+						remindedToday(selected, member)
 							? `Reminder sent to ${member.full_name}`
 							: `Send reminder to ${member.full_name}`
 					"
 					@click="askRemind(selected, member)"
 				>
-					{{
-						reminded.has(`${selected.name}|${member.user}`)
-							? "Reminder sent"
-							: "Send reminder"
-					}}
+					{{ remindedToday(selected, member) ? "Reminder sent" : "Send reminder" }}
 				</Button>
 			</div>
 
@@ -494,5 +489,6 @@ const evaluatedSelected = computed(() =>
 			:message="`This emails the feedback reminder to ${remindRow.member.full_name} about ${candidateName}'s interview. They can get one a day at most.`"
 			:send="remind"
 		/>
+		<EmailReadDialog v-model:open="readOpen" :name="name" :communication="reading" />
 	</div>
 </template>

@@ -3,18 +3,30 @@ import SortControl from "../../components/SortControl.vue";
 import { useSort, type SortOption } from "../../data/sort";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Badge, Breadcrumbs, Button, Combobox, Dropdown, PageHeader, toast } from "frappe-ui";
+import {
+	Badge,
+	Breadcrumbs,
+	Button,
+	Combobox,
+	Dropdown,
+	PageHeader,
+	toast,
+	Tooltip,
+} from "frappe-ui";
 import TableFooter from "../../components/TableFooter.vue";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
 import StatusBar from "./components/StatusBar.vue";
 import { DAYS_OPEN_ALERT, DAYS_OPEN_WARNING, statusColor } from "./utils/statuses";
 import { DocType, JobState, LinkDocType, type JobStateName } from "../../constants";
-import { canCreate, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canWrite } from "../../data/boot";
 import { deskUrl } from "../../data/desk";
 import { useJobFormDialog } from "../../data/jobForm";
 import { plural, relativeTime } from "../../data/format";
 import {
+	JOB_COLUMNS,
 	jobMeta,
+	JOBS_LAYOUT,
+	JOB_DELETE_NOTE,
 	jobRoute,
 	setJobsState,
 	useJobsCall,
@@ -33,26 +45,27 @@ import {
 	type FilterField,
 } from "../../data/filters";
 import { useQueryJson, useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import LinkMultiSelect from "../../components/LinkMultiSelect.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import SelectionBar from "../../components/SelectionBar.vue";
+import DeleteDialog from "../../components/DeleteDialog.vue";
 import AvatarStack from "../../components/AvatarStack.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
+import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
+import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import LayoutMenu from "../../components/LayoutMenu.vue";
+import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
+import { useListLayout } from "../../data/layouts";
 
-const COLUMNS: DataTableColumn[] = [
-	{ key: "title", label: "Job Title", width: "minmax(10rem,1.6fr)" },
-	{ key: "state", label: "Status", width: "5.5rem" },
-	{ key: "priority", label: "Priority", width: "5rem" },
-	{ key: "openings", label: "Openings", width: "5.5rem", align: "right" },
-	{ key: "statuses", label: "Applicant status", width: "minmax(9.5rem,1.4fr)" },
-	{ key: "new", label: "New", width: "4rem", align: "right" },
-	{ key: "days_open", label: "Days open", width: "4.5rem", align: "right" },
-	{ key: "team", label: "Hiring team", width: "5.5rem" },
-	{ key: "last_activity", label: "Last activity", width: "minmax(6rem,0.6fr)" },
-	{ key: "actions", label: "", width: "3rem", align: "right" },
-];
+const ACTIONS_COLUMN: DataTableColumn = {
+	key: "actions",
+	label: "",
+	width: "3rem",
+	align: "right",
+};
 
 // Sort fields with the Desk field labels.
 const SORTS: SortOption[] = [
@@ -74,6 +87,14 @@ const DOTS: Record<Tab, string> = {
 const router = useRouter();
 
 const { sort, order } = useSort(SORTS, "last_updated");
+
+// Saved layouts: the filters, search, sort and columns under a name.
+const layout = useListLayout(JOBS_LAYOUT);
+const layoutMenu = ref<InstanceType<typeof LayoutMenu> | null>(null);
+const columns = computed(() => {
+	const byKey = new Map(JOB_COLUMNS.map((column) => [column.key, column]));
+	return [...layout.columnKeys.flatMap((key) => byKey.get(key) ?? []), ACTIONS_COLUMN];
+});
 
 // The quick filters: the status menu, search, and departments and designations (each
 // a multi-select, 5 at first, the rest found by search; lists in the URL). The Filter
@@ -187,10 +208,38 @@ watch(
 	() => (selection.value = [])
 );
 
+const canDeleteJobs = canDelete(DocType.JOB_OPENING);
+const deleteOpen = ref(false);
 const bulkActions = [
-	{ label: "Close", icon: "lucide-circle-stop", onClick: () => bulkSet(JobState.CLOSED) },
-	{ label: "Open", icon: "lucide-circle-play", onClick: () => bulkSet(JobState.OPEN) },
+	...(canEditJobs
+		? [
+				{
+					label: "Close",
+					icon: "lucide-circle-stop",
+					onClick: () => bulkSet(JobState.CLOSED),
+				},
+				{
+					label: "Open",
+					icon: "lucide-circle-play",
+					onClick: () => bulkSet(JobState.OPEN),
+				},
+		  ]
+		: []),
+	...(canDeleteJobs
+		? [
+				{
+					label: "Delete",
+					icon: "lucide-trash-2",
+					theme: "red" as const,
+					onClick: () => (deleteOpen.value = true),
+				},
+		  ]
+		: []),
 ];
+function afterDelete(_deleted: string[], kept: string[]) {
+	selection.value = kept;
+	reloadJobs();
+}
 const allSelected = computed(() => {
 	const rows = jobs.data?.rows ?? [];
 	return rows.length > 0 && rows.every((job) => selection.value.includes(job.name));
@@ -281,10 +330,23 @@ function actions(job: JobRow) {
 
 <template>
 	<PageHeader>
-		<Breadcrumbs :items="[{ label: 'Jobs', route: { name: 'Jobs' } }]" />
-		<div class="flex items-center gap-2">
+		<div class="flex min-w-0 items-center gap-1">
+			<Breadcrumbs :items="[{ label: 'Jobs', route: { name: 'Jobs' } }]" />
+			<span class="text-ink-gray-4" aria-hidden="true">/</span>
+			<LayoutMenu ref="layoutMenu" :layout="layout" />
+		</div>
+		<div class="flex shrink-0 items-center gap-2">
+			<LayoutSaveButtons :layout="layout" @save-new="layoutMenu?.saveNew()" />
+			<Tooltip v-if="canCreateJob && isPhone" text="Create job">
+				<Button
+					variant="solid"
+					icon="lucide-plus"
+					aria-label="Create job"
+					@click="createJob"
+				/>
+			</Tooltip>
 			<Button
-				v-if="canCreateJob"
+				v-else-if="canCreateJob"
 				variant="solid"
 				icon-left="lucide-plus"
 				label="Create job"
@@ -312,54 +374,82 @@ function actions(job: JobRow) {
 			</p>
 		</div>
 		<div class="flex flex-[1_1_40rem] flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
-			<RefreshButton :refresh="refresh" />
-			<DebouncedInput
-				v-model="search"
-				icon
-				:loading="jobs.fetching && Boolean(search)"
-				placeholder="Search jobs"
-				class="min-w-30 flex-[0_1_13.75rem]"
-			/>
-			<div class="w-44 shrink-0">
-				<LinkMultiSelect
-					v-model="departments"
-					:doctype="LinkDocType.DEPARTMENT"
-					placeholder="All departments"
-				/>
-			</div>
-			<div class="w-44 shrink-0">
-				<LinkMultiSelect
-					v-model="designations"
-					:doctype="LinkDocType.DESIGNATION"
-					placeholder="All designations"
-				/>
-			</div>
-			<Combobox
-				v-model="tab"
-				:options="tabs"
-				trigger="button"
-				hide-search
-				class="w-44 shrink-0"
-				aria-label="Status"
+			<PhoneToolbar
+				:active="
+					Boolean(
+						departments.length ||
+							designations.length ||
+							tab !== 'all' ||
+							complete.length
+					)
+				"
 			>
-				<template #prefix>
-					<span class="size-1.5 rounded-full" :class="DOTS[tab]" aria-hidden="true" />
+				<template #start>
+					<RefreshButton :refresh="refresh" />
 				</template>
-				<template #item-prefix="{ item }">
-					<span
-						class="size-1.5 rounded-full"
-						:class="DOTS[(item as { value: Tab }).value]"
-						aria-hidden="true"
+				<DebouncedInput
+					v-model="search"
+					icon
+					:loading="jobs.fetching && Boolean(search)"
+					placeholder="Search jobs"
+					class="min-w-30 flex-[0_1_13.75rem]"
+				/>
+				<template #more>
+					<div class="w-44 shrink-0">
+						<LinkMultiSelect
+							v-model="departments"
+							:doctype="LinkDocType.DEPARTMENT"
+							placeholder="All departments"
+						/>
+					</div>
+					<div class="w-44 shrink-0">
+						<LinkMultiSelect
+							v-model="designations"
+							:doctype="LinkDocType.DESIGNATION"
+							placeholder="All designations"
+						/>
+					</div>
+					<Combobox
+						v-model="tab"
+						:options="tabs"
+						trigger="button"
+						hide-search
+						class="w-44 shrink-0"
+						aria-label="Status"
+					>
+						<template #prefix>
+							<span
+								class="size-1.5 rounded-full"
+								:class="DOTS[tab]"
+								aria-hidden="true"
+							/>
+						</template>
+						<template #item-prefix="{ item }">
+							<span
+								class="size-1.5 rounded-full"
+								:class="DOTS[(item as { value: Tab }).value]"
+								aria-hidden="true"
+							/>
+						</template>
+					</Combobox>
+					<FilterMenu
+						v-model="filterRows"
+						:fields="filterFields"
+						:busy="jobs.fetching"
+					/>
+					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+					<ColumnsMenu
+						v-model="layout.columnKeys"
+						:columns="JOB_COLUMNS"
+						:fixed="JOBS_LAYOUT.fixed"
 					/>
 				</template>
-			</Combobox>
-			<FilterMenu v-model="filterRows" :fields="filterFields" :busy="jobs.fetching" />
-			<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+			</PhoneToolbar>
 		</div>
 	</div>
 
 	<div
-		class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 text-xs text-ink-gray-5"
+		class="flex shrink-0 max-sm:hidden flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-2 text-xs text-ink-gray-5"
 	>
 		<span>Applicant status:</span>
 		<span
@@ -374,12 +464,12 @@ function actions(job: JobRow) {
 	<div class="relative flex min-h-0 flex-1 flex-col px-5">
 		<DataTable
 			v-model:selection="selection"
-			:selectable="canEditJobs"
-			:columns="COLUMNS"
+			:selectable="canEditJobs || canDeleteJobs"
+			:columns="columns"
 			:rows="jobs.data?.rows ?? []"
 			:row-route="rowRoute"
 			:row-height="56"
-			storage-key="jobs"
+			:storage-key="layout.storageKey"
 			min-table-width="62rem"
 			:loading="jobs.pending"
 			:refreshing="jobs.refreshing"
@@ -500,6 +590,15 @@ function actions(job: JobRow) {
 			:busy="bulkState !== null"
 			@select-all="selection = (jobs.data?.rows ?? []).map((job) => job.name)"
 			@clear="selection = []"
+		/>
+		<DeleteDialog
+			v-if="canDeleteJobs"
+			v-model:open="deleteOpen"
+			:doctype="DocType.JOB_OPENING"
+			:names="selection"
+			noun="job"
+			:description="JOB_DELETE_NOTE"
+			@deleted="afterDelete"
 		/>
 	</div>
 

@@ -189,7 +189,7 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 			{{ data.error.message }}
 		</p>
 
-		<div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
 			<template v-if="data.data">
 				<NumberCard
 					v-for="tile in tiles"
@@ -267,46 +267,56 @@ const NUMBER = "px-2 py-2.5 text-right tabular-nums";
 							</div>
 						</div>
 
-						<div class="flex flex-col">
-							<div
-								class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(0,1fr)_4.5rem] gap-3 pb-1.5 text-xs text-ink-gray-5"
-							>
-								<span>Source</span><span>Applicants</span><span>Hires</span
-								><span class="text-right">Gap</span>
-							</div>
-							<div
-								v-for="row in shares"
-								:key="row.source"
-								class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(0,1fr)_4.5rem] items-center gap-3 border-t border-outline-gray-1 py-2"
-							>
-								<span class="flex min-w-0 items-center gap-2 text-ink-gray-8">
-									<span
-										class="size-2.5 shrink-0 rounded-1"
-										:style="{ background: colors[row.source] }"
-									/>
-									<span class="truncate">{{ row.source }}</span>
-								</span>
-								<span class="flex items-center gap-2">
-									<Progress :value="row.applicants" size="sm" class="flex-1" />
-									<span class="w-9 text-right tabular-nums"
-										>{{ row.applicants }}%</span
-									>
-								</span>
-								<span class="flex items-center gap-2">
-									<Progress :value="row.hires" size="sm" class="flex-1" />
-									<span class="w-9 text-right tabular-nums"
-										>{{ row.hires }}%</span
-									>
-								</span>
-								<span class="text-right">
-									<Badge
-										size="sm"
-										:theme="
-											row.gap > 0 ? 'green' : row.gap < 0 ? 'red' : 'gray'
-										"
-										:label="`${row.gap > 0 ? '+' : ''}${row.gap} pts`"
-									/>
-								</span>
+						<div class="overflow-x-auto">
+							<div class="flex min-w-[28rem] flex-col">
+								<div
+									class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(0,1fr)_4.5rem] gap-3 pb-1.5 text-xs text-ink-gray-5"
+								>
+									<span>Source</span><span>Applicants</span><span>Hires</span
+									><span class="text-right">Gap</span>
+								</div>
+								<div
+									v-for="row in shares"
+									:key="row.source"
+									class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_minmax(0,1fr)_4.5rem] items-center gap-3 border-t border-outline-gray-1 py-2"
+								>
+									<span class="flex min-w-0 items-center gap-2 text-ink-gray-8">
+										<span
+											class="size-2.5 shrink-0 rounded-1"
+											:style="{ background: colors[row.source] }"
+										/>
+										<span class="truncate">{{ row.source }}</span>
+									</span>
+									<span class="flex items-center gap-2">
+										<Progress
+											:value="row.applicants"
+											size="sm"
+											class="flex-1"
+										/>
+										<span class="w-9 text-right tabular-nums"
+											>{{ row.applicants }}%</span
+										>
+									</span>
+									<span class="flex items-center gap-2">
+										<Progress :value="row.hires" size="sm" class="flex-1" />
+										<span class="w-9 text-right tabular-nums"
+											>{{ row.hires }}%</span
+										>
+									</span>
+									<span class="text-right">
+										<Badge
+											size="sm"
+											:theme="
+												row.gap > 0
+													? 'green'
+													: row.gap < 0
+													? 'red'
+													: 'gray'
+											"
+											:label="`${row.gap > 0 ? '+' : ''}${row.gap} pts`"
+										/>
+									</span>
+								</div>
 							</div>
 						</div>
 						<p

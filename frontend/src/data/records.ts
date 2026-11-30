@@ -161,7 +161,7 @@ export function keepEdits<T extends Record<string, unknown>>(
 /**
  * The editing state of a record form: its values, whether they changed, the fields in
  * Desk's groups with their show, required and read-only rules, and what is missing.
- * `reset()` runs when a new form loads.
+ * `reset()` runs when a new form loads; a dialog also runs it when it opens.
  */
 export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   const values = ref<RecordValues>({});
@@ -179,8 +179,13 @@ export function useRecordEditor(form: { data: RecordForm | null | undefined }) {
   watch(
     () => form.data,
     (next, previous) => {
-      // Another record, or nothing typed yet: start from the new answer.
-      if (!next || !previous || next.name !== previous.name || !changed.value)
+      if (
+        !next ||
+        !previous ||
+        next.name !== previous.name ||
+        !saved.value ||
+        !changed.value
+      )
         return reset();
       values.value = keepEdits(
         cleanRich(values.value),
@@ -382,4 +387,29 @@ export async function fetchFrom(
     showError(error, `Could not fetch from ${link.label}`);
     return {};
   }
+}
+
+const DELETE_ITEMS = "frappe.desk.reportview.delete_items";
+// Desk runs a bigger batch in the background without telling the page when it ends,
+// so the page sends batches Desk answers at once.
+const DELETE_BATCH = 10;
+
+/**
+ * Deletes records through Desk's own `delete_items`, which checks each record's
+ * permission and runs its hooks. Returns the ones it could not delete (still linked to
+ * other records, or submitted).
+ */
+export async function deleteRecords(
+  doctype: string,
+  names: string[]
+): Promise<string[]> {
+  const failed: string[] = [];
+  for (let start = 0; start < names.length; start += DELETE_BATCH) {
+    const answer = await call(DELETE_ITEMS, {
+      doctype,
+      items: JSON.stringify(names.slice(start, start + DELETE_BATCH)),
+    });
+    failed.push(...((answer as string[] | null) ?? []));
+  }
+  return failed;
 }

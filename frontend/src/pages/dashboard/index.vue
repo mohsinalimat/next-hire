@@ -96,13 +96,13 @@ const updated = computed(() => {
 
 		<KpiTiles :summary="summary" :compare-label="selected.compare" />
 
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(19rem,100%),1fr))] gap-4">
 			<ApplicationsCard :period="period" :compare-label="selected.compare" />
 			<FunnelCard v-if="show.funnel" :period="period" />
 			<ApplicantSourcesCard :period="period" :period-label="selected.period" />
 		</div>
 
-		<div class="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] gap-4">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(19rem,100%),1fr))] gap-4">
 			<HiresByDepartmentCard v-if="show.hires" :period="period" />
 			<HireSourcesCard v-if="show.hireSources" :period="period" />
 			<HiringPlanCard v-if="show.hires" :period="period" />

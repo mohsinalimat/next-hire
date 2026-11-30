@@ -136,7 +136,12 @@ async function add() {
 				placeholder="Search by name or email"
 				aria-label="Search the talent pool"
 			/>
-			<TabButtons v-model="kind" :options="kindOptions" aria-label="Who" />
+			<TabButtons
+				v-model="kind"
+				:options="kindOptions"
+				aria-label="Who"
+				class="max-sm:overflow-x-auto"
+			/>
 
 			<div
 				class="-mx-4 h-[min(24rem,calc(100dvh-26rem))] overflow-y-auto px-4 sm:-mx-6 sm:px-6"
