@@ -182,7 +182,8 @@ def ai_match(applicant) -> dict | None:
 	scoring with AI is off, the candidate has no job, the job's fields are empty, or the
 	candidate's text fields are empty. The API is called only for an active candidate of an
 	open job whose inputs changed since the stored answer, while the API is not paused and
-	the day's limit is not reached; otherwise the stored answer, if any, is reused."""
+	the day's limit is not reached; otherwise the stored answer, if any, is reused. HR's
+	Read resume again (`flags.next_hire_force_ai`) also scores a closed candidate or job."""
 	settings = ai_settings()
 	if not settings or not applicant.get("job_title"):
 		return None
@@ -201,9 +202,9 @@ def ai_match(applicant) -> dict | None:
 		# The same words went to the model, but the flags may have changed since: the
 		# reasons to check the answer are worked out again.
 		return _weighted({**stored, "check": check_reasons(applicant)}, settings)
+	closed = applicant.get("status") in closed_statuses() or job.status == JOB_OPENING_CLOSED
 	if (
-		applicant.get("status") in closed_statuses()
-		or job.status == JOB_OPENING_CLOSED
+		(closed and not frappe.flags.next_hire_force_ai)
 		or frappe.cache.get_value(PAUSE_KEY)
 		or not _within_daily_limit()
 	):

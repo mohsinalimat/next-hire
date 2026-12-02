@@ -33,6 +33,10 @@ from next_hire.document_text import odt_text, rtf_text
 from next_hire.settings import closed_statuses
 from next_hire.utils import retry_on_conflict
 
+# Read resume again marks the applicant while the read and its AI answer run, so the
+# Candidate page can wait for them. A job that dies never clears it: it expires.
+READING_SECONDS = 10 * 60
+
 # Text kept on the applicant. A resume is a few pages; this keeps a runaway file small.
 MAX_TEXT_LENGTH = 100_000
 # Pages read from a PDF.
@@ -188,34 +192,56 @@ def _superseded(job: str, revision: str | None) -> bool:
 	return bool(revision and latest and latest != revision)
 
 
-def enqueue(applicant: str, parse: bool = True) -> None:
+def enqueue(applicant: str, parse: bool = True, force_ai: bool = False) -> None:
 	"""Read the resume (`parse`) and match again in the applicant's job after this save,
-	after its stage emails (`applicant_jobs`)."""
-	applicant_jobs.queue(applicant, applicant_jobs.RESUME, parse=parse)
+	after its stage emails (`applicant_jobs`). `force_ai` asks the model also for a closed
+	candidate or job."""
+	applicant_jobs.queue(applicant, applicant_jobs.RESUME, parse=parse, force_ai=force_ai)
 
 
-def enqueue_ai(applicant: str) -> None:
-	"""Match again with a new AI answer, on the long queue: the model can take minutes."""
+def enqueue_ai(applicant: str, force_ai: bool = False) -> None:
+	"""Match again with a new AI answer, on the long queue: the model can take minutes.
+	A forced answer has a job ID of its own, so an automatic job already queued for the
+	applicant, which leaves a closed candidate out, does not take its place."""
 	frappe.enqueue(
 		process_applicant,
 		queue="long",
 		applicant=applicant,
 		parse=False,
 		new_transaction=True,
-		job_id=f"next_hire:ai:{applicant}",
+		force_ai=force_ai,
+		job_id=f"next_hire:ai{':forced' if force_ai else ''}:{applicant}",
 		deduplicate=True,
 	)
 
 
+def _reading_key(applicant: str) -> str:
+	return f"next_hire:reading_resume:{applicant}"
+
+
+def is_reading(applicant: str) -> bool:
+	"""Read resume again still runs for the applicant: the read, or its AI answer."""
+	return bool(frappe.cache.get_value(_reading_key(applicant)))
+
+
+def done_reading(applicant: str) -> None:
+	frappe.cache.delete_value(_reading_key(applicant))
+
+
 @retry_on_conflict
 def process_applicant(
-	applicant: str, parse: bool = True, new_transaction: bool = False, ask_ai: bool = True
+	applicant: str,
+	parse: bool = True,
+	new_transaction: bool = False,
+	ask_ai: bool = True,
+	force_ai: bool = False,
 ) -> None:
 	"""Read the resume and score the applicant. A background job passes `new_transaction`:
 	the read and the model call take seconds to minutes, while HR or another app may save
 	the applicant. Writing in a new transaction keeps their saves from failing the write
 	(MariaDB error 1020). Without `ask_ai`, scoring with AI keeps the answer it has and
-	sets `flags.next_hire_ai_skipped` when it needs a new one (`applicant_jobs`)."""
+	sets `flags.next_hire_ai_skipped` when it needs a new one (`applicant_jobs`). With
+	`force_ai`, a closed candidate or job is scored with AI too."""
 	from next_hire.matching import calculate_match
 	from next_hire.resume_check import check_text, clean_text
 
@@ -238,10 +264,12 @@ def process_applicant(
 		}
 		doc.update(values)
 	frappe.flags.next_hire_no_ai_call = not ask_ai
+	frappe.flags.next_hire_force_ai = force_ai
 	try:
 		match = calculate_match(doc)
 	finally:
 		frappe.flags.next_hire_no_ai_call = False
+		frappe.flags.next_hire_force_ai = False
 	values.update(
 		{
 			"custom_nh_match_score": match["score"] or 0,
@@ -264,9 +292,15 @@ def process_applicant(
 						applicant=applicant,
 						parse=False,
 						new_transaction=True,
+						force_ai=force_ai,
 					)
+				# Read resume again goes on: the job just queued clears its mark.
 				return
 		frappe.db.set_value(JOB_APPLICANT, applicant, values, update_modified=False)
+	# A run that may ask the model is the last step of Read resume again. A run without
+	# it is cleared by `applicant_jobs.run_steps`, which knows whether an AI job follows.
+	if ask_ai:
+		done_reading(applicant)
 
 
 # What a match reads, besides the fields scoring with AI sends.
@@ -406,9 +440,18 @@ def applicant_skills(doc) -> list[str]:
 
 @frappe.whitelist(methods=["POST"])
 def refresh(name: str) -> None:
-	"""Parse the resume and match again now, for the Recalculate action."""
+	"""Parse the resume and match again now, for Read resume again. Asked by HR, so a
+	closed candidate or job is scored with AI too."""
 	frappe.has_permission(JOB_APPLICANT, "write", doc=name, throw=True)
-	enqueue(name, parse=True)
+	frappe.cache.set_value(_reading_key(name), 1, expires_in_sec=READING_SECONDS)
+	enqueue(name, parse=True, force_ai=True)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_reading(name: str) -> bool:
+	"""Read resume again still runs for the candidate, for the Candidate page to wait on."""
+	frappe.has_permission(JOB_APPLICANT, "read", doc=name, throw=True)
+	return is_reading(name)
 
 
 # Contact details a resume shows near its top, read by `resume_fields`.
