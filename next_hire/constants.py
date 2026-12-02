@@ -60,6 +60,8 @@ EVENT_PARTICIPANTS = "Event Participants"
 GOOGLE_CALENDAR = "Google Calendar"
 EMAIL_ACCOUNT = "Email Account"
 EMAIL_TEMPLATE = "Email Template"
+CANDIDATE_INTERVIEW_TEMPLATE = "Next Hire · Interview (candidate)"
+BOOKING_LINK_TEMPLATE = "Next Hire · Booking link (candidate)"
 HR_SETTINGS = "HR Settings"
 STAFFING_PLAN = "Staffing Plan"
 STAFFING_PLAN_DETAIL = "Staffing Plan Detail"
@@ -163,6 +165,9 @@ MEETING_TYPES = ("google_meet", "zoom", "link")
 # (`next_hire/integrations/frappe_appointment.py`). Next Hire works without it.
 FRAPPE_APPOINTMENT = "frappe_appointment"
 APPOINTMENT_GROUP = "Appointment Group"
+APPOINTMENT_SETTINGS = "Appointment Settings"
+# frappe_appointment's Event fields that mark a slot the candidate booked.
+BOOKING_FIELDS = ("custom_appointment_group", "custom_user_calendar")
 # An Appointment Group's member rows (frappe_appointment).
 APPOINTMENT_GROUP_MEMBER = "Members"
 USER_APPOINTMENT_AVAILABILITY = "User Appointment Availability"
@@ -181,6 +186,7 @@ LEAVE_APPROVED = "Approved"
 DOCSTATUS_SUBMITTED = 1
 DOCSTATUS_CANCELLED = 2
 EVENT_ATTENDING = "Yes"
+EVENT_DECLINED = "No"
 # Job Opening priority that shows the Urgent badge.
 PRIORITY_URGENT = "Urgent"
 # Job Opening custom_nh_job_type values. A site can add its own with a property setter.

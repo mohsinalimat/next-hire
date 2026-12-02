@@ -176,6 +176,8 @@ async function save() {
 						}:00`,
 						interview_day_end: `${values.interview_day_end ?? DEFAULT_DAY_END}:00`,
 						slot_interval: values.slot_interval || "30",
+						candidate_interview_template: values.candidate_interview_template,
+						booking_link_template: values.booking_link_template,
 						assignment_stage: values.assignment_stage,
 						assignment_status: values.assignment_stage
 							? values.assignment_status
@@ -355,6 +357,28 @@ async function save() {
 					<Select
 						v-model="form.slot_interval"
 						:options="SLOT_INTERVALS"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Candidate interview email"
+					description="Sent to the candidate when an interview is scheduled, moved or cancelled, with a calendar file. Empty sends no email."
+				>
+					<LinkCombobox
+						v-model="form.candidate_interview_template"
+						:doctype="EMAIL_TEMPLATE"
+						placeholder="No email"
+						:disabled="!settings.can_write"
+					/>
+				</SettingsField>
+				<SettingsField
+					label="Booking link email"
+					description="Sent by Resend in Scheduling links, with the candidate's own booking link. Empty turns Resend off."
+				>
+					<LinkCombobox
+						v-model="form.booking_link_template"
+						:doctype="EMAIL_TEMPLATE"
+						placeholder="No email"
 						:disabled="!settings.can_write"
 					/>
 				</SettingsField>

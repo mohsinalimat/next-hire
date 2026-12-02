@@ -15,9 +15,9 @@ from datetime import date, datetime, time, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, formatdate, get_datetime, getdate, now_datetime
+from frappe.utils import add_days, cint, formatdate, get_datetime, getdate, now_datetime
 
-from next_hire import interviews
+from next_hire import interview_email, interviews
 from next_hire.api.integrations import connected_calendars
 from next_hire.constants import (
 	APPOINTMENT_GROUP,
@@ -25,6 +25,8 @@ from next_hire.constants import (
 	DOCSTATUS_SUBMITTED,
 	EMPLOYEE,
 	EVENT,
+	EVENT_ATTENDING,
+	EVENT_DECLINED,
 	EVENT_PARTICIPANTS,
 	GOOGLE_CALENDAR,
 	HR_SETTINGS,
@@ -40,6 +42,7 @@ from next_hire.constants import (
 	LEAVE_APPROVED,
 	MEETING_TYPES,
 	SCHEDULER_LINK,
+	STAGE_LOG,
 	USER,
 )
 from next_hire.email import default_sender, send_template
@@ -59,6 +62,7 @@ from next_hire.utils import (
 	check_once_a_day,
 	check_read,
 	clock_time,
+	event_replies,
 	interview_ended,
 	interview_panels,
 	interview_rounds,
@@ -86,6 +90,14 @@ MAX_BUSY_PEOPLE = 12
 MAX_MATCH_SCORES = 50
 # How long a cancel can be undone.
 UNDO_MINUTES = 10
+# Scheduling links: interviews from today to this many days ahead, and interviews
+# without a time made in the last NEEDS_TIME_DAYS days, at most MAX_TRACKER of each.
+TRACKER_DAYS = 14
+NEEDS_TIME_DAYS = 30
+MAX_TRACKER = 200
+# Functions called with (interview name, booking link) that return the link for that
+# candidate, as their stage email sends it (careers adds its interview token).
+BOOKING_LINK_HOOK = "next_hire_booking_link"
 # Office hours free times use when Next Hire Settings has none, in minutes from midnight.
 DAY_START = 9 * 60
 DAY_END = 19 * 60
@@ -95,6 +107,7 @@ NO_MEETING = {
 	"meeting_link": None,
 	"location": None,
 	"meeting_type": None,
+	"meeting_made": False,
 	"invited": False,
 	"booked": False,
 }
@@ -367,6 +380,7 @@ def _meetings(interview_names: list[str]) -> dict[str, dict]:
 			"add_video_conferencing",
 			"custom_nh_meeting_type",
 			*(frappe_appointment.EVENT_FIELDS if booking else ()),
+			*(("custom_meet_data",) if booking else ()),
 		],
 		filters={"reference_doctype": INTERVIEW, "reference_docname": ["in", interview_names]},
 		order_by="creation asc",
@@ -386,8 +400,14 @@ def _meetings(interview_names: list[str]) -> dict[str, dict]:
 			or (frappe_appointment.meeting_type(row.custom_meeting_provider) if booking else None)
 			or ("google_meet" if row.add_video_conferencing else None)
 			or _meeting_type(row.google_meet_link, location),
+			# Next Hire made the meeting (Google Meet with the invite, or Zoom through
+			# frappe_appointment): a reschedule keeps it, an undone cancel makes a new one.
+			"meeting_made": bool(
+				row.add_video_conferencing
+				or (row.get("custom_meet_data") and not frappe_appointment.is_booked(row))
+			),
 			"invited": bool(row.sync_with_google_calendar),
-			"booked": bool(booking and (row.custom_appointment_group or row.custom_user_calendar)),
+			"booked": frappe_appointment.is_booked(row),
 		}
 	return meetings
 
@@ -752,6 +772,186 @@ def get_booking_panel_check(
 	}
 
 
+@frappe.whitelist(methods=["GET"])
+def get_tracker() -> dict:
+	"""Scheduling links: the undecided interviews by what they need.
+
+	- `needs_time`: no date yet, made in the last NEEDS_TIME_DAYS days. The candidate
+	  may have the round's scheduler link from the stage email.
+	- `declined`: a panel member declined the invite.
+	- `confirmed`: the whole panel accepted.
+	- `waiting`: the rest, from today to TRACKER_DAYS days ahead.
+
+	The candidate's reply is not used: the candidate is emailed, not invited. Read
+	through `frappe.get_list` with `interview_scope`, so an interviewer sees only the
+	interviews they are on. `truncated` is True when a list has more than MAX_TRACKER."""
+	check_read(INTERVIEW)
+	today = getdate()
+	base = [["status", "in", INTERVIEW_UNDECIDED], ["docstatus", "=", 0], *interview_scope()]
+	unscheduled = frappe.get_list(
+		INTERVIEW,
+		fields=_EVENT_FIELDS,
+		filters=[
+			*base,
+			["scheduled_on", "is", "not set"],
+			["creation", ">=", add_days(today, -NEEDS_TIME_DAYS)],
+		],
+		order_by="creation desc",
+		limit=MAX_TRACKER + 1,
+	)
+	upcoming = frappe.get_list(
+		INTERVIEW,
+		fields=_EVENT_FIELDS,
+		filters=[*base, ["scheduled_on", "between", [today, add_days(today, TRACKER_DAYS)]]],
+		order_by="scheduled_on asc, from_time asc",
+		limit=MAX_TRACKER + 1,
+	)
+	truncated = len(unscheduled) > MAX_TRACKER or len(upcoming) > MAX_TRACKER
+	rows = unscheduled[:MAX_TRACKER] + upcoming[:MAX_TRACKER]
+	names = [row.name for row in rows]
+	panels = interview_panels(names)
+	people = user_info(user for users in panels.values() for user in users)
+	replies = event_replies(names)
+	meetings = _meetings(names)
+	rounds = interview_rounds(rows)
+	links = _scheduler_links({row.interview_type for row in unscheduled if row.interview_type})
+	moves = _stage_moves({(row.job_applicant, round_of(row, rounds)) for row in unscheduled})
+
+	result = []
+	for row in rows:
+		round_ = round_of(row, rounds)
+		meeting = meetings.get(row.name, NO_MEETING)
+		panel = [
+			{**people[user], "reply": replies.get((row.name, user))}
+			for user in panels.get(row.name, [])
+			if user in people
+		]
+		result.append(
+			{
+				"name": row.name,
+				"job_applicant": row.job_applicant,
+				"applicant_name": row.applicant_name or row.job_applicant,
+				"job_opening": row.job_opening,
+				"job_title": row.job_title,
+				"interview_type": row.interview_type,
+				"round": round_,
+				"group": _tracker_group(row, panel),
+				"date": str(row.scheduled_on) if row.scheduled_on else None,
+				"from_time": clock_time(row.from_time),
+				"to_time": clock_time(row.to_time),
+				"meeting_type": meeting["meeting_type"],
+				"meeting_link": meeting["meeting_link"],
+				"invited": meeting["invited"],
+				"booked": meeting["booked"],
+				"scheduler_link": None
+				if row.scheduled_on
+				else candidate_booking_link(row.name, links.get(row.interview_type)),
+				# When the candidate last moved to the round's stage, which sends its emails.
+				"moved_on": moves.get((row.job_applicant, round_)),
+				"panel": panel,
+			}
+		)
+	return {"truncated": truncated, "rows": result}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_scheduling_setup() -> dict:
+	"""What scheduling offers the user: the meetings Next Hire makes when HR schedules
+	with no link pasted (Google Meet with the user's Google Calendar, on an interview
+	whose invites go to Google; Zoom when frappe_appointment can make it with that
+	calendar), and whether Next Hire Settings has the candidate's emails
+	(`candidate_email`: scheduled, moved, cancelled; `booking_link_email`: Resend)."""
+	check_read(INTERVIEW)
+	calendar = _google_calendar()
+	return {
+		"google_meet": bool(calendar),
+		"zoom": frappe_appointment.zoom_ready(calendar),
+		"candidate_email": bool(interview_email.template_of(interview_email.INTERVIEW_TEMPLATE_FIELD)),
+		"booking_link_email": bool(interview_email.template_of(interview_email.BOOKING_LINK_TEMPLATE_FIELD)),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def send_booking_link(interview: str) -> dict:
+	"""Email the candidate the booking link of their interview's round again, from
+	Scheduling links. Needs the email permission on the candidate."""
+	doc = frappe.get_doc(INTERVIEW, interview)
+	doc.check_permission("read")
+	frappe.has_permission(JOB_APPLICANT, "email", doc=doc.job_applicant, throw=True)
+	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
+		frappe.throw(_("Only an interview that waits for a decision gets a booking link"))
+	if doc.scheduled_on:
+		frappe.throw(_("This interview already has a time"))
+	link = candidate_booking_link(doc.name, _scheduler_links({doc.interview_type}).get(doc.interview_type))
+	if not link:
+		frappe.throw(_("This round has no booking link"))
+	if not interview_email.template_of(interview_email.BOOKING_LINK_TEMPLATE_FIELD):
+		frappe.throw(_("Set a Booking Link Email in Next Hire Settings first"))
+	if not interview_email.email_booking_link(doc, link):
+		frappe.throw(_("The candidate has no email address"))
+	return {"sent": True}
+
+
+def _tracker_group(row, panel: list[dict]) -> str:
+	if not row.scheduled_on:
+		return "needs_time"
+	replies = [person["reply"] for person in panel]
+	if EVENT_DECLINED in replies:
+		return "declined"
+	if replies and all(reply == EVENT_ATTENDING for reply in replies):
+		return "confirmed"
+	return "waiting"
+
+
+def _scheduler_links(interview_types: set[str]) -> dict[str, str]:
+	"""Each Interview Type's scheduler link, the booking link its stage emails send.
+	Only the link is read, for the types of interviews the user can read."""
+	if not interview_types:
+		return {}
+	return {
+		row.name: row.get(SCHEDULER_LINK)
+		for row in frappe.get_all(
+			INTERVIEW_TYPE,
+			filters={"name": ["in", list(interview_types)]},
+			fields=["name", SCHEDULER_LINK],
+		)
+		if row.get(SCHEDULER_LINK)
+	}
+
+
+def candidate_booking_link(interview: str, link: str | None) -> str | None:
+	"""The round's booking link for this candidate, as their stage email sends it: an app
+	may add what ties a booking to the Interview (`next_hire_booking_link`, called with
+	the interview name and the link). Without one, the link as set on the Interview Type."""
+	if not link:
+		return None
+	for method_path in frappe.get_hooks(BOOKING_LINK_HOOK):
+		link = frappe.get_attr(method_path)(interview, link) or link
+	return link
+
+
+def _stage_moves(pairs: set[tuple[str, str | None]]) -> dict[tuple[str, str], str]:
+	"""When each (applicant, stage) was last moved to, from Stage Log, read with its
+	permissions (it follows the applicant's)."""
+	applicants = {applicant for applicant, stage in pairs if applicant and stage}
+	if not applicants:
+		return {}
+	moves = {}
+	for row in frappe.get_list(
+		STAGE_LOG,
+		fields=["applicant", "to_stage", "changed_on"],
+		filters=[
+			["applicant", "in", list(applicants)],
+			["to_stage", "in", list({stage for _applicant, stage in pairs if stage})],
+		],
+		order_by="changed_on asc",
+		limit_page_length=0,
+	):
+		if (row.applicant, row.to_stage) in pairs:
+			moves[(row.applicant, row.to_stage)] = str(row.changed_on)
+	return moves
+
+
 @frappe.whitelist(methods=["POST"])
 def refresh_replies(interview: str) -> dict:
 	"""Read who accepted the interview's invite from Google now, when the user opens the
@@ -786,18 +986,22 @@ def schedule_interview(
 	location: str | None = None,
 	send_invites: bool = False,
 	send_emails: bool = True,
+	email_candidate: bool = True,
 ) -> dict:
 	"""Schedule the candidate's interview for `stage`: move them to the stage if they
 	are not there (its Interview is created then, and the stage emails go when
 	`send_emails`), or take the undecided Interview they have, then set its date, times
-	and panel, and keep its calendar Event in step."""
+	and panel, and keep its calendar Event in step. With `email_candidate`, the
+	candidate gets the time and how to join by email (`interview_email`)."""
 	frappe.has_permission(INTERVIEW, "write", throw=True)
 	frappe.has_permission(JOB_APPLICANT, "write", doc=applicant, throw=True)
 	users = _checked_panel(scheduled_on, from_time, to_time, interviewers)
 	interview = stage_interview(applicant, stage, bool(cint(send_emails)))
 	_set_schedule(interview, scheduled_on, from_time, to_time, users)
 	interview.save()
-	_sync_event(interview, meeting_type, location, bool(cint(send_invites)))
+	event = _sync_event(interview, meeting_type, location, bool(cint(send_invites)))
+	if cint(email_candidate) and not frappe_appointment.is_booked(event):
+		interview_email.email_candidate(interview, interview_email.SCHEDULED, event)
 	return {"interview": interview.name, "date": str(interview.scheduled_on)}
 
 
@@ -816,8 +1020,9 @@ def reschedule_interview(
 ) -> dict:
 	"""Move an undecided interview to a new time (and panel or place). The old time and
 	the reason go on the interview as a comment. With `notify`, everyone hears of the
-	new time: Google sends an updated invite for an Event synced to it, otherwise the
-	panel and the candidate get an email, as HRMS's Reschedule Interview sends."""
+	new time once: the panel through Google's updated invite for an Event synced to it,
+	else by email; the candidate by email with an .ics. frappe_appointment emails both
+	for a slot the candidate booked."""
 	if not (reason or "").strip():
 		frappe.throw(_("Pick a reason"))
 	doc = frappe.get_doc(INTERVIEW, interview)
@@ -836,25 +1041,29 @@ def reschedule_interview(
 	)
 	notify = bool(cint(notify))
 	event = _sync_event(doc, meeting_type, location, notify, notify=notify)
-	# Google sends the update for an Event in Google, and frappe_appointment for a booked one.
-	if notify and not (
-		event and (event.get("google_calendar_event_id") or frappe_appointment.is_booked(event))
-	):
-		_email_new_time(doc, before, after, note)
+	booked = frappe_appointment.is_booked(event)
+	if notify and not booked:
+		interview_email.email_candidate(doc, interview_email.RESCHEDULED, event, note)
+		# Google sends the panel the update for an Event in Google.
+		if not event.get("google_calendar_event_id"):
+			_email_new_time(doc, before, after, note)
 	return {"interview": doc.name, "date": str(doc.scheduled_on)}
 
 
 @frappe.whitelist(methods=["POST"])
-def cancel_interview(interview: str, reason: str) -> None:
+def cancel_interview(interview: str, reason: str, email_candidate: bool = True) -> None:
 	"""Cancel an undecided interview: its status becomes Cancelled (as HRMS does when a
 	draft is discarded), the reason goes on it as a comment, and its calendar Event is
-	cancelled, which Google passes on to an invite it sent."""
+	cancelled, which Google passes on to the panel. With `email_candidate`, the
+	candidate gets an email; the reason is not in it."""
 	if not (reason or "").strip():
 		frappe.throw(_("Give a reason"))
 	doc = frappe.get_doc(INTERVIEW, interview)
 	check_interview_change(doc)
 	if doc.docstatus != 0 or doc.status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("Only an interview that waits for a decision can be cancelled"))
+	if cint(email_candidate):
+		interview_email.email_candidate(doc, interview_email.CANCELLED)
 	interviews.cancel(doc, reason.strip())
 
 
@@ -865,9 +1074,11 @@ def restore_interview(
 	meeting_type: str | None = None,
 	location: str | None = None,
 	invite: bool = False,
+	email_candidate: bool = False,
 ) -> None:
 	"""Undo a cancel made in the last UNDO_MINUTES: the interview gets its status back and
-	a new calendar Event, sent to Google again when it had invites (`invite`)."""
+	a new calendar Event, sent to Google again when it had invites (`invite`). With
+	`email_candidate` (the cancel emailed them), the candidate gets the time again."""
 	if status not in INTERVIEW_UNDECIDED:
 		frappe.throw(_("{0} is not a status that waits for a decision").format(status))
 	doc = frappe.get_doc(INTERVIEW, interview)
@@ -879,7 +1090,9 @@ def restore_interview(
 	doc.status = status
 	doc.save()
 	doc.add_comment("Info", _("Cancel undone"))
-	_sync_event(doc, meeting_type, location, bool(cint(invite)))
+	event = _sync_event(doc, meeting_type, location, bool(cint(invite)))
+	if cint(email_candidate):
+		interview_email.email_candidate(doc, interview_email.SCHEDULED, event)
 
 
 def _checked_panel(scheduled_on: str, from_time: str, to_time: str, interviewers) -> list[str]:
@@ -904,11 +1117,17 @@ def _set_schedule(doc, scheduled_on: str, from_time: str, to_time: str, users: l
 
 
 def _sync_event(doc, meeting_type: str | None, location: str | None, invite: bool, notify: bool = True):
-	"""Create or update the interview's Event: its time, the panel and the candidate as
-	participants (keeping who accepted), and where it happens. With `invite` and the
-	user's Google Calendar, the Event syncs to Google, which emails the invites with the
-	pasted link: Google makes no Meet link of its own. Without `notify`, a change to an Event already in
-	Google goes there without emails.
+	"""Create or update the interview's Event: its time, the panel as participants
+	(keeping who accepted), and where it happens. With `invite` and the user's Google
+	Calendar, the Event syncs to Google, which emails the panel the invites. Without
+	`notify`, a change to an Event already in Google goes there without emails.
+
+	The candidate is not a participant: they get their own email (`interview_email`), so
+	they never see the panel's or HR's addresses. An older Event that invited them keeps
+	them, so Google does not send them a cancellation.
+
+	The meeting (`_set_meeting`): Google Meet and Zoom are made for the interview when no
+	link is pasted and they can be; else the pasted link is kept.
 
 	An Event the candidate booked on a frappe_appointment booking page only moves to
 	the Interview's time: frappe_appointment moves its Zoom meeting and Google invite and
@@ -925,13 +1144,18 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 		return event
 	if meeting_type and meeting_type not in MEETING_TYPES:
 		frappe.throw(_("Unknown meeting type: {0}").format(meeting_type))
-	location = _checked_location(meeting_type, location)
 	synced = bool(event.get("sync_with_google_calendar"))
 	calendar = _google_calendar() if invite else None
 	applicant = frappe.db.get_value(
 		JOB_APPLICANT, doc.job_applicant, ["applicant_name", "email_id"], as_dict=True
 	)
 	day = getdate(doc.scheduled_on)
+	starts_on = datetime.combine(day, as_time(doc.from_time))
+	ends_on = datetime.combine(day, as_time(doc.to_time))
+	# The time or the length changed: a Zoom meeting Next Hire made follows it.
+	moved = bool(event.get("starts_on")) and (
+		get_datetime(event.starts_on) != starts_on or get_datetime(event.ends_on) != ends_on
+	)
 	event.update(
 		{
 			"subject": _("{0}: {1}").format(
@@ -939,22 +1163,17 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 			),
 			"event_type": "Private",
 			"event_category": "Meeting",
-			"starts_on": datetime.combine(day, as_time(doc.from_time)),
-			"ends_on": datetime.combine(day, as_time(doc.to_time)),
+			"starts_on": starts_on,
+			"ends_on": ends_on,
 			"reference_doctype": INTERVIEW,
 			"reference_docname": doc.name,
 			# Frappe's morning digest would email the scheduler about each interview again.
 			"send_reminder": 0,
 		}
 	)
-	# No meeting type is "Not set": the place is cleared.
-	event.custom_nh_meeting_type = meeting_type or None
-	event.location = location
-	# HR pastes every meeting link: Google makes no Meet link of its own.
-	event.add_video_conferencing = 0
-	# Frappe sends Google the description but not the location: the link goes in the
-	# invite through it.
-	event.description = _meeting_note(meeting_type, location)
+	if invite and calendar and not synced:
+		event.update({"sync_with_google_calendar": 1, "google_calendar": calendar})
+	_set_meeting(event, meeting_type, location, moved)
 	attending = {row.email: row.attending for row in event.get("event_participants") or []}
 	interviewers = [row.interviewer for row in doc.interview_details]
 	emails = dict(
@@ -966,7 +1185,7 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 		{"reference_doctype": USER, "reference_docname": user, "email": emails.get(user)}
 		for user in interviewers
 	]
-	if applicant.email_id:
+	if applicant.email_id and applicant.email_id in attending:
 		participants.append(
 			{
 				"reference_doctype": JOB_APPLICANT,
@@ -978,8 +1197,6 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 		"event_participants",
 		[{**row, "attending": attending.get(row["email"])} for row in participants],
 	)
-	if invite and calendar and not synced:
-		event.update({"sync_with_google_calendar": 1, "google_calendar": calendar})
 	event.flags.ignore_permissions = True
 	if synced and not notify and event.get("google_calendar_event_id"):
 		_save_quietly(event)
@@ -988,6 +1205,50 @@ def _sync_event(doc, meeting_type: str | None, location: str | None, invite: boo
 		if invite and calendar and not frappe.db.get_value(EVENT, event.name, "google_calendar_event_id"):
 			_insert_in_google(event)
 	return event
+
+
+def _set_meeting(event, meeting_type: str | None, location: str | None, moved: bool) -> None:
+	"""Where the interview happens, on the Event.
+
+	- Google Meet without a pasted link (or with the Event's own Meet link), on an Event
+	  that syncs to Google: Google makes the Meet (`add_video_conferencing`, and with
+	  frappe_appointment its Google Meet provider, which its Google push reads).
+	- Zoom without a pasted link (or with the Event's own Zoom link), when
+	  frappe_appointment can make Zoom meetings with the Event's Google Calendar: it
+	  makes the meeting, or moves it when the time changed.
+	- Else the pasted link, which every type needs (`_checked_location`).
+
+	A Zoom meeting Next Hire made that is no longer used is deleted."""
+	pasted = (location or "").strip()
+	calendar = event.get("google_calendar") if event.get("sync_with_google_calendar") else None
+	own_meet = pasted and pasted == event.get("google_meet_link")
+	own_zoom = pasted and frappe_appointment.has_zoom(event) and pasted == event.get("custom_meet_link")
+	auto_meet = meeting_type == "google_meet" and bool(calendar) and (not pasted or own_meet)
+	auto_zoom = (
+		meeting_type == "zoom" and frappe_appointment.zoom_ready(calendar) and (not pasted or own_zoom)
+	)
+
+	if frappe_appointment.has_zoom(event) and not auto_zoom:
+		frappe_appointment.drop_zoom(event)
+	event.add_video_conferencing = int(auto_meet)
+	if frappe_appointment.installed():
+		event.custom_meeting_provider = frappe_appointment.GOOGLE_MEET_PROVIDER if auto_meet else None
+
+	if auto_meet:
+		event.location = None
+	elif auto_zoom:
+		if frappe_appointment.has_zoom(event):
+			if moved:
+				frappe_appointment.move_zoom(event)
+		else:
+			frappe_appointment.create_zoom(event, calendar)
+		event.location = event.custom_meet_link
+	else:
+		event.location = _checked_location(meeting_type, pasted)
+	event.custom_nh_meeting_type = meeting_type or None
+	# Frappe sends Google the description but not the location: the link goes in the
+	# invite through it. Google adds its own Meet to the invite.
+	event.description = _meeting_note(meeting_type, event.location)
 
 
 def _insert_in_google(event) -> None:
@@ -1089,12 +1350,11 @@ def _when(doc) -> str:
 
 
 def _email_new_time(doc, before: str, after: str, note: str | None) -> None:
-	"""The new time, to the panel and the candidate. The reason stays on the interview."""
+	"""The new time, to the panel, for an Event not in Google. The reason stays on the
+	interview; the candidate gets their own email (`interview_email`)."""
 	interviewers = [row.interviewer for row in doc.interview_details if row.interviewer]
 	recipients = frappe.get_all(USER, filters={"name": ["in", interviewers or [""]]}, pluck="email")
 	recipients = [email for email in recipients if email]
-	if email := frappe.db.get_value(JOB_APPLICANT, doc.job_applicant, "email_id"):
-		recipients.append(email)
 	message = _("Your interview has moved from {0} to {1}.").format(before, after)
 	if (note or "").strip():
 		message += "<br><br>" + frappe.utils.escape_html(note.strip())

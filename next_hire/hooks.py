@@ -209,6 +209,8 @@ doc_events = {
 			"next_hire.integrations.frappe_appointment.link_booking",
 			"next_hire.integrations.calendar_push.release_push",
 		],
+		# A Zoom meeting Next Hire made for an interview goes with its Event.
+		"on_trash": "next_hire.integrations.frappe_appointment.drop_zoom",
 	},
 }
 
@@ -245,6 +247,11 @@ next_hire_match_providers = ["next_hire.matching.skill_match", "next_hire.ai.ai_
 # Functions called with (applicant, stage_row, context) that return extra values for
 # the stage and reminder email templates. See next_hire/pipeline.py.
 # next_hire_email_context = ["my_app.recruiting.email_context"]
+
+# Functions called with (interview name, booking link) that return the candidate's own
+# booking link, as their stage email sends it: Scheduling links copies and resends it.
+# See next_hire/api/calendar.py.
+# next_hire_booking_link = ["my_app.recruiting.booking_link"]
 
 # Functions called with (email_template, context) that return `sender` and
 # `send_after` for an email Next Hire sends. See next_hire/email.py.

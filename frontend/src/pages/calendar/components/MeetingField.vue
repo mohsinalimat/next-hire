@@ -6,10 +6,14 @@ import MeetingLogo from "./MeetingLogo.vue";
 import { MEETING_TYPES, type MeetingType } from "../utils/api";
 
 /**
- * Where the interview happens: a meeting type and the link HR pastes for it. Next Hire
- * creates no meeting link; booking pages (frappe_appointment) make their own.
+ * Where the interview happens: a meeting type and its link. For a type in `auto`, the
+ * link may be left empty and Next Hire makes the meeting (Google Meet with the invite,
+ * Zoom through frappe_appointment); else HR pastes it.
  */
-withDefaults(defineProps<{ row?: boolean }>(), { row: false });
+const props = withDefaults(defineProps<{ row?: boolean; auto?: MeetingType[] }>(), {
+	row: false,
+	auto: () => [],
+});
 const type = defineModel<MeetingType | null>("type", { required: true });
 const detail = defineModel<string>("detail", { required: true });
 
@@ -23,6 +27,16 @@ const selected = computed({
 	set: (value: string) => (type.value = value === NONE ? null : (value as MeetingType)),
 });
 const current = computed(() => MEETING_TYPES.find((item) => item.value === type.value));
+const made = computed(() => Boolean(type.value && props.auto.includes(type.value)));
+const placeholder = computed(() =>
+	made.value ? "Leave empty to create one" : current.value?.placeholder
+);
+const hint = computed(() => {
+	if (!made.value || detail.value.trim()) return "The link goes in the invite";
+	return type.value === "zoom"
+		? "Frappe Appointment creates the Zoom meeting"
+		: "Google creates the Meet link with the invite";
+});
 </script>
 
 <template>
@@ -43,7 +57,7 @@ const current = computed(() => MEETING_TYPES.find((item) => item.value === type.
 			<span class="flex gap-1.5">
 				<TextInput
 					v-model="detail"
-					:placeholder="current.placeholder"
+					:placeholder="placeholder"
 					class="min-w-0 flex-1"
 					aria-label="Meeting link"
 				>
@@ -53,7 +67,7 @@ const current = computed(() => MEETING_TYPES.find((item) => item.value === type.
 				</TextInput>
 				<CopyButton v-if="detail" :text="detail" aria-label="Copy link" />
 			</span>
-			<span class="text-xs text-ink-gray-5">The link goes in the invite</span>
+			<span class="text-xs text-ink-gray-5">{{ hint }}</span>
 		</div>
 	</div>
 
@@ -67,9 +81,9 @@ const current = computed(() => MEETING_TYPES.find((item) => item.value === type.
 		<TextInput
 			v-if="current"
 			v-model="detail"
-			:placeholder="current.placeholder"
+			:placeholder="placeholder"
 			aria-label="Meeting link"
 		/>
-		<span v-if="current" class="text-sm text-ink-gray-5">The link goes in the invite</span>
+		<span v-if="current" class="text-sm text-ink-gray-5">{{ hint }}</span>
 	</div>
 </template>

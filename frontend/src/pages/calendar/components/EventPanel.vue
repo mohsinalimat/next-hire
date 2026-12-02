@@ -35,7 +35,7 @@ const emit = defineEmits<{
 	changed: [];
 	/** Rescheduled to `date`; `before` is the interview as it was, for Undo. */
 	moved: [date: string, before: CalendarEvent, notify: boolean];
-	cancelled: [before: CalendarEvent];
+	cancelled: [before: CalendarEvent, emailed: boolean];
 }>();
 
 const canChange = computed(
@@ -595,7 +595,7 @@ const where = computed(() => {
 		<CancelInterviewDialog
 			v-model:open="cancelOpen"
 			:event="event"
-			@cancelled="emit('cancelled', event)"
+			@cancelled="(emailed) => emit('cancelled', event, emailed)"
 		/>
 		<ConfirmSend
 			v-if="confirmAsk"

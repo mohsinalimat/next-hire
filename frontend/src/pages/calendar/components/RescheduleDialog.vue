@@ -13,7 +13,10 @@ import { clock, workingDays } from "../utils/slots";
 import {
 	meetingProblem,
 	rescheduleInterview,
+	useCalendarCall,
+	CANDIDATE_EMAIL_SETTING,
 	type CalendarEvent,
+	type SchedulingSetup,
 	type MeetingType,
 } from "../utils/api";
 import DialogBody from "../../../components/DialogBody.vue";
@@ -76,8 +79,24 @@ watch(
 /** What the meeting type still needs (a link, a number, an address). */
 // A booked interview keeps the meeting frappe_appointment made: only its time moves.
 const problem = computed(() =>
-	props.event.booked ? null : meetingProblem(meetingType.value, meetingDetail.value)
+	props.event.booked
+		? null
+		: meetingProblem(meetingType.value, meetingDetail.value, autoTypes.value)
 );
+// The meetings Next Hire makes when no link is pasted (only on an interview whose
+// invites went to Google), and whether the candidate gets an email.
+const setup = useCalendarCall<SchedulingSetup>(
+	"get_scheduling_setup",
+	undefined,
+	() => open.value
+);
+const autoTypes = computed<MeetingType[]>(() => {
+	if (!props.event.invited || !setup.data) return [];
+	return [
+		...(setup.data.google_meet ? (["google_meet"] as const) : []),
+		...(setup.data.zoom ? (["zoom"] as const) : []),
+	];
+});
 
 const addUser = ref<string | null>(null);
 watch(addUser, async (user) => {
@@ -118,12 +137,15 @@ const saveLabel = computed(() =>
 const firstName = computed(() => props.event.applicant_name.split(" ")[0]);
 const notifyText = computed(() => {
 	const others = props.event.panel.length;
-	const who = `${props.event.applicant_name} and ${others} ${
-		others === 1 ? "panelist" : "panelists"
-	}`;
-	return props.event.invited
-		? `${who} get an updated invite`
-		: `${who} get an email with the new time`;
+	const panel =
+		others === 1
+			? `1 panelist ${props.event.invited ? "gets an updated invite" : "gets an email"}`
+			: `${others} panelists ${
+					props.event.invited ? "get an updated invite" : "get an email"
+			  }`;
+	return setup.data && !setup.data.candidate_email
+		? `${panel}. ${props.event.applicant_name} gets no email: set a Candidate interview email in ${CANDIDATE_EMAIL_SETTING}`
+		: `${props.event.applicant_name} gets an email with the new time; ${panel}`;
 });
 const reasonText = computed(() =>
 	reason.value === "Other" ? otherReason.value.trim() : reason.value
@@ -221,6 +243,7 @@ async function save() {
 					v-else
 					v-model:type="meetingType"
 					v-model:detail="meetingDetail"
+					:auto="autoTypes"
 					row
 				/>
 
