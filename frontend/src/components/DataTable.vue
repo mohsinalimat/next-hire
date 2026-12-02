@@ -1,5 +1,11 @@
+<script lang="ts">
+const scrollTops = new Map<string, number>();
+const MAX_SCROLLS = 50;
+</script>
+
 <script setup lang="ts" generic="T extends Record<string, unknown>">
-import { computed, ref, watch, type Directive } from "vue";
+import { computed, onMounted, ref, watch, type Directive } from "vue";
+import { useRoute } from "vue-router";
 import { columnWidths, saveColumnWidths } from "../data/columns";
 import { Spinner } from "frappe-ui";
 import { List, ListCell, ListHeader, ListHeaderCell, ListRow, ListRows } from "frappe-ui/list";
@@ -66,8 +72,9 @@ const props = withDefaults(
 const selection = defineModel<string[]>("selection", { default: () => [] });
 
 defineSlots<{
-	/** One cell. Put `class="relative"` on a button inside it, so it sits above the row link. */
-	cell?: (props: { column: DataTableColumn; row: T }) => unknown;
+	/** One cell. Put `class="relative"` on a button inside it, so it sits above the row link.
+	 * `route` is the row's link, for a link of its own above it (one with a tooltip). */
+	cell?: (props: { column: DataTableColumn; row: T; route: string | object }) => unknown;
 }>();
 
 const localWidths = ref<Record<string, string>>({});
@@ -186,10 +193,39 @@ function isUrl(route: string | object): route is string {
 }
 
 const scroller = ref<HTMLElement | null>(null);
+
+const route = useRoute();
+const page = route.name;
+const scrollKey = () => `${props.storageKey}|${route.fullPath}`;
+function saveScroll() {
+	if (!props.storageKey || !scroller.value || route.name !== page) return;
+	const key = scrollKey();
+	scrollTops.delete(key);
+	scrollTops.set(key, scroller.value.scrollTop);
+	if (scrollTops.size > MAX_SCROLLS) scrollTops.delete(scrollTops.keys().next().value as string);
+}
+
+const RESTORE_MS = 5000;
+let restoreTo = (props.storageKey && scrollTops.get(scrollKey())) || null;
+const restoreUntil = Date.now() + RESTORE_MS;
+function stopRestore() {
+	restoreTo = null;
+}
+function restoreScroll() {
+	const box = scroller.value;
+	if (!restoreTo || !box) return;
+	if (Date.now() > restoreUntil) return stopRestore();
+	box.scrollTop = restoreTo;
+	if (box.scrollTop >= restoreTo - 1) stopRestore();
+}
+onMounted(restoreScroll);
+watch(() => props.rows.length, restoreScroll, { flush: "post" });
+
 watch(
 	() => [props.rows.length, String(props.rows[0]?.[props.rowKey] ?? "")] as const,
 	([length, first], [oldLength, oldFirst]) => {
 		if (scroller.value && (length < oldLength || first !== oldFirst)) {
+			restoreTo = null;
 			scroller.value.scrollTop = 0;
 		}
 	}
@@ -203,6 +239,11 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 	<div
 		ref="scroller"
 		tabindex="0"
+		@scroll.passive="saveScroll"
+		@wheel.passive="stopRestore"
+		@touchstart.passive="stopRestore"
+		@pointerdown="stopRestore"
+		@keydown="stopRestore"
 		class="flex min-h-0 flex-1 flex-col overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-outline-gray-3"
 	>
 		<List
@@ -283,7 +324,12 @@ const BAR_WIDTHS = ["w-3/4", "w-1/2", "w-2/3", "w-2/5"];
 						:key="column.key"
 						:class="JUSTIFY[column.align ?? 'left']"
 					>
-						<slot name="cell" :column="column" :row="item as T">
+						<slot
+							name="cell"
+							:column="column"
+							:row="item as T"
+							:route="routeOf(item as T)"
+						>
 							<span class="truncate">{{ item[column.key] ?? "—" }}</span>
 						</slot>
 					</ListCell>

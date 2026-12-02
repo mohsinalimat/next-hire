@@ -22,7 +22,7 @@ import {
 import { useQueryState } from "../../data/query";
 import { isPhone } from "../../data/screen";
 import { durationLabel, relativeTime, shortDate } from "../../data/format";
-import { useListCount, usePagedCall } from "../../data/paged";
+import { useListCount, usePageLength, usePagedCall } from "../../data/paged";
 import {
 	GET_RECORDS,
 	GET_RECORDS_COUNT,
@@ -61,7 +61,7 @@ const filterFields = computed<FilterField[]>(() => [
 ]);
 const { sort, order } = useSort(RECORD_SORTS, "modified");
 
-const pageLength = ref(20);
+const pageLength = usePageLength();
 const filters = () => ({
 	doctype: page.value.doctype,
 	search: search.value || undefined,

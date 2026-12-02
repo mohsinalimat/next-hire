@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { Button, Spinner, TabButtons, Tooltip } from "frappe-ui";
 import { ListFooter } from "frappe-ui/experimental";
+import { PAGE_LENGTHS } from "../data/paged";
 
 const props = defineProps<{
 	rowCount: number;
@@ -19,8 +20,6 @@ const props = defineProps<{
 	busy?: boolean;
 }>();
 defineEmits<{ loadMore: []; countAll: [] }>();
-
-const PAGE_LENGTHS = [20, 100, 500, 2500];
 
 const pageLength = defineModel<number>({ required: true });
 

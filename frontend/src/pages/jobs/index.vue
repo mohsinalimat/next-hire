@@ -37,7 +37,7 @@ import {
 	type TeamMember,
 } from "../../data/jobs";
 import { JOB_PRIORITIES, JOB_STATES } from "../../data/status";
-import { useListCount, usePagedCall } from "../../data/paged";
+import { useListCount, usePageLength, usePagedCall } from "../../data/paged";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -145,7 +145,7 @@ const hasFilters = computed(() =>
 	)
 );
 
-const pageLength = ref(20);
+const pageLength = usePageLength();
 
 const listFilters = () => ({
 	state: tab.value === "all" ? undefined : tab.value,
@@ -481,10 +481,19 @@ function actions(job: JobRow) {
 					: 'Jobs you recruit for will show here.'
 			"
 		>
-			<template #cell="{ column, row: job }">
+			<template #cell="{ column, row: job, route: to }">
 				<span v-if="column.key === 'title'" class="flex min-w-0 flex-col gap-1">
 					<span class="flex min-w-0 items-center gap-1.5">
-						<span class="truncate font-medium text-ink-gray-9">{{ job.title }}</span>
+						<Tooltip :text="job.title">
+							<RouterLink
+								:to="to"
+								tabindex="-1"
+								aria-hidden="true"
+								@click.stop
+								class="relative truncate font-medium text-ink-gray-9"
+								>{{ job.title }}</RouterLink
+							>
+						</Tooltip>
 						<span v-if="job.job_type" class="shrink-0">
 							<JobTypeBadge :type="job.job_type" />
 						</span>

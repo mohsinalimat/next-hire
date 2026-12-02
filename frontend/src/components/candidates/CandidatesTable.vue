@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
+import { useRoute } from "vue-router";
+import { Tooltip } from "frappe-ui";
 import UserAvatar from "../UserAvatar.vue";
 import MatchAvatar from "./MatchAvatar.vue";
 import StageBadge from "./StageBadge.vue";
@@ -11,10 +13,11 @@ import {
 	CANDIDATE_COLUMNS,
 	candidateRoute,
 	candidateSubtitle,
+	rememberListOrigin,
 	type Candidate,
 	type Candidates,
 } from "../../data/candidates";
-import { useListCount, usePagedCall } from "../../data/paged";
+import { useListCount, usePageLength, usePagedCall } from "../../data/paged";
 import { DocType } from "../../constants";
 import { relativeTime, shortDate } from "../../data/format";
 
@@ -50,7 +53,15 @@ function rowRoute(row: Candidate, index: number) {
 	return candidateRoute(row.name, { params: props.params, index });
 }
 
-const pageLength = ref(20);
+const route = useRoute();
+const page = route.name;
+watch(
+	() => [candidateRoute("", { params: props.params, index: 0 }).query?.list, route.fullPath],
+	([key, path]) => key && route.name === page && rememberListOrigin(key, path!),
+	{ immediate: true }
+);
+
+const pageLength = usePageLength();
 
 const candidates = usePagedCall<Candidates>(
 	"next_hire.api.candidates.get_candidates",
@@ -66,6 +77,7 @@ const count = useListCount(
 		search: props.params.search,
 		conditions: props.params.conditions,
 		overdue: props.params.overdue,
+		all_jobs: props.params.all_jobs,
 	}),
 	() => candidates.hasMore && !candidates.fetching
 );
@@ -114,13 +126,20 @@ defineExpose({
 			:empty-title="emptyTitle"
 			:empty-description="emptyDescription"
 		>
-			<template #cell="{ column, row }">
+			<template #cell="{ column, row, route: to }">
 				<span v-if="column.key === 'candidate'" class="flex min-w-0 items-center gap-2">
 					<MatchAvatar :label="row.applicant_name" :score="row.match_score" />
 					<span class="flex min-w-0 flex-col gap-0.5">
-						<span class="truncate font-medium text-ink-gray-9">{{
-							row.applicant_name
-						}}</span>
+						<Tooltip :text="row.applicant_name">
+							<RouterLink
+								:to="to"
+								tabindex="-1"
+								aria-hidden="true"
+								@click.stop
+								class="relative truncate font-medium text-ink-gray-9"
+								>{{ row.applicant_name }}</RouterLink
+							>
+						</Tooltip>
 						<span
 							v-if="candidateSubtitle(row)"
 							class="truncate text-xs text-ink-gray-5"
@@ -129,9 +148,17 @@ defineExpose({
 						>
 					</span>
 				</span>
-				<span v-else-if="column.key === 'role'" class="truncate text-ink-gray-8">
-					{{ row.job_title || "—" }}
-				</span>
+				<Tooltip v-else-if="column.key === 'role' && row.job_title" :text="row.job_title">
+					<RouterLink
+						:to="to"
+						tabindex="-1"
+						aria-hidden="true"
+						@click.stop
+						class="relative truncate text-ink-gray-8"
+						>{{ row.job_title }}</RouterLink
+					>
+				</Tooltip>
+				<span v-else-if="column.key === 'role'" class="text-ink-gray-6">—</span>
 				<template v-else-if="column.key === 'stage'">
 					<StageBadge v-if="row.stage" :stage="row.stage" :kind="row.stage_kind" />
 					<span v-else class="text-ink-gray-6">—</span>
