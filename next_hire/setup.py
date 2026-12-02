@@ -23,7 +23,6 @@ from next_hire.constants import (
 	INTERVIEW_FEEDBACK,
 	INTERVIEW_TYPE,
 	JOB_APPLICANT,
-	JOB_OFFER,
 	JOB_OPENING,
 	JOB_OPENING_OPEN,
 	NEXT_HIRE_SETTINGS,
@@ -63,7 +62,6 @@ INDEXES = {
 	# Next steps, interview counts per job, and the schedule by date.
 	INTERVIEW: [("job_applicant",), ("job_opening",), ("scheduled_on",)],
 	INTERVIEW_FEEDBACK: [("interview",), ("job_applicant",)],
-	JOB_OFFER: [("job_applicant",)],
 	# The Calendar finds each interview's Event, and the Events and invites in a range.
 	EVENT: [("reference_doctype", "reference_docname"), ("starts_on",)],
 	EVENT_PARTICIPANTS: [("email",)],
