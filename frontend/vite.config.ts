@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
 
   if (env.VITE_SITE_NAME && env.VITE_SITE_PORT) {
     proxyConfig = {
-      "^/(desk|app|login|api|assets|files|private)": {
+      "^/(desk|app|login|api|assets|files|private|file/)": {
         target: `http://${env.VITE_SITE_NAME}:${env.VITE_SITE_PORT}`,
         ws: true,
         changeOrigin: true,

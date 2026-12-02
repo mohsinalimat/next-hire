@@ -1,7 +1,7 @@
 import { call } from "frappe-ui";
 import { useCachedCall } from "./call";
 import { showError } from "./notify";
-import type { JobStateName } from "../constants";
+import { JobState, type JobStateName } from "../constants";
 import type { Person } from "./people";
 import type { DataTableColumn } from "../components/DataTable.vue";
 import type { LayoutSetup } from "./layouts";
@@ -96,6 +96,11 @@ export const JOB_DELETE_NOTE =
 export function jobRoute(name: string) {
   return { name: "Job", params: { name } };
 }
+
+export const OPEN_JOBS_ROUTE = {
+  name: "Jobs",
+  query: { state: JobState.OPEN },
+};
 
 /** Opens or closes jobs. Returns the jobs changed; shows the failures as a toast. */
 export async function setJobsState(

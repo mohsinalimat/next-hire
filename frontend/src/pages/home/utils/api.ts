@@ -5,7 +5,7 @@ import type { Person } from "../../../data/people";
 
 export type { Person };
 
-const API = "next_hire.api.home.";
+export const API = "next_hire.api.home.";
 
 export function useHomeCall<T>(
   method: string,
@@ -116,6 +116,8 @@ export type PendingFeedback = {
 export type Evaluations = {
   rows: (InterviewRow & { panel: number; submitted: number })[];
   has_more: boolean;
+  /** How many there are in all: on the first page only. */
+  total: number | null;
 };
 
 export type TimeOff = {

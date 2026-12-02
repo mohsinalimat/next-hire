@@ -20,7 +20,7 @@ import {
 import { DocType } from "../../constants";
 import { canCancel, canCreate, canDelete, canSubmit } from "../../data/boot";
 import { formatNumber, parseDate, relativeTime, shortDate } from "../../data/format";
-import { useListCount, usePagedCall } from "../../data/paged";
+import { useListCount, usePageLength, usePagedCall } from "../../data/paged";
 import {
 	GET_PLANS,
 	GET_PLANS_COUNT,
@@ -72,7 +72,7 @@ const filterFields = computed<FilterField[]>(() => [
 	...meta.fields.value,
 ]);
 
-const pageLength = ref(20);
+const pageLength = usePageLength();
 const filters = () => ({
 	state: tab.value === "all" ? undefined : tab.value,
 	search: search.value || undefined,

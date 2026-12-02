@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Badge, Button, call, Dropdown, TabButtons, toast, type DropdownOptions } from "frappe-ui";
+import {
+	Badge,
+	Button,
+	call,
+	Dropdown,
+	Spinner,
+	TabButtons,
+	toast,
+	type DropdownOptions,
+} from "frappe-ui";
 import UserAvatar from "../../../components/UserAvatar.vue";
 import EmptyState from "../../../components/state/EmptyState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
@@ -225,11 +234,18 @@ function time(value: string): string {
 	<div class="flex flex-col gap-4">
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h2 class="text-lg font-medium text-ink-gray-9">Activity</h2>
-			<TabButtons
-				v-model="category"
-				:options="categoryOptions"
-				class="max-sm:max-w-full max-sm:overflow-x-auto"
-			/>
+			<div class="flex min-w-0 items-center gap-2 max-sm:max-w-full">
+				<Spinner
+					v-if="activity.refreshing"
+					class="size-4 shrink-0 text-ink-gray-5"
+					aria-label="Loading the activity"
+				/>
+				<TabButtons
+					v-model="category"
+					:options="categoryOptions"
+					class="max-sm:min-w-0 max-sm:overflow-x-auto"
+				/>
+			</div>
 		</div>
 
 		<div class="flex flex-col gap-4">

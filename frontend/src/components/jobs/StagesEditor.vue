@@ -308,15 +308,15 @@ async function onHandleKey(event: KeyboardEvent, index: number, key: number) {
 	root.value?.querySelector<HTMLElement>(`[data-stage-handle="${key}"]`)?.focus();
 }
 
-// Check, grip, #, Stage, Interview, Time limit, [Now], menu. On a phone the interview
-// and the time limit go under the stage.
+// Check, grip, #, Stage, Interview, Time limit, [Now], menu. Below md the interview,
+// the time limit and Now go under the stage.
 const GRID = computed(() =>
 	showCounts.value
-		? "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_7rem_1.75rem]"
-		: "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 sm:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_1.75rem]"
+		? "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 md:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_7rem_1.75rem]"
+		: "grid grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_1.75rem] items-center gap-x-2 gap-y-2 md:grid-cols-[1.25rem_1.5rem_1.25rem_minmax(0,1fr)_minmax(0,0.9fr)_9.5rem_1.75rem]"
 );
 const INDEX = "text-sm tabular-nums text-ink-gray-5";
-const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
+const PHONE_LABEL = "text-xs text-ink-gray-5 md:hidden";
 </script>
 
 <template>
@@ -370,7 +370,7 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 			<div
 				role="row"
 				:class="GRID"
-				class="border-b border-outline-gray-1 py-1.5 text-sm text-ink-gray-5 max-sm:hidden"
+				class="border-b border-outline-gray-1 py-1.5 text-sm text-ink-gray-5 max-md:hidden"
 			>
 				<span role="columnheader" aria-label="Select" />
 				<span role="columnheader" aria-label="Order" />
@@ -451,8 +451,10 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 					/>
 				</span>
 
-				<span class="col-start-4 flex min-w-0 items-center gap-2 sm:contents">
-					<span role="cell" class="min-w-0 flex-1">
+				<span
+					class="col-start-2 col-end-[-1] flex min-w-0 flex-wrap items-end gap-2 md:contents"
+				>
+					<span role="cell" class="min-w-0 flex-1 max-md:basis-full">
 						<span :class="PHONE_LABEL" class="mb-1 block">Interview</span>
 						<LinkCombobox
 							:model-value="row.interview_type"
@@ -466,7 +468,7 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 					</span>
 					<span
 						role="cell"
-						class="flex w-36 shrink-0 items-center gap-1 max-sm:flex-wrap sm:w-auto"
+						class="flex min-w-0 items-center gap-1 max-md:flex-1 max-md:flex-wrap"
 					>
 						<span :class="PHONE_LABEL" class="w-full">Time limit</span>
 						<Select
@@ -494,8 +496,9 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 					<span
 						v-if="showCounts"
 						role="cell"
-						class="flex items-center justify-end gap-1.5 tabular-nums max-sm:hidden"
+						class="flex items-center justify-end gap-1.5 tabular-nums max-md:h-7 max-md:shrink-0"
 					>
+						<span :class="PHONE_LABEL">Now</span>
 						<Badge
 							v-if="overdueOf(row)"
 							theme="red"
@@ -514,9 +517,7 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 					</span>
 				</span>
 
-				<!-- Pinned to the last column: a cell with a set row is placed before the others,
-					 so without a set column it would take the first one. -->
-				<span role="cell" class="col-start-5 row-start-1 sm:[grid-column:-2/-1]">
+				<span role="cell" class="col-start-5 row-start-1 md:[grid-column:-2/-1]">
 					<Dropdown v-if="!props.disabled" :options="actions(index, key)" align="end">
 						<Button
 							variant="ghost"
@@ -539,7 +540,7 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 				<p
 					v-if="limitProblem(row)"
 					role="alert"
-					class="col-span-full text-p-sm text-ink-red-6 sm:col-start-4 sm:col-end-[-2]"
+					class="col-span-full text-p-sm text-ink-red-6 md:col-start-4 md:col-end-[-2]"
 				>
 					{{ limitProblem(row) }}
 				</p>
@@ -547,7 +548,7 @@ const PHONE_LABEL = "text-xs text-ink-gray-5 sm:hidden";
 				<div
 					v-if="open.includes(key)"
 					role="cell"
-					class="col-span-full pb-2 pt-1 sm:col-start-4 sm:col-end-[-2]"
+					class="col-span-full pb-2 pt-1 md:col-start-4 md:col-end-[-2]"
 				>
 					<StageRowDetails
 						:row="row"

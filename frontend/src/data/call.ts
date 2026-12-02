@@ -31,6 +31,17 @@ export function refreshAll(): void {
   generation.value++;
 }
 
+/**
+ * Drop every cached answer of one method (its dotted path), whatever its params. For a
+ * change that every answer carries, such as the user's side panel layout in each
+ * candidate: a record opened later then loads fresh instead of showing the old copy
+ * first. Calls on screen keep their answer; `refreshAll` fetches them again.
+ */
+export function forgetCalls(method: string): void {
+  for (const key of [...cache.keys()])
+    if (key.startsWith(`${method}:`)) cache.delete(key);
+}
+
 /** How many times `refreshAll` ran, for state kept outside these calls to follow it. */
 export const refreshCount = computed(() => generation.value);
 

@@ -407,9 +407,10 @@ def get_offers(limit: int = 3) -> dict:
 
 
 @frappe.whitelist(methods=["GET"])
-def get_pending_feedback(limit: int = 5) -> dict:
+def get_pending_feedback(limit: int = 5, offset: int = 0) -> dict:
 	"""Panel members who have not submitted feedback for an interview that took place,
-	most late first, and how long feedback took on average in the last 90 days."""
+	most late first, one page of them (`limit` from `offset`), with how many there are in
+	all (`total`), and how long feedback took on average in the last 90 days."""
 	check_read(INTERVIEW)
 	current = getdate(today())
 	interviews = _held_interviews()
@@ -426,7 +427,8 @@ def get_pending_feedback(limit: int = 5) -> dict:
 		and (staff or interviewer == frappe.session.user)
 	]
 	missing.sort(key=lambda item: item[0].scheduled_on)
-	shown = missing[: page_size(limit, 20)]
+	start = max(cint(offset), 0)
+	shown = missing[start : start + page_size(limit)]
 	people = user_info(interviewer for _row, interviewer in shown)
 	return {
 		"total": len(missing),
@@ -452,7 +454,8 @@ def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int 
 	"""One page of the interviews that took place and wait for a decision, with how much
 	of the panel has submitted feedback. The newest first. `tab` is "all", "waiting"
 	(feedback still due) or "ready" (the whole panel is in). The tab and the page are
-	applied in the query, so only the rows of the page are read."""
+	applied in the query, so only the rows of the page are read. The first page also
+	says how many there are in all (`total`)."""
 	check_read(INTERVIEW)
 	if tab not in EVALUATION_TABS:
 		frappe.throw(_("Unknown evaluations tab: {0}").format(tab))
@@ -469,23 +472,29 @@ def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int 
 		tab_filter = [interview.name.isin(_ready_interviews(window))]
 	elif tab == "waiting":
 		tab_filter = [interview.name.notin(_ready_interviews(window))]
+	filters = [
+		window.date_filter("scheduled_on"),
+		["status", "in", INTERVIEW_UNDECIDED],
+		NOT_CANCELLED,
+		ended,
+		*interview_scope(),
+		*tab_filter,
+	]
 	interviews = frappe.get_list(
 		INTERVIEW,
 		fields=_INTERVIEW_FIELDS,
-		filters=[
-			window.date_filter("scheduled_on"),
-			["status", "in", INTERVIEW_UNDECIDED],
-			NOT_CANCELLED,
-			ended,
-			*interview_scope(),
-			*tab_filter,
-		],
+		filters=filters,
 		order_by="scheduled_on desc, to_time desc, name desc",
 		limit_start=max(cint(offset), 0),
 		# One more than the page, to know whether another page follows.
 		limit_page_length=size + 1,
 	)
 	page = interviews[:size]
+	total = None
+	if not cint(offset):
+		total = len(page)
+		if len(interviews) > size:
+			total = cint(frappe.get_list(INTERVIEW, fields=[COUNT], filters=filters, order_by=None)[0].count)
 	names = [row.name for row in page]
 	submitted = submitted_feedback(names)
 	panels = interview_panels(names)
@@ -501,6 +510,7 @@ def get_evaluations(tab: str = "all", limit: int = EVALUATION_PAGE, offset: int 
 			for row in page
 		],
 		"has_more": len(interviews) > size,
+		"total": total,
 	}
 
 

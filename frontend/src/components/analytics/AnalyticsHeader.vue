@@ -73,15 +73,16 @@ const phoneActions = computed(() => [
 							placeholder="All departments"
 						/>
 					</div>
-					<LinkCombobox
-						:actions="false"
-						v-model="hiringManagerValue"
-						:doctype="LinkDocType.USER"
-						placeholder="All hiring managers"
-						class="w-44"
-						aria-label="Hiring manager"
-						hiring-first
-					/>
+					<div class="w-44">
+						<LinkCombobox
+							:actions="false"
+							v-model="hiringManagerValue"
+							:doctype="LinkDocType.USER"
+							placeholder="All hiring managers"
+							aria-label="Hiring manager"
+							hiring-first
+						/>
+					</div>
 				</template>
 			</PhoneToolbar>
 		</div>

@@ -1,17 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Badge, Button, TabButtons } from "frappe-ui";
-import UserAvatar from "../../../components/UserAvatar.vue";
+import { Button, TabButtons } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
-import { type Evaluations } from "../utils/api";
-import { usePagedCall } from "../../../data/paged";
-import { evaluationRoute } from "../utils/routes";
+import EvaluationRow from "./EvaluationRow.vue";
+import ViewAllDialog from "./ViewAllDialog.vue";
+import { API, useHomeCall, type Evaluations } from "../utils/api";
 import { useQueryState } from "../../../data/query";
 import { isPhone } from "../../../data/screen";
-
-type Row = Evaluations["rows"][number];
 
 const filter = useQueryState<"all" | "waiting" | "ready">("evaluations", "all", [
 	"all",
@@ -25,16 +22,25 @@ const tabs = computed(() => [
 ]);
 
 const PAGE = 5;
-const evaluations = usePagedCall<Evaluations>(
-	"next_hire.api.home.get_evaluations",
-	() => ({ tab: filter.value }),
-	ref(PAGE)
-);
+const evaluations = useHomeCall<Evaluations>("get_evaluations", () => ({
+	tab: filter.value,
+	limit: PAGE,
+}));
 const rows = computed(() => evaluations.data?.rows ?? []);
 
-function isReady(row: Row): boolean {
-	return row.panel > 0 && row.submitted >= row.panel;
+// View all: the dialog mounts on the first open, and its call goes out then.
+const viewAll = ref(false);
+const viewAllUsed = ref(false);
+function openViewAll() {
+	viewAllUsed.value = viewAll.value = true;
 }
+const tabLabel = computed(() =>
+	filter.value === "all"
+		? undefined
+		: filter.value === "ready"
+		? "Ready to decide"
+		: "Waiting for panel"
+);
 
 const emptyText = computed(() =>
 	filter.value === "ready"
@@ -64,59 +70,35 @@ const emptyText = computed(() =>
 			:description="emptyText.description"
 		>
 			<template #skeleton><SkeletonList :rows="5" lead="avatar" /></template>
-			<div class="flex max-h-80 flex-col overflow-y-auto">
-				<div
-					v-for="row in rows"
-					:key="row.name"
-					class="flex items-center gap-3 border-b border-outline-gray-1 p-3 last:border-b-0"
-				>
-					<UserAvatar :label="row.applicant_name" size="lg" />
-					<span
-						class="flex min-w-0 grow flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
-					>
-						<span class="flex min-w-0 grow flex-col gap-1">
-							<span class="truncate text-base font-medium text-ink-gray-9">{{
-								row.applicant_name
-							}}</span>
-							<span class="truncate text-sm text-ink-gray-6">
-								{{
-									[row.job_title, row.interview_type].filter(Boolean).join(" · ")
-								}}
-							</span>
-						</span>
-						<span class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-							<span
-								class="flex shrink-0 items-center gap-1.5 sm:w-30"
-								:class="isReady(row) ? 'text-ink-green-7' : 'text-ink-gray-7'"
-							>
-								<span
-									class="lucide-message-square-text size-4"
-									aria-hidden="true"
-								/>
-								{{ row.submitted }}/{{ row.panel }} in
-							</span>
-							<Button
-								v-if="isReady(row)"
-								theme="green"
-								variant="subtle"
-								icon-left="lucide-circle-check"
-								label="Ready to decide"
-								:route="evaluationRoute(row)"
-							/>
-							<Badge v-else-if="!row.panel" label="No panel" />
-							<Badge v-else theme="amber" label="Waiting for panel" />
-						</span>
-					</span>
-				</div>
+			<div class="flex flex-col">
+				<EvaluationRow v-for="row in rows" :key="row.name" :row="row" />
 				<Button
-					v-if="evaluations.hasMore"
+					v-if="evaluations.data?.has_more"
 					variant="ghost"
-					label="Load more"
+					:label="
+						evaluations.data.total != null
+							? `View all ${evaluations.data.total}`
+							: 'View all'
+					"
 					class="m-2 self-start"
-					:loading="evaluations.loadingMore"
-					@click="evaluations.loadMore()"
+					@click="openViewAll"
 				/>
 			</div>
 		</DataState>
+		<ViewAllDialog
+			v-if="viewAllUsed"
+			v-model:open="viewAll"
+			title="Evaluations"
+			:description="tabLabel"
+			:method="API + 'get_evaluations'"
+			:params="{ tab: filter }"
+			:row-key="(row: Evaluations['rows'][number]) => row.name"
+			:empty-title="emptyText.title"
+			:empty-description="emptyText.description"
+		>
+			<template #row="{ row }">
+				<EvaluationRow :row="row" />
+			</template>
+		</ViewAllDialog>
 	</SectionCard>
 </template>

@@ -12,6 +12,7 @@ import {
 } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import AvatarRow from "./AvatarRow.vue";
+import ApplicationAnswers from "./ApplicationAnswers.vue";
 import { DocType } from "../../../constants";
 import { refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
@@ -26,10 +27,6 @@ const props = defineProps<{
 
 const summary = computed(() => aiResult(props.candidate.match)?.summary || "");
 
-function answerLink(answer: string): string | null {
-	const text = answer.trim();
-	return /^https?:\/\/\S+$/i.test(text) ? text : null;
-}
 const next = computed(() => nextInterview(props.interviews?.interviews));
 const when = computed(() => {
 	if (!next.value?.date) return "";
@@ -66,11 +63,15 @@ const linkPreview = computed<string | null>(() => {
 	const open = link.match(GOOGLE_OPEN);
 	return open ? `https://drive.google.com/file/d/${open[1]}/preview` : null;
 });
-// The attached file can be gone (deleted, or its storage moved): check it before the
-// preview shows, so the tab never embeds the server's "Not Found" page. Only the
-// status is read; the download is cancelled. Only a 404 or 410 counts as missing: an
-// external file the browser may not probe (CORS) can still open, so it stays unknown.
-const resumeFile = ref<"checking" | "found" | "missing" | "unknown" | null>(null);
+// The attached file can be gone (deleted, or its storage moved) or fail to load (an
+// external storage that does not answer): check it before the preview shows, so the
+// tab never embeds the server's error page, or this app (a path the dev server does
+// not proxy answers with the app's own page). Only the status and type are read; the
+// download is cancelled. A 404 or 410 is missing, any other error or an HTML page is
+// failed. An external file the browser may not probe (CORS) can still open, so it
+// stays unknown.
+const resumeFile = ref<"checking" | "found" | "missing" | "failed" | "unknown" | null>(null);
+const resumeStatus = ref<number | null>(null);
 const MISSING_STATUSES = [404, 410];
 watch(
 	() => props.candidate.resume_attachment,
@@ -81,11 +82,13 @@ watch(
 		try {
 			const response = await fetch(url, { signal: controller.signal });
 			if (url !== props.candidate.resume_attachment) return;
-			resumeFile.value = response.ok
-				? "found"
-				: MISSING_STATUSES.includes(response.status)
+			const page = (response.headers.get("content-type") ?? "").includes("text/html");
+			resumeStatus.value = response.status;
+			resumeFile.value = MISSING_STATUSES.includes(response.status)
 				? "missing"
-				: "unknown";
+				: response.ok && !page
+				? "found"
+				: "failed";
 		} catch {
 			if (url === props.candidate.resume_attachment) resumeFile.value = "unknown";
 		} finally {
@@ -94,10 +97,11 @@ watch(
 	},
 	{ immediate: true }
 );
-// "Open resume": not for a missing file, nor a resume link that is the same address.
+// "Open resume": not for a missing or failed file, nor a resume link that is the same
+// address.
 const resumeUrl = computed(() => {
 	const { resume_attachment: file, resume_link: link } = props.candidate;
-	if (resumeFile.value !== "missing") return file || link;
+	if (resumeFile.value !== "missing" && resumeFile.value !== "failed") return file || link;
 	return link && link !== file ? link : null;
 });
 
@@ -256,7 +260,7 @@ function resumeMenu(openFileSelector: () => void) {
 		<SectionCard title="About">
 			<div class="flex flex-col gap-3">
 				<div v-if="summary" class="flex flex-col gap-1">
-					<p class="text-p-base text-ink-gray-7">{{ summary }}</p>
+					<p class="text-p-sm text-ink-gray-7">{{ summary }}</p>
 					<span class="flex items-center gap-1 text-xs text-ink-gray-5">
 						<span
 							class="lucide-sparkles size-3 text-ink-violet-7"
@@ -267,40 +271,16 @@ function resumeMenu(openFileSelector: () => void) {
 				</div>
 				<p
 					v-if="candidate.cover_letter"
-					class="whitespace-pre-line text-p-base text-ink-gray-7"
+					class="whitespace-pre-line text-p-sm text-ink-gray-7"
 				>
 					{{ candidate.cover_letter }}
 				</p>
-				<p v-else-if="!summary" class="text-ink-gray-5">No cover letter.</p>
+				<p v-else-if="!summary" class="text-p-sm text-ink-gray-5">No cover letter.</p>
 			</div>
 		</SectionCard>
 
 		<SectionCard v-if="candidate.answers.length" title="Application form">
-			<dl class="flex flex-col divide-y divide-outline-gray-1">
-				<div
-					v-for="(row, index) in candidate.answers"
-					:key="index"
-					class="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0"
-				>
-					<dt class="text-xs text-ink-gray-5">{{ row.question }}</dt>
-					<dd class="min-w-0 text-p-base text-ink-gray-7">
-						<a
-							v-if="answerLink(row.answer)"
-							:href="answerLink(row.answer)!"
-							target="_blank"
-							rel="noopener noreferrer"
-							class="break-all text-ink-gray-8 hover:underline"
-							>{{ row.answer.trim() }}</a
-						>
-						<span
-							v-else-if="row.answer.trim()"
-							class="whitespace-pre-line break-words"
-							>{{ row.answer }}</span
-						>
-						<span v-else class="text-ink-gray-6">No answer</span>
-					</dd>
-				</div>
-			</dl>
+			<ApplicationAnswers :answers="candidate.answers" />
 		</SectionCard>
 
 		<SectionCard title="Resume">
@@ -341,6 +321,18 @@ function resumeMenu(openFileSelector: () => void) {
 			</div>
 			<p v-else-if="resumeFile === 'missing'" class="text-ink-gray-5">
 				The resume file could not be found. It may have been moved or deleted,
+				{{
+					canEditFile
+						? "replace it from the menu above."
+						: "ask someone who can edit the candidate to attach it again."
+				}}
+			</p>
+			<p v-else-if="resumeFile === 'failed'" class="text-ink-gray-5">
+				The resume file could not be opened{{
+					resumeStatus && resumeStatus >= 400
+						? ` (the server answered ${resumeStatus})`
+						: ""
+				}}. Try again later, or
 				{{
 					canEditFile
 						? "replace it from the menu above."

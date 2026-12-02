@@ -3,10 +3,10 @@ import { computed, nextTick, ref, watch } from "vue";
 import { Button, call, Combobox, Dialog, Spinner, TextInput } from "frappe-ui";
 import DialogBody from "../../../components/DialogBody.vue";
 import FadedScroll from "./FadedScroll.vue";
-import { refreshAll, useCachedCall } from "../../../data/call";
+import { forgetCalls, refreshAll, useCachedCall } from "../../../data/call";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
-import type { FieldLayout } from "../utils/api";
+import { GET_CANDIDATE, type FieldLayout } from "../utils/api";
 
 const open = defineModel<boolean>("open", { required: true });
 defineProps<{
@@ -223,6 +223,7 @@ async function save() {
 					fields: section.fields,
 				})),
 			});
+		forgetCalls(GET_CANDIDATE);
 		refreshAll();
 		open.value = false;
 	} catch (failure) {

@@ -47,6 +47,7 @@ import {
 import { showError } from "../../data/notify";
 
 const job = useQueryState("job");
+const jobScope = useQueryState<"" | "all">("scope", "", ["", "all"]);
 // The Overdue quick filter: candidates past their stage's time limit.
 const overdue = useQueryState<"" | "1">("overdue", "", ["", "1"]);
 const view = useQueryState("view", "list", ["list", "board"]);
@@ -88,6 +89,7 @@ const params = computed(() => ({
 	search: search.value || undefined,
 	conditions: complete.value.length ? JSON.stringify(complete.value) : undefined,
 	overdue: overdue.value || undefined,
+	all_jobs: !job.value && jobScope.value === "all" ? 1 : undefined,
 }));
 // A "Status is X" row in the Filter menu: the board shows only that column.
 const statusFilter = computed(
@@ -181,7 +183,7 @@ function seeAllRanked(ranked: string) {
 }
 const scope = computed(() => {
 	if (job.value) return "One job";
-	if (search.value) return "All jobs";
+	if (search.value || jobScope.value === "all") return "All jobs";
 	const total = jobOptions.value?.total;
 	return total == null ? "All open jobs" : `All open jobs · ${plural(total, "role")}`;
 });
@@ -312,7 +314,11 @@ function refresh() {
 					class="min-w-30 flex-[0_1_13.75rem]"
 				/>
 				<template #more>
-					<JobMenu v-model="job" @loaded="(options) => (jobOptions = options)" />
+					<JobMenu
+						v-model="job"
+						v-model:scope="jobScope"
+						@loaded="(options) => (jobOptions = options)"
+					/>
 					<Button
 						:theme="overdue ? 'red' : 'gray'"
 						icon-left="lucide-clock"

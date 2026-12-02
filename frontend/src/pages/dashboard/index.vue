@@ -94,7 +94,7 @@ const updated = computed(() => {
 			</Dropdown>
 		</div>
 
-		<KpiTiles :summary="summary" :compare-label="selected.compare" />
+		<KpiTiles :summary="summary" :compare-label="selected.compare" :period="period" />
 
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(19rem,100%),1fr))] gap-4">
 			<ApplicationsCard :period="period" :compare-label="selected.compare" />

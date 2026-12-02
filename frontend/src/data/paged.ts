@@ -1,14 +1,51 @@
-import { computed, reactive, ref, shallowRef, watch, type Ref } from "vue";
+import {
+  computed,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type WritableComputedRef,
+} from "vue";
 import { useCall } from "frappe-ui";
 import { API, useCachedCall, queryParams } from "./call";
 import { showError } from "./notify";
+import { useQueryState } from "./query";
+
+/** The page sizes of the list footer, as in the Desk list view. */
+export const PAGE_LENGTHS = [20, 100, 500, 2500] as const;
+
+export function usePageLength(): WritableComputedRef<number> {
+  const text = useQueryState(
+    "rows",
+    String(PAGE_LENGTHS[0]),
+    PAGE_LENGTHS.map(String)
+  );
+  return computed({
+    get: () => Number(text.value),
+    set: (length: number) => (text.value = String(length)),
+  });
+}
+
+// The rows each list loaded past its first page, for this page load. A list opened
+// again (back from a record it links to) shows them at once, under its cached first
+// page, and reads them again in one call. The oldest go after MAX_REMEMBERED.
+const MAX_REMEMBERED = 20;
+const remembered = new Map<
+  string,
+  { rows: unknown[]; fetched: number; hasMore: boolean | null }
+>();
 
 /**
  * An endpoint answer with one page of rows. A long list says whether more rows
  * follow (`has_more`), and its count is a separate call (`useListCount`). A short
  * list, such as a master of a few dozen records, can send its `total` instead.
  */
-export type Page = { rows: unknown[]; has_more?: boolean; total?: number };
+export type Page = {
+  rows: unknown[];
+  has_more?: boolean;
+  total?: number | null;
+};
 
 /** The answer of a count endpoint (`list_count` in utils.py). */
 export type ListCount = {
@@ -30,11 +67,15 @@ export type ListCount = {
  * or from `total` for a list that sends it.
  *
  * Changing the params or the page length drops the extra pages and starts again.
+ * A list opened again with the same params and page length gets back the pages it
+ * had loaded (see `remembered`).
  */
 export function usePagedCall<T extends Page>(
   method: string,
   params: () => Record<string, unknown>,
-  pageLength: Ref<number>
+  pageLength: Ref<number>,
+  /** What tells two rows apart: their `name`, unless several rows share one. */
+  keyOf: (row: unknown) => string = nameOf
 ) {
   const first = useCachedCall<T>(method, () => ({
     ...params(),
@@ -57,24 +98,89 @@ export function usePagedCall<T extends Page>(
   const loadingMore = ref(false);
   let generation = 0;
 
-  // New params, a new page length, or a fresh first page: start again from page one.
-  // Primitive sources only: a new array or object would count as a change on every run.
-  watch([() => JSON.stringify(params()), pageLength, () => first.data], () => {
+  const keyFor = (paramsText: string, length: number) =>
+    `${method}:${paramsText}:${length}`;
+  const memoryKey = () => keyFor(JSON.stringify(params()), pageLength.value);
+  function remember() {
+    const key = memoryKey();
+    remembered.delete(key);
+    remembered.set(key, {
+      rows: extra.value,
+      fetched: extraFetched,
+      hasMore: lastHasMore.value,
+    });
+    if (remembered.size > MAX_REMEMBERED)
+      remembered.delete(remembered.keys().next().value as string);
+  }
+  // Back on a list: its cached first page is on screen, so the pages loaded under it
+  // show too, until the fresh first page comes and they are read again.
+  const saved = first.data ? remembered.get(memoryKey()) : undefined;
+  let restoring = Boolean(saved?.fetched);
+  if (saved) {
+    extra.value = saved.rows;
+    extraFetched = saved.fetched;
+    lastHasMore.value = saved.hasMore;
+  }
+
+  function startAgain() {
     generation++;
+    restoring = false;
+    remembered.delete(memoryKey());
     extra.value = [];
     extraFetched = 0;
     lastHasMore.value = null;
     removed.value = new Set();
     added.value = [];
     loadingMore.value = false;
-  });
+  }
+  // New params or a new page length: start again from page one, and forget the pages
+  // loaded for the old ones, which are no longer on screen. Primitive sources only: a
+  // new array or object would count as a change on every run.
+  watch(
+    [() => JSON.stringify(params()), pageLength],
+    (_now, [oldParams, oldLength]) => {
+      remembered.delete(keyFor(oldParams, oldLength));
+      startAgain();
+    }
+  );
+  // A fresh first page starts again too, except on a list opened again: the pages it
+  // had loaded are read again instead.
+  watch(
+    () => first.data,
+    () => (restoring ? readAgain() : startAgain())
+  );
+
+  /** Reads the rows loaded past the first page again, in one call. */
+  async function readAgain() {
+    restoring = false;
+    const run = ++generation;
+    const offset = first.data?.rows.length ?? 0;
+    loadingMore.value = true;
+    try {
+      const page = (await next.submit(
+        queryParams({ ...params(), limit: extraFetched, offset })
+      )) as T;
+      if (run !== generation) return;
+      extraFetched = page.rows.length;
+      lastHasMore.value = page.has_more ?? null;
+      const onFirst = new Set(first.data?.rows.map(keyOf));
+      extra.value = page.rows.filter(
+        (row: unknown) => !onFirst.has(keyOf(row))
+      );
+      remember();
+    } catch (failure) {
+      if (run === generation) showError(failure, "Could not load more rows");
+    } finally {
+      if (run === generation) loadingMore.value = false;
+    }
+  }
 
   const data = computed<T | null>(() => {
     if (!first.data) return null;
     const server = [...first.data.rows, ...extra.value];
-    const kept = server.filter((row) => !removed.value.has(nameOf(row)));
+    const kept = server.filter((row) => !removed.value.has(keyOf(row)));
     const answer = { ...first.data, rows: [...added.value, ...kept] };
-    if (first.data.total !== undefined) {
+    if (first.data.total != null) {
       answer.total =
         first.data.total - (server.length - kept.length) + added.value.length;
     }
@@ -90,12 +196,10 @@ export function usePagedCall<T extends Page>(
 
   /** Takes a row out of the list at once, for an optimistic move. Returns it, or null. */
   function take(name: string): T["rows"][number] | null {
-    const row = data.value?.rows.find((item) => nameOf(item) === name);
+    const row = data.value?.rows.find((item) => keyOf(item) === name);
     if (!row) return null;
-    if (added.value.some((item: unknown) => nameOf(item) === name)) {
-      added.value = added.value.filter(
-        (item: unknown) => nameOf(item) !== name
-      );
+    if (added.value.some((item: unknown) => keyOf(item) === name)) {
+      added.value = added.value.filter((item: unknown) => keyOf(item) !== name);
     } else {
       removed.value = new Set(removed.value).add(name);
     }
@@ -104,7 +208,7 @@ export function usePagedCall<T extends Page>(
 
   /** Puts a row into the list at once. A row taken out earlier goes back to its place. */
   function put(row: T["rows"][number]) {
-    const name = nameOf(row);
+    const name = keyOf(row);
     if (removed.value.has(name)) {
       const next = new Set(removed.value);
       next.delete(name);
@@ -129,11 +233,12 @@ export function usePagedCall<T extends Page>(
       if (run !== generation) return;
       extraFetched += page.rows.length;
       if (page.has_more !== undefined) lastHasMore.value = page.has_more;
-      const onScreen = new Set(data.value?.rows.map(nameOf));
+      const onScreen = new Set(data.value?.rows.map(keyOf));
       extra.value = [
         ...extra.value,
-        ...page.rows.filter((row: unknown) => !onScreen.has(nameOf(row))),
+        ...page.rows.filter((row: unknown) => !onScreen.has(keyOf(row))),
       ];
+      remember();
     } catch (failure) {
       if (run === generation) showError(failure, "Could not load more rows");
     } finally {

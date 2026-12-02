@@ -75,7 +75,7 @@ Rule: every tab, filter, search, sort, date range and view a page offers lives i
 - A search box is `components/DebouncedInput.vue`: it keeps what is typed and writes the URL 300 ms after the last key.
 - The Candidates filter menu keeps rows being edited in the menu. Only complete rows go in the URL.
 - A card on a page with several cards prefixes its keys with the card (`pipeline_q`, `pipeline_department`).
-- Not in the URL: how many rows are loaded ("Load More"), open menus and dialogs.
+- A list's page size (`?rows=100`, `usePageLength` in `src/data/paged.ts`) is in the URL. Not in the URL: how many rows are loaded ("Load More"), open menus and dialogs.
 
 | Page | Keys |
 |---|---|
@@ -204,6 +204,7 @@ Every data table (Jobs, Candidates, the Home jobs card, the Dashboard Job Pipeli
 - Loading, empty and failed states draw skeleton rows under the real header. On a page they fill the table area. In a card, `skeleton-rows` matches the rows the card shows. A refresh dims the rows under a spinner.
 - On Jobs and Candidates the route has `meta.fill`, so `App.vue` turns the shell's scroll area off and the page fills the height. The title, tabs and toolbar stay at the top, the rows scroll under the header, and the footer (`components/TableFooter.vue`, frappe-ui `ListFooter`) stays at the bottom with the page size, "Load More" and "N of M". M comes from the list's count endpoint after the rows load, and reads "1000+" past 1000, a button that loads the exact count. While anything loads, "Load More" and the page size are disabled.
 - Lists load page by page with `usePagedCall` (`src/data/paged.ts`): the first page is a cached call, and each "Load More" or "Show more" asks for the next page with `offset` and appends it. No request asks for more than one page, because the endpoints cap a request at 100 rows (2500 for Jobs and Candidates, whose footer offers 20, 100, 500 and 2500).
+- Back on a list (from a record it opened, with Back or the record's breadcrumb), it is as it was: the page size is in the URL, `usePagedCall` keeps the pages loaded past the first one for the page load (the newest 20 lists) and shows them under the cached first page, then reads them again in one call, and `DataTable` scrolls back to where it was (by page URL). A new search, filter, sort or page size starts again from the first page.
 - `ListFooter` uses `<Button>` without importing it, so `main.ts` registers frappe-ui `Button` globally.
 - Totals show once: on the tabs (Jobs states, Candidates stages) and in the footer.
 - The title block of a list page keeps its width (`shrink-0`, the title truncates at `max-w-md`), and the toolbar has no `min-w-0`: on a wide screen both share one row, and on a 13-inch screen the toolbar drops to its own full-width row instead of spilling over the title.

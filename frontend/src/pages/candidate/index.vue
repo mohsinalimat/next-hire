@@ -36,10 +36,12 @@ import {
 	CANDIDATE_DELETE_NOTE,
 	candidateRoute,
 	forgetCandidateLists,
+	listOrigin,
 	recallList,
 	rememberList,
 } from "../../data/candidates";
 import { useListNeighbors, type Neighbor } from "./utils/neighbors";
+import { waitForResume } from "./utils/resumeRead";
 import { scheduleRoute } from "../../data/interviews";
 import { copyText } from "../../data/clipboard";
 import { showError } from "../../data/notify";
@@ -65,6 +67,13 @@ const router = useRouter();
 const name = computed(() => String(route.params.name));
 
 const candidate = useCandidateCall<Candidate>("get_candidate", () => ({ name: name.value }));
+// A Read resume again still running (from this tab, another tab or before a reload):
+// wait for it, so the new skills and score show on their own.
+watch(
+	() => (candidate.data?.reading ? candidate.data.name : null),
+	(reading) => reading && waitForResume(reading),
+	{ immediate: true }
+);
 const interviews = useCandidateCall<Interviews>("get_interviews", () => ({ name: name.value }));
 const tabQuery = useQueryState<CandidateTab>("tab", "overview", CANDIDATE_TABS);
 
@@ -291,14 +300,30 @@ async function changeStage(stage: string, sendEmails?: boolean) {
 	}
 }
 
+// Opened from a list: the breadcrumb goes back to that page as it was (its filters,
+// page size and loaded rows), the Candidates list or the job's Candidates tab.
+const origin = computed(() => {
+	const key = route.query.list;
+	const path = typeof key === "string" ? listOrigin(key) : undefined;
+	return path ? { path, to: router.resolve(path) } : null;
+});
 const breadcrumbs = computed(() => {
 	const data = candidate.data;
-	const items: { label: string; route: object }[] = data?.job
-		? [
-				{ label: "Jobs", route: { name: "Jobs" } },
-				{ label: data.job.title, route: jobRoute(data.job.name) },
-		  ]
-		: [{ label: "Candidates", route: { name: "Candidates" } }];
+	const back = origin.value;
+	const fromJob =
+		back?.to.name === "Job" && back.to.params.name === data?.job?.name ? back.path : null;
+	const items: { label: string; route: string | object }[] =
+		data?.job && back?.to.name !== "Candidates"
+			? [
+					{ label: "Jobs", route: { name: "Jobs" } },
+					{ label: data.job.title, route: fromJob ?? jobRoute(data.job.name) },
+			  ]
+			: [
+					{
+						label: "Candidates",
+						route: back?.to.name === "Candidates" ? back.path : { name: "Candidates" },
+					},
+			  ];
 	items.push({
 		label: data?.applicant_name ?? name.value,
 		route: { name: "Candidate", params: { name: name.value } },
