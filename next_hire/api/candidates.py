@@ -115,16 +115,18 @@ def get_candidates(
 	limit: int = 20,
 	offset: int = 0,
 	overdue: bool = False,
+	all_jobs: bool = False,
 ) -> dict:
 	"""One page of candidates, sorted by `sort` in `order` (asc or desc). Every status,
 	Accepted and Rejected included, unless a status is picked. With `overdue`, only
-	candidates past their stage's time limit."""
+	candidates past their stage's time limit. Without a job, the candidates of open jobs,
+	or of every job with `all_jobs`."""
 	check_read(JOB_APPLICANT)
 	limit = page_size(limit, MAX_LIST_ROWS)
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=FIELDS,
-		filters=_list_filters(job, status, conditions, overdue, search),
+		filters=_list_filters(job, status, conditions, overdue, search, all_jobs),
 		or_filters=_search_filters(search),
 		order_by=_order_by(sort, order),
 		start=max(cint(offset), 0),
@@ -150,6 +152,7 @@ def get_candidate_names(
 	overdue: bool = False,
 	start: int = 0,
 	limit: int = 20,
+	all_jobs: bool = False,
 ) -> list[dict]:
 	"""A page of a list's candidates, names only, with the same filters and sort as
 	`get_candidates`. The Candidate page's Previous and Next read the list it was opened
@@ -158,7 +161,7 @@ def get_candidate_names(
 	return frappe.get_list(
 		JOB_APPLICANT,
 		fields=["name", "applicant_name"],
-		filters=_list_filters(job, status, conditions, overdue, search),
+		filters=_list_filters(job, status, conditions, overdue, search, all_jobs),
 		or_filters=_search_filters(search),
 		order_by=_order_by(sort, order),
 		start=max(cint(start), 0),
@@ -183,12 +186,13 @@ def get_candidates_count(
 	conditions: str | list | None = None,
 	exact: bool = False,
 	overdue: bool = False,
+	all_jobs: bool = False,
 ) -> dict:
 	"""The number of candidates that `get_candidates` lists with the same filters. See `list_count`."""
 	check_read(JOB_APPLICANT)
 	return list_count(
 		JOB_APPLICANT,
-		_list_filters(job, status, conditions, overdue, search),
+		_list_filters(job, status, conditions, overdue, search, all_jobs),
 		or_filters=_search_filters(search),
 		exact=exact,
 	)
@@ -199,6 +203,7 @@ def get_stages(
 	job: str | None = None,
 	search: str | None = None,
 	conditions: str | list | None = None,
+	all_jobs: bool = False,
 ) -> dict:
 	"""Candidates per stage, with the same filters as the list."""
 	check_read(JOB_APPLICANT)
@@ -207,7 +212,7 @@ def get_stages(
 		for row in frappe.get_list(
 			JOB_APPLICANT,
 			fields=["status", COUNT],
-			filters=_filters(job, conditions, search),
+			filters=_filters(job, conditions, search, all_jobs),
 			or_filters=_search_filters(search),
 			group_by="status",
 			order_by=None,
@@ -317,14 +322,17 @@ def _job_titles(job_names: set) -> dict[str, str]:
 	)
 
 
-def _filters(job: str | None, conditions: str | list | None, search: str | None = None) -> list:
+def _filters(
+	job: str | None, conditions: str | list | None, search: str | None = None, all_jobs=False
+) -> list:
 	"""The job and the Filter menu rows. Without a job, the candidates of open jobs; a
-	search looks through every job, so a candidate of a closed job can be found. An old
-	name of a renamed job finds its candidates (`renamed_job`)."""
+	search, or `all_jobs` (the job menu's All jobs), looks through every job, so a
+	candidate of a closed job can be found. An old name of a renamed job finds its
+	candidates (`renamed_job`)."""
 	if job:
 		filters = [["job_title", "=", renamed_job(job)]]
 	else:
-		filters = [] if _searching(search) else [in_open_jobs(JOB_APPLICANT)]
+		filters = [] if _searching(search) or sbool(all_jobs) else [in_open_jobs(JOB_APPLICANT)]
 	rows = frappe.parse_json(conditions) if isinstance(conditions, str) else conditions or []
 	own = [row for row in rows if isinstance(row, list | tuple) and row and row[0] in CONDITIONS]
 	fields = [row for row in rows if row not in own]
@@ -384,9 +392,10 @@ def _list_filters(
 	conditions: str | list | None,
 	overdue=False,
 	search: str | None = None,
+	all_jobs=False,
 ) -> list:
 	"""The list's filters: the job, the Filter menu rows, the status and Overdue."""
-	filters = _filters(job, conditions, search)
+	filters = _filters(job, conditions, search, all_jobs)
 	if status:
 		filters.append(["status", "=", status])
 	if sbool(overdue):

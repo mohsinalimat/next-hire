@@ -339,6 +339,18 @@ class TestCandidateHelpers(IntegrationTestCase):
 		filters = candidates._list_filters("nh-any-job", "Rejected", None)
 		self.assertIn(["status", "=", "Rejected"], filters)
 
+	def test_all_jobs_takes_in_the_candidates_of_closed_jobs(self):
+		# Without a job: one filter, open jobs only. All jobs (or a search) drops it.
+		self.assertEqual(len(candidates._list_filters(None, None, None)), 1)
+		self.assertEqual(candidates._list_filters(None, None, None, all_jobs="1"), [])
+		self.assertEqual(candidates._list_filters(None, None, None, search="asha"), [])
+		# A picked job wins over All jobs.
+		self.assertEqual(
+			candidates._list_filters("nh-any-job", None, None, all_jobs=1), [["job_title", "=", "nh-any-job"]]
+		)
+		count = candidates.get_candidates_count(all_jobs=1)
+		self.assertGreaterEqual(count["count"] or 0, candidates.get_candidates_count()["count"] or 0)
+
 	def test_overdue_days_past_the_stage_limit(self):
 		now = datetime(2026, 10, 23, 12, 0)
 		limits = {("JOB", "Screening"): 3}

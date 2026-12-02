@@ -9,9 +9,11 @@ const emit = defineEmits<{ loaded: [options: JobOptions] }>();
 const props = withDefaults(defineProps<{ all?: boolean }>(), { all: true });
 
 const job = defineModel<string>({ required: true });
+const scope = defineModel<"" | "all">("scope", { default: "" });
 
-// Combobox values cannot be empty, so "All open jobs" uses this one.
-const ALL_JOBS = "__all__";
+// Combobox values cannot be empty, so "All open jobs" and "All jobs" use these.
+const OPEN_JOBS = "__all__";
+const ALL_JOBS = "__every__";
 
 const query = ref("");
 const search = useDebounced(() => query.value);
@@ -30,14 +32,22 @@ watch(
 );
 
 const items = computed(() => [
-	...(search.value || !props.all ? [] : [{ label: "All open jobs", value: ALL_JOBS }]),
+	...(search.value || !props.all
+		? []
+		: [
+				{ label: "All open jobs", value: OPEN_JOBS },
+				{ label: "All jobs", value: ALL_JOBS },
+		  ]),
 	...(options.data?.jobs ?? []).map((row) => ({ label: row.title, value: row.name })),
 ]);
 
 const value = computed({
-	get: () => job.value || ALL_JOBS,
-	set: (next: string | number | null | undefined) =>
-		(job.value = !next || next === ALL_JOBS ? "" : String(next)),
+	get: () => job.value || (scope.value === "all" ? ALL_JOBS : OPEN_JOBS),
+	set: (next: string | number | null | undefined) => {
+		const picked = next && next !== OPEN_JOBS && next !== ALL_JOBS ? String(next) : "";
+		job.value = picked;
+		scope.value = next === ALL_JOBS ? "all" : "";
+	},
 });
 </script>
 
@@ -49,7 +59,7 @@ const value = computed({
 		:filterable="false"
 		:loading="options.pending || (options.fetching && Boolean(search))"
 		trigger="button"
-		:placeholder="props.all ? 'All open jobs' : 'Pick a job'"
+		:placeholder="props.all ? (scope === 'all' ? 'All jobs' : 'All open jobs') : 'Pick a job'"
 		empty-text="No open job matches"
 		class="w-40"
 		aria-label="Job"
