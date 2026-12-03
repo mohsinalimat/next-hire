@@ -57,7 +57,8 @@ Data shown beside the rows of a page (a job's title on a candidate row) is read 
 | Job Applicant | `employee_referral` | The talent pool leaves out referrals that already have an application |
 | Interview | `job_applicant`, `job_opening`, `scheduled_on` | Next steps, interview counts per job, the schedule |
 | Interview Feedback | `interview`, `job_applicant` | Feedback of an interview or a candidate |
-| Job Offer | `job_applicant` | Offers of a candidate |
+
+Job Offer has no index on `job_applicant`: few candidates get an offer, so the table stays small.
 
 Add an index only for a query that runs on every page load, and check with `EXPLAIN` that the database uses it. An index the database does not pick, or picks only for the first page, costs every insert and helps nothing.
 
