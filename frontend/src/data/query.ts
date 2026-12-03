@@ -1,4 +1,4 @@
-import { computed, type WritableComputedRef } from "vue";
+import { computed, reactive, type WritableComputedRef } from "vue";
 import {
   useRoute,
   useRouter,
@@ -18,8 +18,12 @@ let pending: Record<string, string | undefined> | null = null;
 // changes only when that navigation ends, so a write before then builds on this
 // one. Otherwise it would start from the old URL and put back a value just removed.
 let navigating: LocationQuery | null = null;
+// Values written but not yet in the URL. A read returns these until the navigation
+// ends, so a value does not go back to the old one for a moment after a write.
+const written = reactive(new Map<string, string | undefined>());
 
 function write(router: Router, key: string, value: string | undefined) {
+  written.set(key, value);
   const first = pending === null;
   pending = { ...(pending ?? {}), [key]: value };
   if (!first) return;
@@ -31,10 +35,14 @@ function write(router: Router, key: string, value: string | undefined) {
       if (next === undefined || next === "") delete query[name];
       else query[name] = next;
     }
+    const batch = pending ?? {};
     pending = null;
     navigating = query;
     router.replace({ query }).finally(() => {
       if (navigating === query) navigating = null;
+      for (const [name, next] of Object.entries(batch)) {
+        if (written.get(name) === next) written.delete(name);
+      }
     });
   });
 }
@@ -52,7 +60,7 @@ export function useQueryState<T extends string = string>(
   const router = useRouter();
   return computed({
     get: () => {
-      const raw = route.query[key];
+      const raw = written.has(key) ? written.get(key) : route.query[key];
       const value = (Array.isArray(raw) ? raw[0] : raw) || fallback;
       if (allowed && !allowed.includes(value as T)) return fallback as T;
       return value as T;

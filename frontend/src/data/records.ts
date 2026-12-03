@@ -102,8 +102,9 @@ export function ruleHolds(
   if (!rule) return true;
   const text = rule.trim();
   if (!text.startsWith("eval:")) return isSet(doc[text]);
+  const expression = text.slice(5).replace(/[\s;]+$/, "");
   try {
-    return Boolean(new Function("doc", `return (${text.slice(5)});`)(doc));
+    return Boolean(new Function("doc", `return (${expression});`)(doc));
   } catch {
     return true;
   }
