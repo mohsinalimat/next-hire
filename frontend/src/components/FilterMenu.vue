@@ -9,8 +9,8 @@ import {
 	MultiSelect,
 	Popover,
 	Select,
-	TextInput,
 } from "frappe-ui";
+import DebouncedInput from "./DebouncedInput.vue";
 import LinkCombobox from "./LinkCombobox.vue";
 import LinkMultiSelect from "./LinkMultiSelect.vue";
 import {
@@ -216,36 +216,30 @@ function clear() {
 									(values) => update(index, { value: values.join(',') })
 								"
 							/>
-							<TextInput
+							<DebouncedInput
 								v-else-if="controlOf(row) === 'list'"
 								:model-value="row.value"
 								placeholder="Values, separated by commas"
 								class="w-full"
 								:aria-label="fieldOf(row.field).label"
-								@update:model-value="
-									(value) => update(index, { value: String(value ?? '') })
-								"
+								@update:model-value="(value: string) => update(index, { value })"
 							/>
-							<TextInput
+							<DebouncedInput
 								v-else-if="controlOf(row) === 'text'"
 								:model-value="row.value"
 								:placeholder="fieldOf(row.field).placeholder ?? 'Type to filter'"
 								class="w-full"
 								:aria-label="fieldOf(row.field).label"
-								@update:model-value="
-									(value) => update(index, { value: String(value ?? '') })
-								"
+								@update:model-value="(value: string) => update(index, { value })"
 							/>
-							<TextInput
+							<DebouncedInput
 								v-else-if="controlOf(row) === 'number'"
 								:model-value="row.value"
 								type="number"
 								:placeholder="fieldOf(row.field).placeholder ?? 'Type a number'"
 								class="w-full"
 								:aria-label="fieldOf(row.field).label"
-								@update:model-value="
-									(value) => update(index, { value: String(value ?? '') })
-								"
+								@update:model-value="(value: string) => update(index, { value })"
 							/>
 							<Select
 								v-else-if="controlOf(row) === 'select'"
@@ -303,15 +297,13 @@ function clear() {
 								aria-label="Date and time"
 								@update:model-value="(value) => update(index, { value })"
 							/>
-							<TextInput
+							<DebouncedInput
 								v-else
 								:model-value="row.value"
 								placeholder="Type to filter"
 								class="w-full"
 								:aria-label="fieldOf(row.field).label"
-								@update:model-value="
-									(value) => update(index, { value: String(value ?? '') })
-								"
+								@update:model-value="(value: string) => update(index, { value })"
 							/>
 						</div>
 						<Button
