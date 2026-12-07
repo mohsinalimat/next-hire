@@ -29,7 +29,7 @@ export function usePageLength(): WritableComputedRef<number> {
 
 // The rows each list loaded past its first page, for this page load. A list opened
 // again (back from a record it links to) shows them at once, under its cached first
-// page, and reads them again in one call. The oldest go after MAX_REMEMBERED.
+// page, and reads them again, a page at a time. The oldest go after MAX_REMEMBERED.
 const MAX_REMEMBERED = 20;
 const remembered = new Map<
   string,
@@ -150,23 +150,33 @@ export function usePagedCall<T extends Page>(
     () => (restoring ? readAgain() : startAgain())
   );
 
-  /** Reads the rows loaded past the first page again, in one call. */
+  /**
+   * Reads the rows loaded past the first page again, a page length at a time: the
+   * endpoints cap one request, so one call for all of them would drop rows. The
+   * remembered rows stay on screen until every page is in.
+   */
   async function readAgain() {
     restoring = false;
     const run = ++generation;
-    const offset = first.data?.rows.length ?? 0;
+    const start = first.data?.rows.length ?? 0;
     loadingMore.value = true;
     try {
-      const page = (await next.submit(
-        queryParams({ ...params(), limit: extraFetched, offset })
-      )) as T;
-      if (run !== generation) return;
-      extraFetched = page.rows.length;
-      lastHasMore.value = page.has_more ?? null;
+      const rows: unknown[] = [];
+      let hasMore: boolean | null = null;
+      while (rows.length < extraFetched) {
+        const limit = Math.min(pageLength.value, extraFetched - rows.length);
+        const page = (await next.submit(
+          queryParams({ ...params(), limit, offset: start + rows.length })
+        )) as T;
+        if (run !== generation) return;
+        rows.push(...page.rows);
+        hasMore = page.has_more ?? null;
+        if (page.rows.length < limit || hasMore === false) break;
+      }
+      extraFetched = rows.length;
+      lastHasMore.value = hasMore;
       const onFirst = new Set(first.data?.rows.map(keyOf));
-      extra.value = page.rows.filter(
-        (row: unknown) => !onFirst.has(keyOf(row))
-      );
+      extra.value = rows.filter((row: unknown) => !onFirst.has(keyOf(row)));
       remember();
     } catch (failure) {
       if (run === generation) showError(failure, "Could not load more rows");
@@ -218,8 +228,9 @@ export function usePagedCall<T extends Page>(
     added.value = [row, ...added.value];
   }
 
-  async function loadMore() {
-    if (loadingMore.value || first.fetching || !hasMore.value) return;
+  /** Loads the next page. Resolves to false when the request failed. */
+  async function loadMore(): Promise<boolean> {
+    if (loadingMore.value || first.fetching || !hasMore.value) return true;
     const run = generation;
     loadingMore.value = true;
     try {
@@ -230,7 +241,7 @@ export function usePagedCall<T extends Page>(
           offset: serverOffset(),
         })
       )) as T;
-      if (run !== generation) return;
+      if (run !== generation) return true;
       extraFetched += page.rows.length;
       if (page.has_more !== undefined) lastHasMore.value = page.has_more;
       const onScreen = new Set(data.value?.rows.map(keyOf));
@@ -239,8 +250,11 @@ export function usePagedCall<T extends Page>(
         ...page.rows.filter((row: unknown) => !onScreen.has(keyOf(row))),
       ];
       remember();
+      return true;
     } catch (failure) {
-      if (run === generation) showError(failure, "Could not load more rows");
+      if (run !== generation) return true;
+      showError(failure, "Could not load more rows");
+      return false;
     } finally {
       if (run === generation) loadingMore.value = false;
     }

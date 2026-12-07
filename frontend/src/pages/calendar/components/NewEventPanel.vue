@@ -30,6 +30,9 @@ const slot = defineModel<{ day: string; start: number | null; duration: number }
 	required: true,
 });
 const applicant = defineModel<string | null>("applicant", { required: true });
+const props = defineProps<{
+	interviewType?: string | null;
+}>();
 const emit = defineEmits<{ close: []; scheduled: [interview: string, date: string] }>();
 
 const options = useCalendarCall<ScheduleOptions>(
@@ -116,14 +119,18 @@ const sendEmails = ref(false);
 const optionsReady = computed(
 	() => Boolean(options.data) && options.data?.applicant.name === applicant.value
 );
-// Start from the candidate's default stage and its panel once per candidate. A fresh
-// answer for the same candidate keeps what HR already changed.
+// Start from the stage of the interview picked in Scheduling links, else the candidate's
+// default stage, and its panel, once per candidate. A fresh answer for the same
+// candidate keeps what HR already changed.
 watch(
-	() => (optionsReady.value ? options.data!.applicant.name : null),
-	(name) => {
+	[() => (optionsReady.value ? options.data!.applicant.name : null), () => props.interviewType],
+	([name]) => {
 		const data = options.data;
 		if (!name || !data) return;
-		stage.value = data.default_stage;
+		const tracked = props.interviewType
+			? data.stages.find((row) => row.interview_type === props.interviewType)
+			: undefined;
+		stage.value = tracked?.stage ?? data.default_stage;
 		sendEmails.value = false;
 		panel.value = data.stages.find((row) => row.stage === stage.value)?.panel ?? [];
 	}

@@ -38,6 +38,8 @@ def queue(applicant: str, step: str, **kwargs) -> None:
 		# request is kept.
 		for flag in ("parse", "force_ai"):
 			kwargs[flag] = bool(kwargs.get(flag) or steps.get(RESUME, {}).get(flag))
+		if reading := kwargs.get("reading") or steps.get(RESUME, {}).get("reading"):
+			kwargs["reading"] = reading
 	steps[step] = kwargs
 
 
@@ -57,11 +59,12 @@ def run_steps(applicant: str, steps: dict) -> None:
 	if RESUME in steps:
 		frappe.flags.next_hire_ai_skipped = False
 		_step(process_applicant, applicant=applicant, new_transaction=True, ask_ai=False, **steps[RESUME])
+		reading = steps[RESUME].get("reading")
 		if frappe.flags.pop("next_hire_ai_skipped", None):
-			enqueue_ai(applicant, force_ai=steps[RESUME].get("force_ai", False))
+			enqueue_ai(applicant, force_ai=steps[RESUME].get("force_ai", False), reading=reading)
 		else:
 			# No AI job follows: Read resume again is done.
-			done_reading(applicant)
+			done_reading(applicant, reading)
 
 
 def _step(method, **kwargs) -> None:

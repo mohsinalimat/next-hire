@@ -200,10 +200,16 @@ def _drop_other_events(interview: str, keep: str) -> list:
 	"""Delete the Interview's other Events: their invites are cancelled (Frappe, or
 	frappe_appointment for its Zoom meeting), and the booked Event is the one left.
 	Returns the ones HR scheduled (not booked), with their times."""
+	meta = frappe.get_meta(EVENT)
 	events = frappe.get_all(
 		EVENT,
 		filters={"reference_doctype": INTERVIEW, "reference_docname": interview, "name": ["!=", keep]},
-		fields=["name", "starts_on", "ends_on", *BOOKING_FIELDS],
+		fields=[
+			"name",
+			"starts_on",
+			"ends_on",
+			*(field for field in BOOKING_FIELDS if meta.has_field(field)),
+		],
 	)
 	for event in events:
 		frappe.delete_doc(EVENT, event.name, ignore_permissions=True)
@@ -330,18 +336,37 @@ def create_zoom(event, calendar: str) -> str:
 
 
 def move_zoom(event) -> None:
-	"""Move the Event's Zoom meeting to its time."""
+	"""Move the Event's Zoom meeting to its time. Zoom is not in the transaction: a rolled
+	back request moves the meeting back to the time the Event keeps."""
+	calendar, meeting = event.google_calendar, _zoom_id(event)
+	before = frappe.db.get_value(
+		EVENT, event.name, ["subject", "starts_on", "ends_on", "description"], as_dict=True
+	)
+	_update_zoom(calendar, meeting, event)
+	if before:
+		frappe.db.after_rollback.add(lambda: _restore_zoom(calendar, meeting, before))
+
+
+def _update_zoom(calendar: str, meeting, event) -> None:
 	from frappe_appointment.helpers.zoom import update_meeting
 
 	update_meeting(
-		event.google_calendar,
-		_zoom_id(event),
+		calendar,
+		meeting,
 		event.subject,
 		event.starts_on,
 		_minutes(event),
 		event.description,
 		timezone=get_system_timezone(),
 	)
+
+
+def _restore_zoom(calendar: str, meeting, before) -> None:
+	"""After rollback: the meeting back at its old time. A failure is logged."""
+	try:
+		_update_zoom(calendar, meeting, before)
+	except Exception:
+		frappe.log_error(f"Next Hire could not move Zoom meeting {meeting} back")
 
 
 def drop_zoom(event, method=None) -> None:

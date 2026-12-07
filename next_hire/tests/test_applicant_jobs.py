@@ -57,9 +57,12 @@ class TestApplicantJobs(IntegrationTestCase):
 		calls = []
 		done = MagicMock()
 		self.run_steps(
-			{RESUME: {"parse": True}}, _step("emails", calls), _step("resume", calls), done_reading=done
+			{RESUME: {"parse": True, "reading": "mark"}},
+			_step("emails", calls),
+			_step("resume", calls),
+			done_reading=done,
 		)
-		done.assert_called_once_with("JA-TEST")
+		done.assert_called_once_with("JA-TEST", "mark")
 		# An AI job follows: it clears the mark when it ends, not this one.
 		done = MagicMock()
 		self.run_steps(
@@ -70,10 +73,29 @@ class TestApplicantJobs(IntegrationTestCase):
 	def test_the_reading_mark_round_trips(self):
 		from next_hire import resume
 
-		frappe.cache.set_value(resume._reading_key("JA-TEST"), 1, expires_in_sec=60)
+		frappe.cache.set_value(resume._reading_key("JA-TEST"), "mark", expires_in_sec=60)
 		self.assertTrue(resume.is_reading("JA-TEST"))
-		resume.done_reading("JA-TEST")
+		# An automatic job, or one of an older Read resume again, leaves the mark.
+		resume.done_reading("JA-TEST", None)
+		resume.done_reading("JA-TEST", "older")
+		self.assertTrue(resume.is_reading("JA-TEST"))
+		resume.done_reading("JA-TEST", "mark")
 		self.assertFalse(resume.is_reading("JA-TEST"))
+
+	def test_read_resume_again_passes_its_mark_to_the_job(self):
+		after_commit, after_rollback = CallbackManager(), CallbackManager()
+		with (
+			patch.object(frappe.db, "after_commit", after_commit),
+			patch.object(frappe.db, "after_rollback", after_rollback),
+		):
+			applicant_jobs.queue("JA-TEST", RESUME, parse=True, force_ai=True, reading="mark")
+			applicant_jobs.queue("JA-TEST", RESUME, parse=False)
+		with patch("next_hire.applicant_jobs.frappe.enqueue") as enqueue:
+			after_commit.run()
+		self.assertEqual(
+			enqueue.call_args.kwargs["steps"],
+			{RESUME: {"parse": True, "force_ai": True, "reading": "mark"}},
+		)
 
 	def test_one_job_per_applicant_with_its_steps(self):
 		# CallbackManager has __slots__, so a fresh one stands in for the transaction's.
@@ -105,7 +127,7 @@ class TestApplicantJobs(IntegrationTestCase):
 		self.assertEqual(
 			process.call_args, call(applicant="JA-TEST", new_transaction=True, ask_ai=False, parse=True)
 		)
-		enqueue_ai.assert_called_once_with("JA-TEST", force_ai=False)
+		enqueue_ai.assert_called_once_with("JA-TEST", force_ai=False, reading=None)
 
 	def test_a_forced_ai_job_is_not_merged_with_an_automatic_one(self):
 		from next_hire import resume
@@ -124,7 +146,7 @@ class TestApplicantJobs(IntegrationTestCase):
 			{RESUME: {"parse": True, "force_ai": True}}, _step("emails", calls), process, ai_skipped=True
 		)
 		self.assertEqual(process.call_args.kwargs["force_ai"], True)
-		enqueue_ai.assert_called_once_with("JA-TEST", force_ai=True)
+		enqueue_ai.assert_called_once_with("JA-TEST", force_ai=True, reading=None)
 
 	def test_no_ai_job_when_the_answer_is_kept(self):
 		calls = []

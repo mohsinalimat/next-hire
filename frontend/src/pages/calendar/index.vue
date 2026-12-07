@@ -79,6 +79,7 @@ const selected = useQueryState("event");
 // Schedule interview: the panel is open (`new=1`), for the candidate in `applicant`.
 const scheduling = useQueryState<"" | "1">("new", "", ["", "1"]);
 const scheduleFor = useQueryState("applicant");
+const scheduleType = ref<string | null>(null);
 const scheduleApplicant = computed({
 	get: () => scheduleFor.value || null,
 	set: (value: string | null) => (scheduleFor.value = value ?? ""),
@@ -296,6 +297,7 @@ function scheduleTracked(row: TrackerRow) {
 	linksOpen.value = false;
 	openSchedule();
 	scheduleFor.value = row.job_applicant;
+	scheduleType.value = row.interview_type;
 }
 
 function openAction(action: Action) {
@@ -322,6 +324,7 @@ function openSchedule(slot?: { day: string; start: number; end: number }) {
 		? { day: slot.day, start: slot.start, duration: Math.max(slot.end - slot.start, 15) }
 		: { day: day.value < today ? today : day.value, start: null, duration: 60 };
 	selected.value = "";
+	scheduleType.value = null;
 	scheduling.value = "1";
 }
 function closeSchedule() {
@@ -565,6 +568,7 @@ function refresh() {
 		<NewEventPanel
 			v-if="scheduling && canSchedule"
 			v-model:applicant="scheduleApplicant"
+			:interview-type="scheduleType"
 			v-model:slot="draft"
 			v-model:panel="schedulePanel"
 			v-model:busy-hidden="busyHidden"

@@ -48,10 +48,15 @@ const subtitle = computed(() => {
 		.join(" · ");
 });
 
-// The end of the list: the next page loads once it is in view.
+// The end of the list: the next page loads once it is in view. After a failed page it
+// waits for Load more, so a list that still ends in view does not ask again and again.
 const end = ref<HTMLElement | null>(null);
+const failed = ref(false);
+async function loadMore() {
+	failed.value = !(await list.loadMore());
+}
 const observer = new IntersectionObserver((entries) => {
-	if (entries.some((entry) => entry.isIntersecting)) list.loadMore();
+	if (!failed.value && entries.some((entry) => entry.isIntersecting)) loadMore();
 });
 watch(end, (element, old) => {
 	if (old) observer.unobserve(old);
@@ -87,7 +92,7 @@ onBeforeUnmount(() => observer.disconnect());
 						/>
 						<!-- Made again after each page, so a list that still ends in view loads on. -->
 						<div v-else ref="end">
-							<Button variant="ghost" label="Load more" @click="list.loadMore()" />
+							<Button variant="ghost" label="Load more" @click="loadMore()" />
 						</div>
 					</div>
 				</div>

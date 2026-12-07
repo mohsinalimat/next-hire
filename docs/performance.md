@@ -71,7 +71,7 @@ Add an index only for a query that runs on every page load, and check with `EXPL
 
 ### Load more page by page
 
-`usePagedCall` (`src/data/paged.ts`) loads the first page, then each "Load More" or "Show more" asks only for the next page with `offset`. Never grow a single request's `limit`: the server caps it at 100, or 2500 for the Jobs and Candidates lists. `hasMore` comes from the last page's `has_more`. The one exception: a list opened again reads the rows it had loaded past the first page in one call, up to that cap.
+`usePagedCall` (`src/data/paged.ts`) loads the first page, then each "Load More" or "Show more" asks only for the next page with `offset`. Never grow a single request's `limit`: the server caps it at 100, or 2500 for the Jobs and Candidates lists. `hasMore` comes from the last page's `has_more`. A list opened again reads the rows it had loaded past the first page again, one page length at a time.
 
 `useListCount` (same file) calls a count endpoint once the list has loaded and has more than one page. `TableFooter` shows its answer: "20 of 115", or "20 of 1000+" with a button for the exact count.
 

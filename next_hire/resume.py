@@ -192,14 +192,15 @@ def _superseded(job: str, revision: str | None) -> bool:
 	return bool(revision and latest and latest != revision)
 
 
-def enqueue(applicant: str, parse: bool = True, force_ai: bool = False) -> None:
+def enqueue(applicant: str, parse: bool = True, force_ai: bool = False, reading: str | None = None) -> None:
 	"""Read the resume (`parse`) and match again in the applicant's job after this save,
 	after its stage emails (`applicant_jobs`). `force_ai` asks the model also for a closed
-	candidate or job."""
-	applicant_jobs.queue(applicant, applicant_jobs.RESUME, parse=parse, force_ai=force_ai)
+	candidate or job. `reading` is the mark of Read resume again that the last step clears."""
+	kwargs = {"reading": reading} if reading else {}
+	applicant_jobs.queue(applicant, applicant_jobs.RESUME, parse=parse, force_ai=force_ai, **kwargs)
 
 
-def enqueue_ai(applicant: str, force_ai: bool = False) -> None:
+def enqueue_ai(applicant: str, force_ai: bool = False, reading: str | None = None) -> None:
 	"""Match again with a new AI answer, on the long queue: the model can take minutes.
 	A forced answer has a job ID of its own, so an automatic job already queued for the
 	applicant, which leaves a closed candidate out, does not take its place."""
@@ -210,6 +211,7 @@ def enqueue_ai(applicant: str, force_ai: bool = False) -> None:
 		parse=False,
 		new_transaction=True,
 		force_ai=force_ai,
+		reading=reading,
 		job_id=f"next_hire:ai{':forced' if force_ai else ''}:{applicant}",
 		deduplicate=True,
 	)
@@ -224,8 +226,11 @@ def is_reading(applicant: str) -> bool:
 	return bool(frappe.cache.get_value(_reading_key(applicant)))
 
 
-def done_reading(applicant: str) -> None:
-	frappe.cache.delete_value(_reading_key(applicant))
+def done_reading(applicant: str, reading: str | None) -> None:
+	"""Clear the mark of Read resume again, only from the job it queued: an automatic job
+	that ends meanwhile leaves it."""
+	if reading and frappe.cache.get_value(_reading_key(applicant)) == reading:
+		frappe.cache.delete_value(_reading_key(applicant))
 
 
 @retry_on_conflict
@@ -235,6 +240,7 @@ def process_applicant(
 	new_transaction: bool = False,
 	ask_ai: bool = True,
 	force_ai: bool = False,
+	reading: str | None = None,
 ) -> None:
 	"""Read the resume and score the applicant. A background job passes `new_transaction`:
 	the read and the model call take seconds to minutes, while HR or another app may save
@@ -293,6 +299,7 @@ def process_applicant(
 						parse=False,
 						new_transaction=True,
 						force_ai=force_ai,
+						reading=reading,
 					)
 				# Read resume again goes on: the job just queued clears its mark.
 				return
@@ -300,7 +307,7 @@ def process_applicant(
 	# A run that may ask the model is the last step of Read resume again. A run without
 	# it is cleared by `applicant_jobs.run_steps`, which knows whether an AI job follows.
 	if ask_ai:
-		done_reading(applicant)
+		done_reading(applicant, reading)
 
 
 # What a match reads, besides the fields scoring with AI sends.
@@ -443,8 +450,9 @@ def refresh(name: str) -> None:
 	"""Parse the resume and match again now, for Read resume again. Asked by HR, so a
 	closed candidate or job is scored with AI too."""
 	frappe.has_permission(JOB_APPLICANT, "write", doc=name, throw=True)
-	frappe.cache.set_value(_reading_key(name), 1, expires_in_sec=READING_SECONDS)
-	enqueue(name, parse=True, force_ai=True)
+	reading = frappe.cache.get_value(_reading_key(name)) or frappe.generate_hash(length=10)
+	frappe.cache.set_value(_reading_key(name), reading, expires_in_sec=READING_SECONDS)
+	enqueue(name, parse=True, force_ai=True, reading=reading)
 
 
 @frappe.whitelist(methods=["GET"])

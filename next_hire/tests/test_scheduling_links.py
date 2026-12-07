@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import CallbackManager
 
 from next_hire import interview_email
 from next_hire.api import calendar
@@ -120,6 +121,33 @@ class TestSchedulingLinks(IntegrationTestCase):
 			with patch.object(frappe.db, "get_value", return_value=None):
 				frappe_appointment._delete_dropped_zoom("nh-ev-zoom", "nh-cal", 42)
 			delete.assert_called_once_with("nh-cal", 42)
+
+	def test_a_rolled_back_move_puts_zoom_back(self):
+		event = frappe._dict(
+			name="nh-ev-zoom",
+			subject="Interview",
+			starts_on="2026-12-08 11:00:00",
+			ends_on="2026-12-08 12:00:00",
+			description=None,
+			google_calendar="nh-cal",
+			custom_meet_data=json.dumps({"id": 42}),
+		)
+		before = frappe._dict(
+			subject="Interview",
+			starts_on="2026-12-07 10:00:00",
+			ends_on="2026-12-07 10:30:00",
+			description=None,
+		)
+		after_rollback = CallbackManager()
+		with (
+			patch.object(frappe.db, "get_value", return_value=before),
+			patch.object(frappe.db, "after_rollback", after_rollback),
+			patch.object(frappe_appointment, "_update_zoom") as update,
+		):
+			frappe_appointment.move_zoom(event)
+			update.assert_called_once_with("nh-cal", 42, event)
+			after_rollback.run()
+			self.assertEqual(update.call_args_list[-1].args, ("nh-cal", 42, before))
 
 	def test_meeting_is_made_when_no_link_is_pasted(self):
 		def event(**values):
