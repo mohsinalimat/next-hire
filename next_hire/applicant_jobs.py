@@ -34,8 +34,12 @@ def queue(applicant: str, step: str, **kwargs) -> None:
 		frappe.db.after_rollback.add(lambda: pending.pop(applicant, None))
 	steps = pending[applicant]
 	if step == RESUME:
-		# A resume read asked for once in the request is kept.
-		kwargs["parse"] = bool(kwargs.get("parse") or steps.get(RESUME, {}).get("parse"))
+		# A resume read, or an AI answer for a closed candidate, asked for once in the
+		# request is kept.
+		for flag in ("parse", "force_ai"):
+			kwargs[flag] = bool(kwargs.get(flag) or steps.get(RESUME, {}).get(flag))
+		if reading := kwargs.get("reading") or steps.get(RESUME, {}).get("reading"):
+			kwargs["reading"] = reading
 	steps[step] = kwargs
 
 
@@ -48,15 +52,19 @@ def _enqueue(applicant: str) -> None:
 
 def run_steps(applicant: str, steps: dict) -> None:
 	from next_hire.pipeline import send_stage_emails
-	from next_hire.resume import enqueue_ai, process_applicant
+	from next_hire.resume import done_reading, enqueue_ai, process_applicant
 
 	if STAGE_EMAILS in steps:
 		_step(send_stage_emails, applicant=applicant, **steps[STAGE_EMAILS])
 	if RESUME in steps:
 		frappe.flags.next_hire_ai_skipped = False
 		_step(process_applicant, applicant=applicant, new_transaction=True, ask_ai=False, **steps[RESUME])
+		reading = steps[RESUME].get("reading")
 		if frappe.flags.pop("next_hire_ai_skipped", None):
-			enqueue_ai(applicant)
+			enqueue_ai(applicant, force_ai=steps[RESUME].get("force_ai", False), reading=reading)
+		else:
+			# No AI job follows: Read resume again is done.
+			done_reading(applicant, reading)
 
 
 def _step(method, **kwargs) -> None:

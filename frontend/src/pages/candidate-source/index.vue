@@ -20,8 +20,6 @@ import {
 	type SourceRow,
 } from "../../data/analytics";
 
-// The Analytics board "Candidate source": which channels bring applicants, and which
-// bring hires. `analytics.get_candidate_sources`.
 const { period, department, hiringManager, params, periodLabel } = useAnalyticsFilters();
 const data = useCachedCall<CandidateSourceAnalytics>(
 	ANALYTICS_API + "get_candidate_sources",
@@ -30,7 +28,6 @@ const data = useCachedCall<CandidateSourceAnalytics>(
 const summary = computed(() => data.data?.summary);
 const rows = computed(() => data.data?.rows ?? []);
 
-// One color per source, in the order of the rows; Other and Not set in gray.
 const GRAY_SOURCES = ["Other", "Not set"];
 const colors = computed(() => {
 	let next = 0;

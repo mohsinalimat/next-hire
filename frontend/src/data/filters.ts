@@ -43,27 +43,34 @@ export type FilterField = {
 export type ToolbarFilter = { value: Ref<string>; operator: string };
 
 /**
- * All the Filter menu rows of a page: first the toolbar filters that have a value,
- * then the menu's own rows (`conditions`). Writing the rows back sets the toolbar
- * filters from their rows and keeps the rest in `conditions`. A toolbar field row
- * still without a value stays in `conditions` as a draft until it gets one.
+ * All the Filter menu rows of a page: the toolbar filters that have a value, in the
+ * place the menu last put them (else first), and the menu's own rows (`conditions`).
+ * Writing the rows back sets the toolbar filters from their rows and keeps the rest
+ * in `conditions`. A toolbar field row still without a value stays in `conditions`
+ * as a draft until it gets one.
  */
 export function useFilterRows(
   toolbar: Record<string, ToolbarFilter>,
   conditions: Ref<FilterRow[]>
 ): WritableComputedRef<FilterRow[]> {
+  // The rows as last written by the menu. A toolbar row goes back to its place in
+  // them, so the row being typed in does not jump to the top.
+  let last: FilterRow[] = [];
   return computed({
-    get: () => [
-      ...Object.entries(toolbar)
+    get: () => {
+      const rows = [...conditions.value];
+      Object.entries(toolbar)
         .filter(([, filter]) => filter.value.value)
         .map(([field, filter]) => ({
-          field,
-          operator: filter.operator,
-          value: filter.value.value,
-        })),
-      ...conditions.value,
-    ],
+          row: { field, operator: filter.operator, value: filter.value.value },
+          at: last.findIndex((row) => row.field === field),
+        }))
+        .sort((a, b) => a.at - b.at)
+        .forEach(({ row, at }) => rows.splice(Math.max(at, 0), 0, row));
+      return rows;
+    },
     set: (rows) => {
+      last = rows;
       for (const [field, filter] of Object.entries(toolbar)) {
         filter.value.value =
           rows.find((row) => row.field === field && row.value)?.value ?? "";

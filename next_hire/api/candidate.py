@@ -58,7 +58,7 @@ from next_hire.email import outgoing_accounts, preferred_sender, template_sender
 from next_hire.field_layout import CONTACT_FIELDS, SALARY_FIELDS, editable_in, panel_sections
 from next_hire.offer import existing_offer, offer_defaults, offer_exists_message
 from next_hire.pipeline import email_context, is_assignment_link, job_stages
-from next_hire.resume import applicant_skills
+from next_hire.resume import applicant_skills, is_reading
 from next_hire.settings import get_settings
 from next_hire.utils import (
 	NOT_CANCELLED,
@@ -215,6 +215,7 @@ def get_candidate(name: str) -> dict:
 		"journey": _journey(applicant),
 		"status_since": history[-1]["on"] if history else applicant.creation,
 		"can_write": can_write,
+		"reading": is_reading(name),
 		"can_email": can_email,
 		"can_see_salary": can_see_salary,
 		# The candidate's open Job Offer for this job and designation (View job offer), when

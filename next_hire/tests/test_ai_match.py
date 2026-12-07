@@ -337,6 +337,19 @@ class TestAIMatch(IntegrationTestCase):
 				self.assertIsNone(ai.ai_match(_applicant()))
 		complete.assert_not_called()
 
+	def test_read_resume_again_scores_a_closed_candidate_or_job(self):
+		frappe.flags.next_hire_force_ai = True
+		self.addCleanup(frappe.flags.pop, "next_hire_force_ai", None)
+		result, complete = self._scored(_applicant(status="Rejected"))
+		self.assertEqual((complete.call_count, result["score"]), (1, 76))
+		with patch("next_hire.ai._job", return_value=_job("Closed")):
+			with (
+				patch("next_hire.ai.ai_settings", return_value=OPENAI),
+				patch("next_hire.ai.complete", return_value=json.dumps(ANSWER)) as complete,
+			):
+				self.assertEqual(ai.ai_match(_applicant())["score"], 76)
+		self.assertEqual(complete.call_count, 1)
+
 	def test_a_failure_pauses_the_api_and_keeps_stored_answers(self):
 		first, _ = self._scored(_applicant())
 		with (

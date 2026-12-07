@@ -6,7 +6,7 @@ import type { CandidateReply } from "../../../data/interviews";
 import type { Verdict } from "../../../constants";
 
 const API = "next_hire.api.candidate.";
-/** GET: the values a new Job Offer to the candidate starts with, or the error naming the offer that exists. */
+export const GET_CANDIDATE = API + "get_candidate";
 export const GET_OFFER_DEFAULTS = API + "get_offer_defaults";
 
 /** Calls one Candidate page endpoint, and again every time its params change. See `useCachedCall`. */
@@ -110,6 +110,7 @@ export type Candidate = {
   journey: Journey;
   status_since: string;
   can_write: boolean;
+  reading: boolean;
   /** The candidate's open Job Offer for this job and designation; null without one or
    * when the user cannot read offers. */
   offer: { name: string; status: string; docstatus: number } | null;

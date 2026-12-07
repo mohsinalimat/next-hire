@@ -20,6 +20,8 @@ import {
 	meetingProblem,
 	scheduleInterview,
 	useCalendarCall,
+	CANDIDATE_EMAIL_SETTING,
+	type SchedulingSetup,
 	type MeetingType,
 	type ScheduleOptions,
 } from "../utils/api";
@@ -28,6 +30,9 @@ const slot = defineModel<{ day: string; start: number | null; duration: number }
 	required: true,
 });
 const applicant = defineModel<string | null>("applicant", { required: true });
+const props = defineProps<{
+	interviewType?: string | null;
+}>();
 const emit = defineEmits<{ close: []; scheduled: [interview: string, date: string] }>();
 
 const options = useCalendarCall<ScheduleOptions>(
@@ -103,6 +108,8 @@ function swatch(index: number) {
 const meetingType = ref<MeetingType | null>(null);
 const meetingDetail = ref("");
 const sendInvites = ref(false);
+// The candidate is not on the panel's invite: they get the time and how to join by email.
+const emailCandidate = ref(true);
 // Off by default: HR picks the time here, and a stage email may carry its own booking
 // or meeting link.
 const sendEmails = ref(false);
@@ -112,14 +119,18 @@ const sendEmails = ref(false);
 const optionsReady = computed(
 	() => Boolean(options.data) && options.data?.applicant.name === applicant.value
 );
-// Start from the candidate's default stage and its panel once per candidate. A fresh
-// answer for the same candidate keeps what HR already changed.
+// Start from the stage of the interview picked in Scheduling links, else the candidate's
+// default stage, and its panel, once per candidate. A fresh answer for the same
+// candidate keeps what HR already changed.
 watch(
-	() => (optionsReady.value ? options.data!.applicant.name : null),
-	(name) => {
+	[() => (optionsReady.value ? options.data!.applicant.name : null), () => props.interviewType],
+	([name]) => {
 		const data = options.data;
 		if (!name || !data) return;
-		stage.value = data.default_stage;
+		const tracked = props.interviewType
+			? data.stages.find((row) => row.interview_type === props.interviewType)
+			: undefined;
+		stage.value = tracked?.stage ?? data.default_stage;
 		sendEmails.value = false;
 		panel.value = data.stages.find((row) => row.stage === stage.value)?.panel ?? [];
 	}
@@ -148,14 +159,29 @@ const stageEmail = computed(
 	() => moves.value && sendEmails.value && Boolean(current.value?.candidate_email)
 );
 const invites = computed(() => canInvite.value && sendInvites.value);
+// The meetings Next Hire makes when no link is pasted, and whether Next Hire Settings
+// has the candidate's interview email (without it, the candidate gets none).
+const setup = useCalendarCall<SchedulingSetup>("get_scheduling_setup");
+const canEmailCandidate = computed(() => Boolean(setup.data?.candidate_email));
+const emailsCandidate = computed(() => canEmailCandidate.value && emailCandidate.value);
 const notice = computed(() => {
-	if (!options.data || !stage.value) return null;
-	if (stageEmail.value && invites.value)
-		return "The candidate gets two emails: the stage email and the calendar invite. If the stage email has a booking or meeting link, they get a second time or link.";
+	if (!options.data || !stage.value || !setup.data) return null;
+	if (stageEmail.value && emailsCandidate.value)
+		return "The candidate gets two emails: the stage email and the interview time. If the stage email has a booking or meeting link, they get a second time or link.";
 	if (stageEmail.value)
-		return "Only the stage email goes to the candidate, and no calendar invite. If the stage email has a booking link, the candidate may book a different time.";
-	if (!invites.value) return "The candidate gets no email about this interview.";
+		return "Only the stage email goes to the candidate, without this time. If the stage email has a booking link, the candidate may book a different time.";
+	if (canEmailCandidate.value && !emailCandidate.value)
+		return "The candidate gets no email about this interview.";
 	return null;
+});
+
+// Next Hire makes the meeting only on an interview whose invites go to Google.
+const autoTypes = computed<MeetingType[]>(() => {
+	if (!invites.value || !setup.data) return [];
+	return [
+		...(setup.data.google_meet ? (["google_meet"] as const) : []),
+		...(setup.data.zoom ? (["zoom"] as const) : []),
+	];
 });
 
 const addUser = ref<string | null>(null);
@@ -189,7 +215,7 @@ const missing = computed(() => {
 	if (!stage.value) return "Pick an interview";
 	if (start.value == null) return "Pick a time";
 	if (!panel.value.length) return "Add an interviewer";
-	return meetingProblem(meetingType.value, meetingDetail.value);
+	return meetingProblem(meetingType.value, meetingDetail.value, autoTypes.value);
 });
 
 const saving = ref(false);
@@ -207,6 +233,8 @@ async function save() {
 			meeting_type: meetingType.value,
 			location: meetingDetail.value || null,
 			send_invites: sendInvites.value,
+			// The server sends nothing without a template, also while the setup loads.
+			email_candidate: emailCandidate.value,
 			...(moves.value ? { send_emails: sendEmails.value } : {}),
 		});
 		toast.success(`Interview scheduled · ${when.value}`);
@@ -383,17 +411,30 @@ async function save() {
 				/>
 			</div>
 
-			<MeetingField v-model:type="meetingType" v-model:detail="meetingDetail" />
+			<MeetingField
+				v-model:type="meetingType"
+				v-model:detail="meetingDetail"
+				:auto="autoTypes"
+			/>
 
 			<Checkbox
 				v-model="sendInvites"
 				:disabled="!canInvite"
 				:label="
 					canInvite
-						? `Send calendar invites to ${panel.length + 1} people`
-						: 'Send calendar invites'
+						? `Send calendar invites to the panel (${panel.length})`
+						: 'Send calendar invites to the panel'
 				"
 			/>
+			<Checkbox
+				v-if="canEmailCandidate"
+				v-model="emailCandidate"
+				label="Email the candidate the time and how to join"
+			/>
+			<p v-else-if="setup.data" class="text-xs text-ink-gray-5">
+				The candidate gets no email: set a Candidate interview email in
+				{{ CANDIDATE_EMAIL_SETTING }}.
+			</p>
 			<ConnectGoogleNote v-if="google.data && !canInvite" />
 			<p v-if="notice" class="flex items-start gap-1.5 text-xs text-ink-amber-8">
 				<span class="lucide-triangle-alert mt-px size-3.5 shrink-0" aria-hidden="true" />

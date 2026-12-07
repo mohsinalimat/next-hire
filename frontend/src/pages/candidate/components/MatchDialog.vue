@@ -6,6 +6,7 @@ import InfoTip from "../../../components/InfoTip.vue";
 import { GOOD_MATCH } from "../../../data/candidates";
 import { plural } from "../../../data/format";
 import { showError } from "../../../data/notify";
+import { readingResumes, waitForResume } from "../utils/resumeRead";
 import {
 	AI_LABEL,
 	AI_PROVIDER,
@@ -32,16 +33,18 @@ const otherSkills = computed(() => {
 	return props.candidate.skills.filter((skill) => !matched.has(skill.toLowerCase()));
 });
 
-const reading = ref(false);
+const sending = ref(false);
+const reading = computed(() => sending.value || readingResumes.has(props.candidate.name));
 async function readAgain() {
-	reading.value = true;
+	sending.value = true;
 	try {
 		await call("next_hire.resume.refresh", { name: props.candidate.name });
-		toast.success("Reading the resume again. The match updates in a minute.");
+		waitForResume(props.candidate.name);
+		toast.success("Reading the resume again. The match updates here once it is done.");
 	} catch (error) {
 		showError(error, "Could not read the resume again");
 	} finally {
-		reading.value = false;
+		sending.value = false;
 	}
 }
 </script>
@@ -216,7 +219,7 @@ async function readAgain() {
 						(candidate.resume_attachment || candidate.resume_link)
 					"
 					icon-left="lucide-refresh-cw"
-					label="Read resume again"
+					:label="reading ? 'Reading the resume…' : 'Read resume again'"
 					:loading="reading"
 					@click="readAgain"
 				/>

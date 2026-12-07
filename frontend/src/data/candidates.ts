@@ -113,6 +113,7 @@ const LIST_PARAMS = [
   "sort",
   "order",
   "overdue",
+  "all_jobs",
 ];
 
 export function candidateRoute(
@@ -151,6 +152,16 @@ function readLists(): Record<string, Record<string, unknown>> {
   return {};
 }
 
+export function appliedRoute(from: string, to: string) {
+  return {
+    name: "Candidates",
+    query: {
+      scope: "all",
+      filters: JSON.stringify([["creation", "between", `${from},${to}`]]),
+    },
+  };
+}
+
 /** A short key for a list's parameters: the same list always gets the same key. */
 function listKey(text: string): string {
   let hash = 0x811c9dc5;
@@ -178,6 +189,18 @@ export function rememberList(params: Record<string, unknown>): string {
     sessionLists[key] = params;
   }
   return key;
+}
+
+// The page each list was last shown on (its URL, with the filters, page size and view),
+// by list key, for this page load: the Candidate page's breadcrumb goes back to it.
+const listOrigins = new Map<string, string>();
+
+export function rememberListOrigin(key: string, path: string): void {
+  listOrigins.set(key, path);
+}
+
+export function listOrigin(key: string): string | undefined {
+  return listOrigins.get(key);
 }
 
 /**
@@ -301,7 +324,7 @@ export const CANDIDATE_COLUMNS: DataTableColumn[] = [
 /** What a saved layout of the Candidates page keeps. */
 export const CANDIDATES_LAYOUT: LayoutSetup = {
   page: "Candidates",
-  keys: ["job", "overdue", "view", "q", "filters", "sort", "order"],
+  keys: ["job", "scope", "overdue", "view", "q", "filters", "sort", "order"],
   columns: CANDIDATE_COLUMNS.map((column) => column.key),
   fixed: ["candidate"],
   storageKey: "candidates",

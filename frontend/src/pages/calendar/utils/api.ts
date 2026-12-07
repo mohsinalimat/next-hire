@@ -48,6 +48,11 @@ export type CalendarEvent = {
   meeting_link: string | null;
   location: string | null;
   meeting_type: MeetingType | null;
+  /**
+   * Next Hire made the meeting (Google Meet with the invite, or Zoom through
+   * frappe_appointment): Reschedule keeps it, an undone cancel makes a new one.
+   */
+  meeting_made: boolean;
   /** The invite went out: the interview's Event syncs to Google. */
   invited: boolean;
   /**
@@ -83,6 +88,44 @@ export type Action = {
 };
 
 export type Actions = { rows: Action[] };
+
+/** What an undecided interview needs, in Scheduling links. */
+export type TrackerGroup = "needs_time" | "waiting" | "declined" | "confirmed";
+
+/** A panel member's reply to the calendar invite: Yes, No or Maybe; null without one. */
+export type TrackerPerson = Person & { reply: "Yes" | "No" | "Maybe" | null };
+
+export type TrackerRow = {
+  name: string;
+  job_applicant: string;
+  applicant_name: string;
+  job_opening: string | null;
+  job_title: string | null;
+  interview_type: string | null;
+  round: string | null;
+  group: TrackerGroup;
+  /** YYYY-MM-DD; null until it is scheduled. */
+  date: string | null;
+  from_time: string | null;
+  to_time: string | null;
+  meeting_type: MeetingType | null;
+  meeting_link: string | null;
+  /** The calendar invite went out to the panel through Google. */
+  invited: boolean;
+  /** The candidate booked it on a frappe_appointment booking page. */
+  booked: boolean;
+  /** For an interview without a time: the round's booking link from its stage emails. */
+  scheduler_link: string | null;
+  /** When the candidate last moved to the round's stage, which sends its emails. */
+  moved_on: string | null;
+  panel: TrackerPerson[];
+};
+
+export type Tracker = {
+  /** A list has more interviews than the server sends. */
+  truncated: boolean;
+  rows: TrackerRow[];
+};
 
 /** Where an interview happens: HR pastes the link for each. */
 export type MeetingType = "google_meet" | "zoom" | "link";
@@ -122,11 +165,32 @@ export const MEETING_TYPES: {
   },
 ];
 
+/** What scheduling offers the user (`get_scheduling_setup`). */
+export type SchedulingSetup = {
+  /** Next Hire makes the meeting when no link is pasted. */
+  google_meet: boolean;
+  zoom: boolean;
+  /** Next Hire Settings has a Candidate Interview Email: scheduled, moved, cancelled. */
+  candidate_email: boolean;
+  /** Next Hire Settings has a Booking Link Email: Resend in Scheduling links. */
+  booking_link_email: boolean;
+};
+
+/** Where HR sets the candidate's emails, for the notes that say they are off. */
+export const CANDIDATE_EMAIL_SETTING =
+  "Settings > General > Interview scheduling";
+
+/**
+ * What is wrong with the meeting: every type needs a link starting with https://,
+ * unless Next Hire makes it (`auto`: the types it makes for this interview).
+ */
 export function meetingProblem(
   type: MeetingType | null,
-  detail: string
+  detail: string,
+  auto: MeetingType[] = []
 ): string | null {
   if (!type) return null;
+  if (!detail.trim() && auto.includes(type)) return null;
   return /^https?:\/\//i.test(detail.trim())
     ? null
     : "Add appropriate meeting link";
@@ -179,6 +243,7 @@ export function scheduleInterview(params: {
   meeting_type: MeetingType | null;
   location: string | null;
   send_invites: boolean;
+  email_candidate: boolean;
 }): Promise<{ interview: string; date: string }> {
   return call(API + "schedule_interview", {
     ...params,
@@ -206,9 +271,23 @@ export function rescheduleInterview(params: {
 
 export function cancelInterview(
   interview: string,
-  reason: string
+  reason: string,
+  emailCandidate: boolean
 ): Promise<void> {
-  return call(API + "cancel_interview", { interview, reason });
+  return call(API + "cancel_interview", {
+    interview,
+    reason,
+    email_candidate: emailCandidate,
+  });
+}
+
+/**
+ * The link to send back for an interview: none for a meeting Next Hire made (it keeps
+ * or makes it again), else the pasted link (an older Google Meet interview has its
+ * link as `meeting_link`).
+ */
+function pastedLink(event: CalendarEvent): string | null {
+  return event.meeting_made ? null : event.location ?? event.meeting_link;
 }
 
 /** Put a rescheduled interview back where it was (`before` is it as it was shown). */
@@ -223,21 +302,31 @@ export function undoReschedule(before: CalendarEvent, notify: boolean) {
     note: null,
     notify,
     meeting_type: before.meeting_type,
-    // The pasted link; an older Google Meet interview keeps its link as `meeting_link`.
-    location: before.location ?? before.meeting_link,
+    location: pastedLink(before),
   });
 }
 
-/** Undo a cancel: its status, place and invites come back (within minutes of it). */
-export function restoreInterview(before: CalendarEvent): Promise<void> {
+/**
+ * Undo a cancel: its status, place and invites come back (within minutes of it). The
+ * candidate is emailed again when the cancel emailed them (`emailCandidate`).
+ */
+export function restoreInterview(
+  before: CalendarEvent,
+  emailCandidate: boolean
+): Promise<void> {
   return call(API + "restore_interview", {
     interview: before.name,
     status: before.status,
     meeting_type: before.meeting_type,
-    // The pasted link; an older Google Meet interview keeps its link as `meeting_link`.
-    location: before.location ?? before.meeting_link,
+    location: pastedLink(before),
     invite: before.invited,
+    email_candidate: emailCandidate,
   });
+}
+
+/** Email the candidate their round's booking link again (Scheduling links). */
+export function sendBookingLink(interview: string): Promise<{ sent: boolean }> {
+  return call(API + "send_booking_link", { interview });
 }
 
 /** Resume match scores (0 to 100, or null until scored) of the given candidates. */

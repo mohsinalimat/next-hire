@@ -100,8 +100,10 @@ def send_template(
 	reference_doctype: str,
 	reference_name: str,
 	check_permission: bool = True,
+	attachments: list[dict] | None = None,
 ) -> str | None:
-	"""Render the template with `context` and email it to `recipients`.
+	"""Render the template with `context` and email it to `recipients`, with Frappe's
+	`{fname, fcontent}` `attachments`.
 
 	- Logged as one Communication on the reference document, so it shows on its timeline.
 	- Each recipient gets their own copy, without the others' addresses.
@@ -124,13 +126,45 @@ def send_template(
 	template_doc = frappe.get_doc(EMAIL_TEMPLATE, template)
 	rendered = template_doc.get_formatted_email(context)
 	options = template_options(template_doc, context)
-	sender = options.get("sender") or default_sender()
+	return send_email(
+		rendered["subject"],
+		rendered["message"],
+		recipients,
+		reference_doctype,
+		reference_name,
+		sender=options.get("sender"),
+		send_after=options.get("send_after"),
+		email_template=template,
+		attachments=attachments,
+	)
 
+
+def send_email(
+	subject: str,
+	message: str,
+	recipients: list[str],
+	reference_doctype: str,
+	reference_name: str,
+	sender: str | None = None,
+	send_after=None,
+	email_template: str | None = None,
+	attachments: list[dict] | None = None,
+) -> str | None:
+	"""Email `message` to `recipients` and log it as one Communication on the reference
+	document, as `send_template` does (each recipient gets their own copy, replies go to
+	the document, no unsubscribe link). Sent from `sender`, else the Outgoing Email
+	Account of Next Hire Settings. `attachments` are Frappe's `{fname, fcontent}` files.
+	The caller checks the permission. Returns the Communication name, or None without
+	recipients."""
+	recipients = sorted({email.strip() for email in recipients if email and email.strip()})
+	if not recipients:
+		return None
+	sender = sender or default_sender()
 	communication = frappe.get_doc(
 		{
 			"doctype": COMMUNICATION,
-			"subject": rendered["subject"],
-			"content": rendered["message"],
+			"subject": subject,
+			"content": message,
 			"communication_medium": "Email",
 			"communication_type": "Communication",
 			"sent_or_received": "Sent",
@@ -138,7 +172,7 @@ def send_template(
 			"recipients": ", ".join(recipients),
 			"reference_doctype": reference_doctype,
 			"reference_name": reference_name,
-			"email_template": template,
+			"email_template": email_template,
 			"message_id": get_string_between("<", get_message_id(), ">"),
 			"has_attachment": 0,
 		}
@@ -149,13 +183,14 @@ def send_template(
 	frappe.sendmail(
 		recipients=recipients,
 		sender=sender,
-		send_after=options.get("send_after"),
-		subject=rendered["subject"],
-		message=rendered["message"],
+		send_after=send_after,
+		subject=subject,
+		message=message,
 		reference_doctype=reference_doctype,
 		reference_name=reference_name,
 		reply_to=get_document_email(reference_doctype, reference_name),
 		communication=communication.name,
+		attachments=attachments,
 		add_unsubscribe_link=0,
 	)
 	return communication.name
