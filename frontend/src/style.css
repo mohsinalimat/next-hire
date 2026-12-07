@@ -48,6 +48,16 @@
 	padding-block: 1px;
 }
 
+/*
+ * Writing extensions(quillbot) draws its own caret using a text copy with `font-variation-settings: normal`,
+ * which differs from frappe-ui's Inter `opsz 24` shapes and causes misalignment.
+ * Match the field's setting to the copy, as in Desk.
+ */
+input,
+textarea {
+	font-variation-settings: normal;
+}
+
 @media (max-width: 639.98px) {
 	.dialog-content [data-orientation="vertical"]:has(> [role="tablist"]) {
 		width: 100%;
