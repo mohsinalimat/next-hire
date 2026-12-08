@@ -46,6 +46,7 @@ from next_hire.utils import (
 	in_open_jobs,
 	like_pattern,
 	list_count,
+	overdue_criterion,
 	page_size,
 	paged,
 	renamed_job,
@@ -458,14 +459,9 @@ def _overdue_filter(job: str | None):
 	)
 	now = now_datetime()
 	applicant = frappe.qb.DocType(JOB_APPLICANT)
-	terms = [
-		(applicant.job_title == job_name)
-		& (applicant.custom_nh_stage == stage)
-		& (applicant.custom_nh_stage_since < now - timedelta(days=days))
-		for (job_name, stage), days in _time_limits(jobs).items()
-	]
+	limits = _time_limits(jobs)
 	# No stage has a time limit: nobody is overdue.
-	return Criterion.any(terms) if terms else applicant.name.isnull()
+	return overdue_criterion(applicant, limits, now) if limits else applicant.name.isnull()
 
 
 def _overdue_days(row, limits: dict, now) -> int | None:

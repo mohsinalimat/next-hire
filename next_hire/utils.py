@@ -7,8 +7,10 @@ from functools import wraps
 import frappe
 from frappe import _
 from frappe.model import no_value_fields, std_fields, table_fields
+from frappe.query_builder import Criterion
 from frappe.query_builder.functions import Count
 from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
+from pypika.terms import Tuple
 
 from next_hire.constants import (
 	BOOKING_FIELDS,
@@ -272,6 +274,20 @@ def requires_read(*doctypes: str):
 		return wrapper
 
 	return decorator
+
+
+def overdue_criterion(applicant, limits: dict[tuple[str, str], int], now):
+	"""Candidates in the stage since before now minus the stage's time limit, for `limits`
+	by (job, stage). One condition per distinct limit, with the (job, stage) pairs in an IN
+	list: one OR term per pair nests too deep for pypika once there are many jobs."""
+	pairs = defaultdict(list)
+	for (job, stage), days in limits.items():
+		pairs[days].append(Tuple(job, stage))
+	return Criterion.any(
+		Tuple(applicant.job_title, applicant.custom_nh_stage).isin(rows)
+		& (applicant.custom_nh_stage_since < now - timedelta(days=days))
+		for days, rows in pairs.items()
+	)
 
 
 def retry_on_conflict(fn):
