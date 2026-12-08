@@ -178,7 +178,7 @@ export type SchedulingSetup = {
 
 /** Where HR sets the candidate's emails, for the notes that say they are off. */
 export const CANDIDATE_EMAIL_SETTING =
-  "Settings > General > Interview scheduling";
+  "Settings > Interviews > Interview scheduling";
 
 /**
  * What is wrong with the meeting: every type needs a link starting with https://,
