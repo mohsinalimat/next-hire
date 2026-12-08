@@ -50,7 +50,16 @@ from next_hire.constants import (
 from next_hire.next_hire.doctype.recruitment_funnel.recruitment_funnel import funnel_steps
 from next_hire.pipeline import ordered_stages
 from next_hire.settings import closed_statuses
-from next_hire.utils import COUNT, SUBMITTED, Period, as_list, opened_on, requires_read, user_info
+from next_hire.utils import (
+	COUNT,
+	SUBMITTED,
+	Period,
+	as_list,
+	opened_on,
+	overdue_criterion,
+	requires_read,
+	user_info,
+)
 
 CACHE_SECONDS = 10 * 60
 # Names per `in` filter, so a large cohort stays a reasonable query.
@@ -526,12 +535,6 @@ def _overdue_by_job(job_names: list[str], now) -> Counter:
 	if not limits:
 		return Counter()
 	applicant = frappe.qb.DocType(JOB_APPLICANT)
-	terms = [
-		(applicant.job_title == job)
-		& (applicant.custom_nh_stage == stage)
-		& (applicant.custom_nh_stage_since < now - timedelta(days=days))
-		for (job, stage), days in limits.items()
-	]
 	query = frappe.qb.get_query(
 		JOB_APPLICANT,
 		fields=["job_title", COUNT],
@@ -541,7 +544,9 @@ def _overdue_by_job(job_names: list[str], now) -> Counter:
 	return Counter(
 		{
 			row.job_title: cint(row.count)
-			for row in query.where(Criterion.any(terms)).groupby(applicant.job_title).run(as_dict=True)
+			for row in query.where(overdue_criterion(applicant, limits, now))
+			.groupby(applicant.job_title)
+			.run(as_dict=True)
 		}
 	)
 
