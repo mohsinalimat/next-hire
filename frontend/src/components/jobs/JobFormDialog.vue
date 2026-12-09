@@ -925,9 +925,8 @@ async function save() {
 						<Button variant="solid" label="Replace" @click="replaceStages" />
 					</div>
 					<p class="mb-2 text-p-sm text-ink-gray-6">
-						A new candidate of this job starts in the first stage. The team (email
-						addresses, separated by commas) gets the team email, and a reminder when a
-						candidate stays past the time limit.
+						A stage's team gets its team email, and a reminder when a candidate stays
+						past its time limit.
 					</p>
 					<StagesEditor
 						:model-value="values?.custom_nh_stages ?? []"
