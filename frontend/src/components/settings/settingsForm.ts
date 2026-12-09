@@ -10,24 +10,48 @@ export function useSettingsForm<F>(
   const saved = computed(() => JSON.stringify(read(settings())));
   const changed = computed(() => JSON.stringify(form.value) !== saved.value);
   const saving = ref(false);
+  let submitted: string | null = null;
 
   function reset() {
     form.value = read(settings());
   }
-  watch(settings, (_now, before) => {
-    if (JSON.stringify(form.value) === JSON.stringify(read(before))) reset();
+
+  watch(settings, (now, before) => {
+    const fresh = read(now);
+    form.value =
+      submitted !== null && JSON.stringify(form.value) === submitted
+        ? fresh
+        : merge(form.value, read(before), fresh);
+    submitted = null;
   });
 
   async function save(params: Record<string, unknown>) {
     saving.value = true;
+    submitted = JSON.stringify(form.value);
     try {
       if (await saveSetting("save_settings", params)) onSaved();
+      else submitted = null;
     } finally {
       saving.value = false;
     }
   }
 
   return { form, changed, saving, reset, save };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function merge<T>(edited: T, before: T, now: T): T {
+  if (isRecord(edited) && isRecord(before) && isRecord(now)) {
+    const merged: Record<string, unknown> = { ...edited };
+    for (const key of Object.keys(now)) {
+      merged[key] = merge(edited[key], before[key], now[key]);
+    }
+    return merged as T;
+  }
+  return JSON.stringify(edited) === JSON.stringify(before) ? now : edited;
 }
 
 export function wholeNumber(
