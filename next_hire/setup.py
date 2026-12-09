@@ -24,6 +24,9 @@ from next_hire.constants import (
 	INTERVIEW_TYPE,
 	JOB_APPLICANT,
 	JOB_OPENING,
+	JOB_OPENING_APPROVED,
+	JOB_OPENING_CLOSED,
+	JOB_OPENING_DRAFT,
 	JOB_OPENING_OPEN,
 	NEXT_HIRE_SETTINGS,
 	REQUIRED_SKILLS_FIELD,
@@ -39,6 +42,14 @@ PRIVATE_JOB_FIELDS = (
 	"custom_nh_stages",
 	"custom_nh_reminder_email_template",
 	HIRING_MANAGERS_FIELD,
+	"custom_nh_decided_by",
+	"custom_nh_decided_on",
+	"custom_nh_decision_note",
+	"custom_nh_submitted_by",
+	"custom_nh_submitted_on",
+	"custom_nh_submitted_reason",
+	"custom_nh_review_reminded_on",
+	"custom_nh_review_confirmed_on",
 )
 # Roles that get level 1 on Job Opening, and whether they may write it.
 JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True, "Interviewer": False}
@@ -183,6 +194,22 @@ INTERVIEW_TIME_FIELDS = ("scheduled_on", "from_time", "to_time")
 # Stock field properties Next Hire changes: (doctype, field, property, value, type).
 PROPERTY_SETTERS = (
 	(JOB_OPENING, "salary_per", "options", "Hour\nDay\nWeek\nMonth\nYear", "Text"),
+	(
+		JOB_OPENING,
+		"status",
+		"options",
+		"\n".join((JOB_OPENING_DRAFT, JOB_OPENING_APPROVED, JOB_OPENING_OPEN, JOB_OPENING_CLOSED)),
+		"Text",
+	),
+	# Draft comes first in the options, and HRMS gives the status no default, so a job made
+	# outside Next Hire (Desk, a Job Requisition) would start as Draft even with approval off.
+	(JOB_OPENING, "status", "default", JOB_OPENING_OPEN, "Text"),
+	# HRMS fills Vacancies only from a Job Requisition and hides it without one. A job
+	# without a requisition needs its seats too: the field is editable and always shown,
+	# and a requisition still fills it when it is empty.
+	(JOB_OPENING, "vacancies", "read_only", "0", "Check"),
+	(JOB_OPENING, "vacancies", "depends_on", "", "Data"),
+	(JOB_OPENING, "vacancies", "fetch_if_empty", "1", "Check"),
 	# HRMS fills the Staffing Plan from the company and designation. The job form lets
 	# HR pick another submitted plan of the company; Next Hire checks it (pipeline.py).
 	(JOB_OPENING, "staffing_plan", "read_only", "0", "Check"),
@@ -197,10 +224,22 @@ PROPERTY_SETTERS = (
 )
 
 
+# Doctype properties Next Hire changes: (doctype, property, value, type).
+DOCTYPE_PROPERTY_SETTERS = (
+	# The Job page's timeline shows each change of a job (job approval), and Opened On reads
+	# when a job last opened from the same Version rows.
+	(JOB_OPENING, "track_changes", "1", "Check"),
+)
+
+
 def make_property_setters():
 	for doctype, fieldname, prop, value, property_type in PROPERTY_SETTERS:
 		make_property_setter(
 			doctype, fieldname, prop, value, property_type, validate_fields_for_doctype=False
+		)
+	for doctype, prop, value, property_type in DOCTYPE_PROPERTY_SETTERS:
+		make_property_setter(
+			doctype, None, prop, value, property_type, for_doctype=True, validate_fields_for_doctype=False
 		)
 
 

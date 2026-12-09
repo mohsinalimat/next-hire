@@ -13,13 +13,15 @@ NOTIFICATION_SETTINGS = "Notification Settings"
 NOTIFICATION_LOG = "Notification Log"
 # The Notification Log type Frappe gives an @mention in a comment.
 NOTIFICATION_MENTION = "Mention"
+NOTIFICATION_ALERT = "Alert"
 HAS_ROLE = "Has Role"
 # The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
-HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
+HR_MANAGER = "HR Manager"
+HIRING_ROLES = (HR_MANAGER, "HR User", "Interviewer")
 SYSTEM_MANAGER = "System Manager"
 # The roles that run hiring. A user without one (an Interviewer) is a panel member: Home
 # shows them their own interviews only, and the actions on other people's work are not theirs.
-HR_STAFF_ROLES = (SYSTEM_MANAGER, "HR Manager", "HR User")
+HR_STAFF_ROLES = (SYSTEM_MANAGER, HR_MANAGER, "HR User")
 TODO = "ToDo"
 JOB_OPENING = "Job Opening"
 JOB_APPLICANT = "Job Applicant"
@@ -144,6 +146,8 @@ ENTRY_DOCTYPES = (JOB_APPLICANT, INTERVIEW)
 # Stock HRMS status values the Dashboard counts.
 JOB_OPENING_OPEN = "Open"
 JOB_OPENING_CLOSED = "Closed"
+JOB_OPENING_DRAFT = "Draft"
+JOB_OPENING_APPROVED = "Approved"
 JOB_OFFER_AWAITING = "Awaiting Response"
 JOB_OFFER_ACCEPTED = "Accepted"
 JOB_OFFER_REJECTED = "Rejected"

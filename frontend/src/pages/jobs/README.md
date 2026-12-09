@@ -6,11 +6,11 @@ What this page shows, the endpoints it calls and how its numbers are calculated.
 
 `next_hire/api/jobs.py`. The read endpoints check read permission on Job Opening. The candidate numbers of a row are `null` when the user cannot read Job Applicant, Interview or Job Offer.
 
-A job's state is the stock Job Opening status: `open` or `closed`.
+A job's state is the stock Job Opening status: `open` or `closed`, and with job approval on `draft` and `approved` (see [Job approval](../../../../docs/architecture.md#job-approval)). `get_summary` returns the jobs per state and `approval` (on or off).
 
 The subtitle has two parts. `get_summary` reads Job Opening only and loads at once: the jobs per state and the openings of open jobs. `get_candidate_totals` counts the applicants of all open jobs (filled and active), so the page asks for it after the jobs list has loaded, and shows a skeleton bar until then.
 
-`set_state(names, state)` (POST) opens or closes up to 100 jobs. It saves each job as a document, so write permission, validation and hooks apply per job. It returns the jobs changed and, for the others, the error.
+`set_state(names, state)` (POST) opens or closes up to 100 jobs. With job approval on, opening a Closed job makes it Draft, and only an approver opens an Approved job. It saves each job as a document, so write permission, validation and hooks apply per job. It returns the jobs changed and, for the others, the error.
 
 | Number | Calculation |
 |---|---|
@@ -28,7 +28,7 @@ The subtitle has two parts. `get_summary` reads Job Opening only and loads at on
 
 ## Frontend
 
-- Header: the totals on the left (the page title is the breadcrumb only); Refresh, search, the department picker (5 departments, the rest by search), the status menu (frappe-ui `Combobox`: All jobs, Open, Closed with their dot, `?state=`), Filter and Sort on the right. The status legend is above the table.
+- Header: the totals on the left (the page title is the breadcrumb only); Refresh, search, the department picker (5 departments, the rest by search), the status menu (frappe-ui `Combobox`: All jobs, Draft and Approved while job approval is on or jobs have them, Open, Closed with their dot, `?state=`), Filter and Sort on the right. The status legend is above the table.
 - Filter menu: search and department as rows, then every visible field Desk's filter offers on Job Opening (hidden fields are left out) ([docs/frontend.md](../../../../docs/frontend.md#filters)). Its rows go to `get_jobs` and `get_jobs_count` as `conditions` and stay in the URL (`?filters=`).
 - Columns: a checkbox, Job Title, Status, Priority, Openings, Applicant status, New, Days open, Hiring team, Last activity, actions. Their minimum widths add up to 62rem, so with the gaps and padding the table fits a 1160px box (a 1440px screen with the sidebar open) and the actions column stays on screen. Hiring team (as on the board) is an avatar stack of up to 3, then "+N": the hiring manager, then the people of the job's stages. Each avatar's tooltip and the cell's `aria-label` name the person and the role (manager or panel). The job title shows its full text in a tooltip, as a link of its own to the job, above the row link.
 - Users with write or delete on Job Opening get a checkbox on each row and select-all in the header (`DataTable` `selectable`). With rows checked, a floating bar at the bottom center (`components/SelectionBar.vue`, like Frappe CRM's ListSelectBanner) shows the count, a "…" menu with Close and Open (the toast has Undo, which puts the changed jobs back; a job already in that state is not counted), Select all (the loaded rows) and clear. With delete on Job Opening the menu also has Delete. Delete (users with delete on Job Opening) opens `components/DeleteDialog.vue`, which says what goes and what is kept and asks first. One record goes through `frappe.client.delete`, so a refusal names what still links to it; several through Desk's `delete_items` in batches of 10 (`deleteRecords` in `data/records.ts`), and the ones kept stay selected with a toast naming them. Both check each record's permission and run its hooks. A job with candidates or a staffing plan row is kept. A new search, filter, status or sort clears the selection. The selection is not in the URL. Days open is amber from 30 days and red from 60.

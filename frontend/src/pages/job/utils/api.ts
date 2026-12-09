@@ -24,6 +24,65 @@ export type JobCareers = {
   employee: string | null;
 };
 
+/** Seats and pay of a job against its Staffing Plan row (job approval). */
+export type PlanCheck = {
+  /** The job's plan, or the amendment that replaced it. Null when the job has no plan, or the plan has no row for its designation. */
+  plan: string | null;
+  submitted?: boolean;
+  seats?: {
+    planned: number;
+    /** Seats of the plan's other approved or open jobs for the designation. */
+    taken: number;
+    /** This job's vacancies, or 1. */
+    needed: number;
+    over: number;
+  };
+  /** Yearly amounts. Null when the job or the plan has no upper range. */
+  pay?: {
+    currency: string | null;
+    job_lower: number | null;
+    job_upper: number;
+    plan_lower: number | null;
+    plan_upper: number;
+    /** False when the job and the plan use different currencies. */
+    comparable: boolean;
+    over_by: number | null;
+  } | null;
+};
+
+/** Job approval on the Job page. Null while it is off in Next Hire Settings. */
+export type JobApproval = {
+  /** Job approval is on. Off, only the still-needed reminder can be. */
+  enabled: boolean;
+  /** The role that approves jobs: HR Manager. */
+  role: string;
+  is_approver: boolean;
+  /** An approver who did not create the job. */
+  can_decide: boolean;
+  /** The user asked for this approval (created, reopened or changed the job). */
+  is_creator: boolean;
+  asked_by: Person | null;
+  asked_on: string | null;
+  decided_by: Person | null;
+  decided_on: string | null;
+  note: string | null;
+  /** Null when the user cannot read Staffing Plan. */
+  plan_check: PlanCheck | null;
+  /** Why the job cannot be approved or opened: it must fit a submitted staffing plan. */
+  blockers: string[];
+  /** The still-needed reminder was sent and nobody has confirmed since. */
+  review_due: boolean;
+  /** Decisions, newest first. */
+  history: {
+    content: string;
+    owner: string;
+    creation: string;
+    person: Person | null;
+  }[];
+  /** Saved changes of the job (Version rows). */
+  edits: number;
+};
+
 export type Job = {
   name: string;
   title: string;
@@ -73,6 +132,7 @@ export type Job = {
   summary: JobSummary;
   /** Null when Next Hire Settings has no careers site. */
   careers: JobCareers | null;
+  approval: JobApproval | null;
 };
 
 export const JOB_TABS = ["candidates", "plan", "posting"] as const;
@@ -128,4 +188,21 @@ export type TeamMember = {
   pending: number;
   /** A User or an Employee; null for an address that is neither. */
   kind: "user" | "employee" | null;
+};
+
+export type TimelineStep = {
+  key: "created" | "asked" | "decision" | "changes" | "live" | "closed";
+  title: string;
+  /** done, the step waiting now, still to come, sent back or rejected. */
+  state: "done" | "current" | "upcoming" | "sent_back" | "rejected";
+  person: Person | null;
+  at: string | null;
+  /** Why the round started, the decision's note, or what the step waits for. */
+  note?: string | null;
+};
+
+export type JobTimeline = {
+  steps: TimelineStep[];
+  /** Who acts next. Null for a job that never went through approval. */
+  next: string | null;
 };

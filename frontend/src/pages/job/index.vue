@@ -22,6 +22,8 @@ import JobSummary from "./components/JobSummary.vue";
 import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
 import PostingTab from "./components/PostingTab.vue";
+import ApprovalBanner from "./components/ApprovalBanner.vue";
+import ReviewBanner from "./components/ReviewBanner.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
 import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import { DocType, JobState, type JobStateName } from "../../constants";
@@ -129,6 +131,8 @@ const meta = computed(() => {
 const opened = computed(() => {
 	const data = job.data;
 	if (!data) return null;
+	if (data.state === JobState.DRAFT || data.state === JobState.APPROVED)
+		return { date: `Created ${shortDate(data.posted_on)}`, days: "Not open yet" };
 	const days = `${data.days_open} ${data.days_open === 1 ? "day" : "days"} open`;
 	return { date: `Opened ${shortDate(data.opened_on)}`, days };
 });
@@ -162,7 +166,10 @@ async function setState(state: JobStateName, undo = false) {
 		const changed = (await setJobsState([jobName.value], state)).length;
 		confirmingClose.value = false;
 		if (!changed) return;
-		const done = state === JobState.OPEN ? "Job reopened" : "Job closed";
+		const reopened = job.data?.approval?.enabled
+			? "Job reopened as Draft. It needs approval to open."
+			: "Job reopened";
+		const done = state === JobState.OPEN ? reopened : "Job closed";
 		const back = state === JobState.OPEN ? JobState.CLOSED : JobState.OPEN;
 		if (undo) toast.success("Undone");
 		else
@@ -325,6 +332,24 @@ const moreActions = computed(() => [
 					<span class="text-ink-gray-8">{{ opened.days }}</span>
 				</span>
 			</p>
+			<ApprovalBanner
+				v-if="
+					job.data.approval?.enabled &&
+					(job.data.state === JobState.DRAFT || job.data.state === JobState.APPROVED)
+				"
+				class="mt-2"
+				:job="job.data"
+				:can-edit="canEdit"
+				@changed="refreshAll()"
+			/>
+			<ReviewBanner
+				v-if="job.data.approval?.review_due"
+				class="mt-2"
+				:job="job.data"
+				:can-edit="canEdit"
+				@changed="refreshAll()"
+				@close="confirmingClose = true"
+			/>
 		</div>
 
 		<Tabs v-model="tab" class="flex min-h-0 flex-1 flex-col">

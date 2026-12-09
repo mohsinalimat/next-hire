@@ -1,6 +1,7 @@
 """Jobs page endpoints. The Home jobs card uses `get_jobs` too.
 
-A job's state is the stock Job Opening status: Open or Closed.
+A job's state is the stock Job Opening status: Open or Closed, and with job approval on
+(job_approval.py) also Draft and Approved.
 """
 
 from collections import Counter, defaultdict
@@ -13,6 +14,7 @@ from frappe.query_builder import functions as fn
 from frappe.utils import cint, flt, getdate, now_datetime, today
 from frappe.utils.html_utils import sanitize_html
 
+from next_hire import job_approval
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
@@ -33,7 +35,9 @@ from next_hire.constants import (
 	JOB_OFFER_AWAITING,
 	JOB_OFFER_CANCELLED,
 	JOB_OPENING,
+	JOB_OPENING_APPROVED,
 	JOB_OPENING_CLOSED,
+	JOB_OPENING_DRAFT,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
 	REQUIRED_SKILLS_FIELD,
@@ -69,6 +73,8 @@ from next_hire.utils import (
 STATES = {
 	"open": [["status", "=", JOB_OPENING_OPEN]],
 	"closed": [["status", "=", JOB_OPENING_CLOSED]],
+	"draft": [["status", "=", JOB_OPENING_DRAFT]],
+	"approved": [["status", "=", JOB_OPENING_APPROVED]],
 }
 # The statuses a bulk action can set, by state.
 STATE_STATUS = {"open": JOB_OPENING_OPEN, "closed": JOB_OPENING_CLOSED}
@@ -126,6 +132,7 @@ def get_summary() -> dict:
 	return {
 		"tabs": {state: tabs.get(state, 0) for state in ("all", *STATES)},
 		"openings": sum(cint(job.vacancies) for job in vacancies),
+		"approval": job_approval.enabled(),
 	}
 
 
@@ -222,10 +229,15 @@ def set_state(names: str | list, state: str) -> dict:
 	if len(names) > MAX_BULK_JOBS:
 		frappe.throw(_("Change at most {0} jobs at a time").format(MAX_BULK_JOBS))
 
-	status, changed, failed = STATE_STATUS[state], [], []
+	approval = job_approval.enabled()
+	changed, failed = [], []
 	for name in names:
 		try:
 			doc = frappe.get_doc(JOB_OPENING, name)
+			status = STATE_STATUS[state]
+			if approval and status == JOB_OPENING_OPEN and doc.status == JOB_OPENING_CLOSED:
+				# With job approval a reopened job waits for approval again.
+				status = JOB_OPENING_DRAFT
 			# A job already in the state is not counted, so Undo leaves it as it was.
 			if doc.status == status:
 				continue
@@ -257,6 +269,9 @@ DETAIL_FIELDS = [
 	"custom_nh_assignment_instructions",
 	"custom_nh_assignment_link",
 	"custom_nh_assignment_days",
+	"custom_nh_decided_by",
+	"custom_nh_decided_on",
+	"custom_nh_decision_note",
 ]
 
 
@@ -315,7 +330,37 @@ def get_job(name: str) -> dict:
 		),
 		"summary": _job_summary(name, current),
 		"careers": _careers(job),
+		# None while job approval is off.
+		"approval": job_approval.approval_info(job),
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def decide_job(name: str, decision: str, note: str | None = None) -> dict:
+	"""Approve, send back or reject a Draft job (job approval). Send back and reject need a
+	note. The job is saved as a document, so its write permission applies."""
+	doc = frappe.get_doc(JOB_OPENING, renamed_job(name))
+	doc.check_permission("write")
+	job_approval.decide(doc, decision, note)
+	return {"status": doc.status}
+
+
+@frappe.whitelist(methods=["POST"])
+def confirm_job_needed(name: str) -> dict:
+	"""Confirm that an open job is still needed, after the still-needed reminder."""
+	doc = frappe.get_doc(JOB_OPENING, renamed_job(name))
+	doc.check_permission("write")
+	job_approval.confirm_still_needed(doc)
+	return {"status": doc.status}
+
+
+@frappe.whitelist(methods=["POST"])
+def ask_job_approval(name: str) -> dict:
+	"""Send a job that was sent back for approval again."""
+	doc = frappe.get_doc(JOB_OPENING, renamed_job(name))
+	doc.check_permission("write")
+	job_approval.ask_again(doc)
+	return {"status": doc.status}
 
 
 def _careers(job: frappe._dict) -> dict | None:
@@ -428,8 +473,7 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 	"""The job form: the values of `name`, or of a new job (a copy of `copy_from`, or
 	the defaults), with each field's label, options and whether the user may change it.
 
-	A field is read only when the doctype makes it so (vacancies come from the Job
-	Requisition) or when the user has no write access to its permission level, as in
+	A field is read only when the doctype makes it so or when the user has no write access to its permission level, as in
 	Desk. A hidden field is left out. `extra` lists other required fields of simple
 	types that a site adds, so the form can ask for them. `missing_tables` lists the
 	required tables the form cannot fill: a new job then has to copy an existing one.
@@ -474,9 +518,14 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 
 	values = {fieldname: source.get(fieldname) for fieldname in fields if fieldname not in TABLES}
 	values.update({row["fieldname"]: source.get(row["fieldname"]) for row in extra})
+	approval = job_approval.enabled()
 	if not name and "status" in values:
-		# A new job starts open, even a copy of a closed one. HR can pick Closed.
-		values["status"] = JOB_OPENING_OPEN
+		# A new job starts open, even a copy of a closed one. HR can pick Closed. With job
+		# approval it starts as Draft.
+		values["status"] = JOB_OPENING_DRAFT if approval else JOB_OPENING_OPEN
+	if approval and "status" in fields:
+		# The approval actions on the Job page change the status, not the form.
+		fields["status"]["read_only"] = True
 	if copy_from and not name:
 		# Two openings of a company cannot share a title, so a copy starts without one.
 		values["job_title"] = ""
@@ -505,8 +554,7 @@ def get_job_form(name: str | None = None, copy_from: str | None = None) -> dict:
 		"company": doc.company,
 		# The managers' names and photos, for the picker's chips.
 		"hiring_managers": user_info(row.user for row in source.get(HIRING_MANAGERS_FIELD) or []),
-		# The Hiring Manager picker lists only users with this role; None lists everyone.
-		"hiring_manager_role": get_settings().hiring_manager_role or None,
+		"job_approval": approval,
 	}
 
 
@@ -589,6 +637,15 @@ def get_job_stages(name: str) -> dict:
 		),
 		"hidden": False,
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_job_timeline(name: str) -> dict:
+	"""The Job page's Timeline: the job's latest approval round as steps, and who acts next
+	(`job_approval.timeline`)."""
+	name = renamed_job(name)
+	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
+	return job_approval.timeline(frappe.get_doc(JOB_OPENING, name))
 
 
 @frappe.whitelist(methods=["GET"])
@@ -804,9 +861,13 @@ def _set_values(doc, values: dict) -> None:
 		for df in meta.fields
 		if df.reqd and df.fieldtype in EXTRA_FIELD_TYPES and df.fieldname not in SKIPPED_FIELDS
 	}
+	approval = job_approval.enabled()
 	for fieldname, value in values.items():
 		df = meta.get_field(fieldname)
 		if fieldname not in allowed or not df or df.read_only or df.hidden:
+			continue
+		if fieldname == "status" and approval:
+			# With job approval the status changes through the approval actions only.
 			continue
 		if fieldname in TABLES:
 			columns = TABLES[fieldname]
@@ -1089,8 +1150,15 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 	return query.limit(limit).offset(offset).run(as_dict=True)
 
 
+JOB_STATES = {
+	JOB_OPENING_DRAFT: "draft",
+	JOB_OPENING_APPROVED: "approved",
+	JOB_OPENING_CLOSED: "closed",
+}
+
+
 def _state(job: frappe._dict) -> str:
-	return "closed" if job.status == JOB_OPENING_CLOSED else "open"
+	return JOB_STATES.get(job.status, "open")
 
 
 def _person(user: str | None) -> dict | None:

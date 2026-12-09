@@ -160,6 +160,8 @@ has_permission = {
 # 	}
 # }
 
+override_doctype_class = {"Job Opening": "next_hire.overrides.job_opening.NextHireJobOpening"}
+
 # A site can make Job Opening or Job Applicant submittable, so the same checks run on an update after submit.
 _applicant_updated = [
 	"next_hire.pipeline.on_applicant_update",
@@ -168,10 +170,10 @@ _applicant_updated = [
 ]
 doc_events = {
 	"Job Opening": {
-		"before_insert": "next_hire.pipeline.plain_job_title",
-		"validate": "next_hire.pipeline.validate_job_opening",
+		"before_insert": ["next_hire.pipeline.plain_job_title", "next_hire.job_approval.start_as_draft"],
+		"validate": ["next_hire.pipeline.validate_job_opening", "next_hire.job_approval.validate_job"],
 		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
-		"on_update": "next_hire.resume.on_job_update",
+		"on_update": ["next_hire.resume.on_job_update", "next_hire.job_approval.notify_on_update"],
 		"on_update_after_submit": "next_hire.resume.on_job_update",
 	},
 	"Job Applicant": {
@@ -226,6 +228,10 @@ scheduler_events = {
 		"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"],
 		# Candidates past their assignment deadline, rejected before the working day starts.
 		"0 4 * * *": ["next_hire.pipeline.reject_missed_assignments"],
+		"30 9 * * *": [
+			"next_hire.job_approval.send_approval_reminders",
+			"next_hire.job_approval.send_review_reminders",
+		],
 	},
 }
 
