@@ -65,7 +65,7 @@ These checks only keep the UI clean. The real guard is on the server: every API 
 | Bulk Schedule interviews | Write on Job Applicant and Interview. The server saves each candidate and Interview |
 | Staffing Plan in the sidebar | Read on Staffing Plan. New, Save, Submit, Cancel plan and Delete follow the create, write, submit, cancel and delete permissions |
 | Careers page and Referral link on the Job page | Read on the job, for an open job when Next Hire Settings has a careers site. The referrer picker uses the select permission on Employee |
-| Settings in the app menu (top of the sidebar) | Every user. Profile, Notifications and Integrations show for all. General and Match scoring need read on Next Hire Settings; Hiring stages and Recruitment funnel also need read on Interview Stage and Recruitment Funnel. A panel's controls are enabled only with write |
+| Settings in the app menu (top of the sidebar) | Every user. Profile, Notifications and Integrations show for all. General, Jobs, Interviews, Offers and Match scoring need read on Next Hire Settings; Hiring stages and Recruitment funnel also need read on Interview Stage and Recruitment Funnel. A panel's controls are enabled only with write |
 | Pipeline, filled, new and last activity on Jobs | Read on Job Applicant. Otherwise the API sends `null` and the page shows "—" |
 
 | Dashboard card | Doctypes |
