@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Badge, Breadcrumbs, Button, Combobox, PageHeader } from "frappe-ui";
+import { Badge, Breadcrumbs, Button, Combobox, PageHeader, Tooltip } from "frappe-ui";
 import DataTable, { type DataTableColumn } from "../../components/DataTable.vue";
 import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
@@ -11,6 +11,7 @@ import BulkRecordActions from "../../components/setup/BulkRecordActions.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import DebouncedInput from "../../components/DebouncedInput.vue";
 import { useQueryState } from "../../data/query";
+import { isPhone } from "../../data/screen";
 import {
 	useFilterConditions,
 	useFilterMeta,
@@ -154,15 +155,23 @@ const hasFilters = computed(
 <template>
 	<PageHeader>
 		<Breadcrumbs :items="[{ label: 'Planning' }]" />
-		<div class="flex items-center gap-2">
+		<Tooltip v-if="canCreatePlan && isPhone" :text="`New ${DocType.STAFFING_PLAN}`">
 			<Button
-				v-if="canCreatePlan"
 				variant="solid"
-				icon-left="lucide-plus"
-				:label="`New ${DocType.STAFFING_PLAN}`"
+				icon="lucide-plus"
+				:aria-label="`New ${DocType.STAFFING_PLAN}`"
+				class="shrink-0"
 				@click="show(null)"
 			/>
-		</div>
+		</Tooltip>
+		<Button
+			v-else-if="canCreatePlan"
+			variant="solid"
+			icon-left="lucide-plus"
+			:label="`New ${DocType.STAFFING_PLAN}`"
+			class="shrink-0"
+			@click="show(null)"
+		/>
 	</PageHeader>
 	<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 pb-3 pt-4">
 		<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ DocType.STAFFING_PLAN }}</h1>

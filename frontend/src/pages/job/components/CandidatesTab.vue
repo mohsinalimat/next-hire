@@ -122,29 +122,31 @@ function changed() {
 		</div>
 	</div>
 
-	<CandidatesTable
-		v-if="isList"
-		ref="shown"
-		v-model:busy="listBusy"
-		:params="listParams"
-		:hidden-columns="['role']"
-		storage-key="job-candidates"
-		:empty-title="status ? `No ${status} candidates` : 'No active candidates'"
-		:empty-description="
-			search
-				? 'No candidate matches this search.'
-				: 'Applications for this job will show here.'
-		"
-	/>
+	<div class="flex min-h-0 flex-1 flex-col max-sm:h-[calc(100dvh-3rem)] max-sm:flex-none">
+		<CandidatesTable
+			v-if="isList"
+			ref="shown"
+			v-model:busy="listBusy"
+			:params="listParams"
+			:hidden-columns="['role']"
+			storage-key="job-candidates"
+			:empty-title="status ? `No ${status} candidates` : 'No active candidates'"
+			:empty-description="
+				search
+					? 'No candidate matches this search.'
+					: 'Applications for this job will show here.'
+			"
+		/>
 
-	<CandidateBoard
-		v-else
-		ref="shown"
-		:stages="stages.data?.stages ?? []"
-		:params="{ ...params, sort, order }"
-		:stage="status"
-		:draggable="canMove"
-		:show-job="false"
-		@changed="changed"
-	/>
+		<CandidateBoard
+			v-else
+			ref="shown"
+			:stages="stages.data?.stages ?? []"
+			:params="{ ...params, sort, order }"
+			:stage="status"
+			:draggable="canMove"
+			:show-job="false"
+			@changed="changed"
+		/>
+	</div>
 </template>

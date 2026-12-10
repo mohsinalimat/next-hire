@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
 	Badge,
-	Breadcrumbs,
 	Button,
 	Dialog,
 	Dropdown,
@@ -16,6 +15,7 @@ import {
 	TabTrigger,
 	toast,
 } from "frappe-ui";
+import PageBreadcrumbs from "../../components/PageBreadcrumbs.vue";
 import PageMessage from "../../components/PageMessage.vue";
 import DeleteDialog from "../../components/DeleteDialog.vue";
 import JobSummary from "./components/JobSummary.vue";
@@ -40,7 +40,7 @@ import { useRecordTitle } from "../../data/pageTitle";
 import { JOB_PRIORITIES, JOB_STATES } from "../../data/status";
 import { JOB_TABS, type Job, type JobTab } from "./utils/api";
 
-const PANEL = "hidden min-h-0 flex-1 flex-col data-[state=active]:flex";
+const PANEL = "hidden min-h-0 flex-1 flex-col data-[state=active]:flex max-sm:flex-none";
 
 const route = useRoute();
 const router = useRouter();
@@ -251,7 +251,7 @@ const moreActions = computed(() => [
 
 <template>
 	<PageHeader>
-		<Breadcrumbs
+		<PageBreadcrumbs
 			:items="[
 				{ label: 'Jobs', route: { name: 'Jobs' } },
 				{ label: title, route: { name: 'Job', params: { name: jobName } } },
@@ -298,7 +298,7 @@ const moreActions = computed(() => [
 		<Button label="Back to Jobs" :route="{ name: 'Jobs' }" />
 	</PageMessage>
 
-	<template v-else>
+	<div v-else class="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto">
 		<div class="flex shrink-0 flex-col gap-2 px-5 pt-5">
 			<div class="flex min-w-0 flex-wrap items-center gap-2.5">
 				<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
@@ -352,7 +352,7 @@ const moreActions = computed(() => [
 			/>
 		</div>
 
-		<Tabs v-model="tab" class="flex min-h-0 flex-1 flex-col">
+		<Tabs v-model="tab" class="flex min-h-0 flex-1 flex-col max-sm:flex-none">
 			<TabList class="mt-2 shrink-0 px-5">
 				<TabTrigger value="candidates" label="Candidates">
 					<template v-if="job.data.summary.active != null" #suffix>
@@ -376,7 +376,7 @@ const moreActions = computed(() => [
 				<PostingTab :job="job.data" :can-edit="canEdit" @edit="edit('description')" />
 			</TabPanel>
 		</Tabs>
-	</template>
+	</div>
 
 	<JobFormDialog
 		v-if="canEdit && editLoaded"
