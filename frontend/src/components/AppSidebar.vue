@@ -153,10 +153,17 @@ function setCollapsed(label: string, value: boolean) {
 }
 
 function isCollapsed(label: string): boolean {
-	const section = sections.find((group) => group.label === label);
-	if (section?.items.some(isActive)) return false;
 	return Boolean(collapsed.value[label]);
 }
+
+watch(
+	() => route.name,
+	() => {
+		const section = sections.find((group) => group.items.some(isActive));
+		if (section && isCollapsed(section.label)) setCollapsed(section.label, false);
+	},
+	{ immediate: true }
+);
 
 const notificationsOpen = ref(false);
 const sidebar = ref<{ $el: HTMLElement } | null>(null);
