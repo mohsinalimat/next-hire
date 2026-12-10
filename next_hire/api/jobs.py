@@ -37,6 +37,7 @@ from next_hire.constants import (
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
 	REQUIRED_SKILLS_FIELD,
+	USER,
 )
 from next_hire.matching import designation_skills, job_skills
 from next_hire.pipeline import STAGE_COLUMNS, split_emails
@@ -993,12 +994,22 @@ def _hiring_teams(jobs: list[frappe._dict], managers: dict[str, list[dict]]) -> 
 		):
 			panels[row.parent].extend(split_emails(row.team))
 
-	people = user_info([e for v in panels.values() for e in v])
+	# Stage teams hold email addresses; managers and user_info are keyed by user ID, which from
+	# Frappe v17 is not the email. An address without a User stays as the address.
+	emails = {email for team in panels.values() for email in team}
+	user_of = {
+		(row.email or "").lower(): row.name
+		for row in frappe.get_all(
+			USER, filters={"email": ["in", list(emails) or [""]]}, fields=["name", "email"]
+		)
+	}
+	people = user_info(user_of.values())
 	teams = {}
 	for job in jobs:
 		members, seen = [], set()
 		heads = [(person["user"], "manager") for person in managers.get(job.name, [])]
-		for user, role in heads + [(email, "panel") for email in panels.get(job.name, [])]:
+		panel = [(user_of.get(email, email), "panel") for email in panels.get(job.name, [])]
+		for user, role in heads + panel:
 			if not user or user in seen:
 				continue
 			seen.add(user)

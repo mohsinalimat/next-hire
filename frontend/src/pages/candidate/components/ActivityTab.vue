@@ -158,7 +158,8 @@ async function addNote() {
 			reference_doctype: DocType.JOB_APPLICANT,
 			reference_name: props.name,
 			content: draft.value,
-			comment_email: boot.user,
+			// Frappe fills in the author from the session (the API still requires the parameter)
+			comment_email: "",
 			comment_by: boot.fullName,
 		});
 		draft.value = "";
