@@ -2,7 +2,6 @@
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
-	Breadcrumbs,
 	Button,
 	Dialog,
 	Dropdown,
@@ -15,6 +14,7 @@ import {
 	toast,
 	Tooltip,
 } from "frappe-ui";
+import PageBreadcrumbs from "../../components/PageBreadcrumbs.vue";
 import PageMessage from "../../components/PageMessage.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import ProfilePanel from "./components/ProfilePanel.vue";
@@ -423,7 +423,7 @@ const interviewCount = computed(() => interviews.data?.interviews?.length ?? nul
 
 <template>
 	<PageHeader>
-		<Breadcrumbs v-if="candidate.data || candidate.error" :items="breadcrumbs" />
+		<PageBreadcrumbs v-if="candidate.data || candidate.error" :items="breadcrumbs" />
 		<span
 			v-else
 			class="h-4 w-56 rounded-1 bg-surface-gray-2 motion-safe:animate-pulse"
