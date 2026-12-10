@@ -191,18 +191,25 @@ async function logout() {
 </script>
 
 <template>
-	<div
-		v-if="isPhone && navOpen"
-		class="fixed inset-0 z-40 bg-black/40"
-		aria-hidden="true"
-		@click="navOpen = false"
-	/>
+	<Transition
+		enter-active-class="transition-opacity duration-200"
+		leave-active-class="transition-opacity duration-200"
+		enter-from-class="opacity-0"
+		leave-to-class="opacity-0"
+	>
+		<div
+			v-if="isPhone && navOpen"
+			class="fixed inset-0 z-40 bg-black/40"
+			aria-hidden="true"
+			@click="navOpen = false"
+		/>
+	</Transition>
 	<div
 		ref="drawer"
 		:class="
 			isPhone
 				? [
-						'fixed inset-y-0 start-0 z-50 shadow-xl transition-transform duration-200 focus:outline-none',
+						'fixed inset-y-0 start-0 z-50 bg-surface-base shadow-xl transition-[transform,visibility] duration-200 focus:outline-none',
 						navOpen ? 'translate-x-0' : 'invisible -translate-x-full',
 				  ]
 				: 'contents'
