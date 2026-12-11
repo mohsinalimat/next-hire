@@ -238,7 +238,7 @@ const options = computed(() => {
 });
 
 const selected = computed({
-	get: () => value.value || NONE,
+	get: () => value.value || (props.required ? null : NONE),
 	set: (next: string | number | null | undefined) => {
 		if (next === CREATE) return create();
 		value.value = !next || next === NONE ? null : String(next);
