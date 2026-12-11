@@ -110,6 +110,7 @@ function remove(email: string) {
 				placeholder="Add a person"
 				:aria-label="`Add a person to ${props.label ?? 'the team'}`"
 				hiring-first
+				required
 			/>
 			<TextInput
 				v-model="typed"
