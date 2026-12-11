@@ -72,6 +72,7 @@ function remove(user: string) {
 			:doctype="LinkDocType.USER"
 			:user-role="userRole"
 			:placeholder="placeholder"
+			required
 		/>
 		<span v-else-if="!users.length" class="text-sm text-ink-gray-6">Not set</span>
 	</div>
