@@ -49,6 +49,19 @@ const ready = computed(
 );
 
 const saving = ref(false);
+
+const confirmingDiscard = ref(false);
+watch(open, () => (confirmingDiscard.value = false));
+function requestClose() {
+	if (saving.value) return;
+	if (changed.value) confirmingDiscard.value = true;
+	else open.value = false;
+}
+function discard() {
+	confirmingDiscard.value = false;
+	open.value = false;
+}
+
 async function save() {
 	saving.value = true;
 	try {
@@ -68,7 +81,13 @@ async function save() {
 </script>
 
 <template>
-	<Dialog v-model:open="open" title="Edit stages" size="4xl" :dismissible="!saving">
+	<Dialog
+		:open="open"
+		title="Edit stages"
+		size="4xl"
+		:dismissible="!saving"
+		@update:open="(isOpen: boolean) => (isOpen ? (open = true) : requestClose())"
+	>
 		<Dialog.Description class="-mt-2 mb-3 text-p-base text-ink-gray-6">
 			Reorder, add or remove stages and set their time limits. Changes apply to this job
 			only.
@@ -77,14 +96,19 @@ async function save() {
 			<StagesEditor :key="editorKey" v-model="rows" :counts="counts" :overdue="overdue" />
 		</DialogBody>
 		<template #actions>
-			<div class="flex flex-wrap items-center justify-end gap-2">
+			<div v-if="confirmingDiscard" class="flex flex-wrap items-center justify-end gap-2">
+				<span class="me-auto text-sm text-ink-gray-7">Discard changes?</span>
+				<Button label="Keep editing" @click="confirmingDiscard = false" />
+				<Button variant="solid" theme="red" label="Discard" @click="discard" />
+			</div>
+			<div v-else class="flex flex-wrap items-center justify-end gap-2">
 				<span
 					class="me-auto text-sm"
 					:class="error ? 'text-ink-red-6' : 'text-ink-gray-6'"
 					aria-live="polite"
 					>{{ error || (changed ? "Unsaved changes" : "") }}</span
 				>
-				<Button label="Cancel" :disabled="saving" @click="open = false" />
+				<Button label="Cancel" :disabled="saving" @click="requestClose" />
 				<Button
 					variant="solid"
 					label="Save"

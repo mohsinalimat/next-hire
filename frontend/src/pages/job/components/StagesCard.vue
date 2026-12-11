@@ -29,12 +29,13 @@ function edit(row: JobStage) {
 	editing.value = row;
 	stageOpen.value = true;
 }
-const position = computed(() => (editing.value ? rows.value.indexOf(editing.value) + 1 : 0));
+
+const position = computed(
+	() => rows.value.findIndex((row) => row.stage === editing.value?.stage) + 1
+);
 
 const COLUMNS =
 	"grid grid-cols-[2rem_minmax(0,1.4fr)_minmax(0,1.2fr)_7rem_7rem_8rem] items-center gap-3 px-2";
-
-// The stage's Team as avatars: a User or Employee with their photo, else gray.
 function team(row: JobStage) {
 	return row.team_people.map((person) => ({
 		key: person.email,
