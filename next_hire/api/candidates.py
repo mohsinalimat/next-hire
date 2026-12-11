@@ -12,7 +12,7 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.query_builder import Criterion, Order
+from frappe.query_builder import Case, Criterion, Order
 from frappe.query_builder import functions as fn
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, sbool, today
 from frappe.utils.html_utils import sanitize_html
@@ -123,7 +123,33 @@ def get_candidates(
 	candidates past their stage's time limit. Without a job, the candidates of open jobs,
 	or of every job with `all_jobs`."""
 	check_read(JOB_APPLICANT)
-	limit = page_size(limit, MAX_LIST_ROWS)
+	return candidate_page(
+		job,
+		status,
+		search,
+		conditions,
+		sort,
+		order,
+		overdue,
+		all_jobs,
+		offset,
+		page_size(limit, MAX_LIST_ROWS),
+	)
+
+
+def candidate_page(
+	job: str | None = None,
+	status: str | None = None,
+	search: str | None = None,
+	conditions: str | list | None = None,
+	sort: str = "last_activity",
+	order: str = "desc",
+	overdue: bool = False,
+	all_jobs: bool = False,
+	offset: int = 0,
+	limit: int = 20,
+) -> dict:
+	"""One page of the list, as `get_candidates` and Export read it."""
 	rows = frappe.get_list(
 		JOB_APPLICANT,
 		fields=FIELDS,
@@ -233,9 +259,9 @@ def get_stages(
 
 @frappe.whitelist(methods=["GET"])
 def get_job_options(search: str | None = None, selected: str | None = None, limit: int = 10) -> dict:
-	"""The job menu: at most `limit` open jobs, newest posted first. A search by job
-	title finds the others. The selected job is always included, also when it is
-	closed. `total` is the number of open jobs.
+	"""The job menu: at most `limit` jobs, open jobs first, each newest posted first.
+	A search by job title finds the others, open or closed. The selected job is always
+	included. `total` is the number of open jobs.
 
 	The menu shows no candidate counts: the page shows them already, and counting
 	applicants per job for every open of the menu is the most expensive part.
@@ -244,7 +270,7 @@ def get_job_options(search: str | None = None, selected: str | None = None, limi
 	if not frappe.has_permission(JOB_OPENING, "read"):
 		return {"total": None, "jobs": []}
 
-	filters = [["status", "=", JOB_OPENING_OPEN]]
+	filters = []
 	if search and search.strip():
 		filters.append(["job_title", "like", like_pattern(search.strip())])
 
@@ -253,6 +279,7 @@ def get_job_options(search: str | None = None, selected: str | None = None, limi
 		frappe.qb.get_query(
 			JOB_OPENING, fields=["name", "job_title"], filters=filters, ignore_permissions=False
 		)
+		.orderby(Case().when(opening.status == JOB_OPENING_OPEN, 0).else_(1))
 		.orderby(fn.Coalesce(opening.posted_on, opening.creation), order=Order.desc)
 		.orderby(opening.name, order=Order.desc)
 		.limit(page_size(limit, MAX_JOB_OPTIONS))

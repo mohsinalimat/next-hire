@@ -1,0 +1,266 @@
+# Run on a test site:
+#   bench --site <test-site> run-tests --module next_hire.tests.test_exports
+
+import base64
+import csv
+import io
+from datetime import date
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_to_date, now_datetime
+from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
+
+from next_hire.api import exports, notifications
+from next_hire.constants import APP_NAME, FILE, JOB_OPENING, NOTIFICATION_LOG
+
+SEARCH = "NH Export Test"
+TITLE_FIELDS = ["title", "job_type", "department", "location", "employment_type", "state"]
+
+
+def add_jobs():
+	# Rows only, without the Job Opening hooks: the list reads its fields as they are.
+	for name, status in (("nh-export-open", "Open"), ("nh-export-closed", "Closed")):
+		job = frappe.new_doc(JOB_OPENING, name=name, job_title=f"{SEARCH} {status}", status=status)
+		job.department = None
+		job.db_insert()
+
+
+def read(text: str) -> list[list[str]]:
+	return list(csv.reader(io.StringIO(text.lstrip("﻿"))))
+
+
+class TestExports(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		add_jobs()
+
+	def setUp(self):
+		# The kept exports live in the cache, which a test's rollback does not undo.
+		frappe.cache.delete_keys(f"next_hire:export:{frappe.session.user}:")
+
+	def export(self, file_format="csv", **params):
+		kwargs = {"file_format": file_format}
+		return exports.export_list(
+			"jobs",
+			{"search": SEARCH, "sort": "title", "order": "asc", **params},
+			TITLE_FIELDS,
+			page="/next-hire/jobs?state=open",
+			**kwargs,
+		)
+
+	def test_short_list_comes_back_as_csv_in_the_shown_columns(self):
+		answer = self.export()
+		self.assertEqual(answer["status"], exports.READY)
+		rows = read(answer["csv"])
+		self.assertEqual(
+			rows[0], ["Job title", "Job type", "Department", "Location", "Employment type", "Status"]
+		)
+		self.assertEqual([row[0] for row in rows[1:]], [f"{SEARCH} Closed", f"{SEARCH} Open"])
+		self.assertEqual([row[-1] for row in rows[1:]], ["Closed", "Open"])
+		self.assertTrue(answer["csv"].startswith("﻿"))
+
+	def test_the_list_filters_apply(self):
+		rows = read(self.export(state="closed")["csv"])
+		self.assertEqual([row[0] for row in rows[1:]], [f"{SEARCH} Closed"])
+
+	def test_only_the_lists_own_params_and_columns_are_taken(self):
+		answer = exports.export_list(
+			"jobs", {"search": SEARCH, "limit": 1, "secret": "x"}, ["state", "nope", "title", "state"]
+		)
+		self.assertEqual(read(answer["csv"])[0], ["Status", "Job title"])
+		self.assertEqual(len(read(answer["csv"])), 3)
+		with self.assertRaises(frappe.ValidationError):
+			exports.export_list("jobs", {"search": {"like": "%"}}, ["title"])
+		with self.assertRaises(frappe.ValidationError):
+			exports.export_list("jobs", {}, ["nope"])
+		with self.assertRaises(frappe.ValidationError):
+			exports.export_list("users", {}, ["title"])
+
+	def test_long_list_is_built_in_the_background_and_kept(self):
+		with (
+			patch.object(exports, "list_count", return_value={"count": 1000, "more": True}),
+			patch.object(exports.frappe, "enqueue") as enqueue,
+		):
+			answer = self.export()
+			self.assertEqual(answer["status"], exports.RUNNING)
+			self.assertEqual(exports.get_export(answer["id"])["status"], exports.RUNNING)
+			# Run the job here, as the worker would.
+			kwargs = enqueue.call_args.kwargs
+			exports.build_export(
+				kwargs["list_name"],
+				kwargs["params"],
+				kwargs["fields"],
+				kwargs["key"],
+				kwargs["page"],
+				kwargs["file_format"],
+			)
+
+			ready = exports.get_export(answer["id"])
+			self.assertEqual(ready["status"], exports.READY)
+			self.assertEqual(ready["rows"], 2)
+			file = frappe.get_doc(FILE, {"file_url": ready["file_url"]})
+			self.assertTrue(file.is_private)
+			self.assertEqual(file.folder, exports.EXPORT_FOLDER_PATH)
+			self.assertEqual(read(file.get_content())[0][0], "Job title")
+
+			# The notification opens the list again and downloads the file there.
+			notice = frappe.get_last_doc(NOTIFICATION_LOG, filters={"for_user": frappe.session.user})
+			self.assertEqual(notice.app, APP_NAME)
+			self.assertIn("ready to download (2 rows)", notice.subject)
+			self.assertTrue(notice.link.endswith(f"/next-hire/jobs?state=open&export={answer['id']}"))
+			self.assertEqual(
+				notifications._app_path(notice.link), f"/next-hire/jobs?state=open&export={answer['id']}"
+			)
+
+			# The same export again gets the kept file, without a new job.
+			enqueue.reset_mock()
+			self.assertEqual(self.export()["file_url"], ready["file_url"])
+			enqueue.assert_not_called()
+
+		frappe.db.set_value(FILE, file.name, "creation", add_to_date(now_datetime(), hours=-3))
+		exports.delete_old_exports()
+		self.assertFalse(frappe.db.exists(FILE, file.name))
+		self.assertEqual(exports.get_export(answer["id"])["status"], exports.MISSING)
+
+	def test_cells_read_as_on_the_page(self):
+		self.assertEqual(exports._cell("=SUM(A1)"), "'=SUM(A1)")
+		self.assertEqual(exports._cell("-5 days"), "'-5 days")
+		self.assertEqual(exports._cell(None), "")
+		self.assertEqual(exports._cell(-1), -1)
+		self.assertEqual(exports._percent(83.3), 83)
+		self.assertEqual(exports._percent(66.5), 67)
+		self.assertEqual(
+			exports._next_step({"kind": "interview", "label": "HR Round", "date": date(2026, 12, 14)}),
+			"HR Round · Mon, Dec 14",
+		)
+		self.assertEqual(
+			exports._next_step({"kind": "feedback", "label": None, "date": None}), "Feedback pending"
+		)
+		self.assertEqual(
+			exports._subtitle({"current_title": "Engineer", "current_company": "Acme", "designation": None}),
+			"Engineer at Acme",
+		)
+
+	def test_a_failed_export_says_so(self):
+		with patch.object(exports, "_read", side_effect=RuntimeError("boom")):
+			exports.build_export("jobs", {}, ["title"], "nh-failed-key", "/next-hire/jobs")
+		notice = frappe.get_last_doc(NOTIFICATION_LOG, filters={"for_user": frappe.session.user})
+		self.assertIn("failed", notice.subject)
+		self.assertTrue(notice.link.endswith("/next-hire/jobs"))
+		self.assertEqual(exports.get_export("nh-failed-key")["status"], exports.FAILED)
+
+	def test_the_notification_links_only_to_a_next_hire_page(self):
+		self.assertEqual(
+			exports._page_path("/next-hire/candidates?job=a&q=b"), "/next-hire/candidates?job=a&q=b"
+		)
+		for page in (
+			"https://evil.example/next-hire/jobs",
+			"//evil.example/next-hire/jobs",
+			"/app/user",
+			"/next-hire/../app",
+			None,
+			["x"],
+		):
+			self.assertIsNone(exports._page_path(page), page)
+		self.assertEqual(
+			exports._with_query("/next-hire/jobs?export=old&q=a", export="new"),
+			"/next-hire/jobs?q=a&export=new",
+		)
+		self.assertIsNone(notifications._app_path("http://site/app/todo"))
+
+	def test_excel_keeps_numbers_and_text(self):
+		answer = self.export(file_format="xlsx")
+		self.assertTrue(answer["file_name"].endswith(".xlsx"))
+		rows = read_xlsx_file_from_attached_file(fcontent=base64.b64decode(answer["content"]))
+		self.assertEqual(rows[0][0], "Job title")
+		self.assertEqual([row[0] for row in rows[1:]], [f"{SEARCH} Closed", f"{SEARCH} Open"])
+
+	def test_the_dialog_gets_the_fields_by_column(self):
+		answer = exports.get_export_fields("candidates")
+		self.assertEqual(answer["doctype"], "Job Applicant")
+		fields = answer["fields"]
+		self.assertEqual(
+			[field["key"] for field in fields if field["column"] == "candidate"],
+			["candidate", "current_role", "match"],
+		)
+		statuses = [
+			field for field in exports.get_export_fields("jobs")["fields"] if field["column"] == "statuses"
+		]
+		self.assertTrue(statuses and all(field["key"].startswith("status:") for field in statuses))
+
+	def test_record_fields_come_with_their_labels(self):
+		fields = exports.get_export_fields("candidates")["fields"]
+		record = {field["key"]: field["label"] for field in fields if field["column"] == exports.DOC_COLUMN}
+		self.assertEqual(record["doc:email_id"], "Email Address")
+		self.assertEqual(record["doc:name"], "ID")
+		# Status is a page field already; a hidden field is left out.
+		self.assertNotIn("doc:status", record)
+		meta = frappe.get_meta("Job Applicant")
+		self.assertFalse(any(meta.get_field(key[4:]) and meta.get_field(key[4:]).hidden for key in record))
+
+		answer = exports.export_list(
+			"jobs", {"search": SEARCH, "sort": "title", "order": "asc"}, ["title", "doc:name", "doc:company"]
+		)
+		rows = read(answer["csv"])
+		self.assertEqual(rows[0], ["Job title", "ID", "Company"])
+		self.assertEqual(rows[1][:2], [f"{SEARCH} Closed", "nh-export-closed"])
+
+	def test_record_cells_read_as_a_spreadsheet_does(self):
+		row = {"doc": {"on": date(2026, 12, 11), "done": 1, "about": "<p>Hello <b>there</b></p>", "n": 3}}
+		self.assertEqual(exports._doc_cell("on", "Date")(row), "2026-12-11")
+		self.assertEqual(exports._doc_cell("done", "Check")(row), "Yes")
+		self.assertEqual(exports._doc_cell("about", "Text Editor")(row), "Hello there")
+		self.assertEqual(exports._doc_cell("n", "Int")(row), 3)
+		self.assertIsNone(exports._doc_cell("missing", "Data")(row))
+		# A Rating is stored 0 to 1, and read as stars; rich text decodes its entities.
+		rated = {"doc": {"rating": 0.8, "half": 0.7, "ten": 0.5, "text": "<p>R&amp;D &nbsp;team&#39;s</p>"}}
+		self.assertEqual(exports._doc_cell("rating", "Rating")(rated), 4)
+		self.assertEqual(exports._doc_cell("half", "Rating")(rated), 3.5)
+		self.assertEqual(exports._doc_cell("ten", "Rating", "10")(rated), 5)
+		self.assertEqual(exports._doc_cell("text", "Text Editor")(rated), "R&D \xa0team's")
+
+	def test_record_fields_follow_the_apps_permissions(self):
+		def keys():
+			fields = exports.get_export_fields("candidates")["fields"]
+			return {field["key"] for field in fields if field["column"] == exports.DOC_COLUMN}
+
+		self.assertTrue({"doc:email_id", "doc:phone_number", "doc:custom_nh_rejection_reason"} <= keys())
+
+		# Without email, no contact details; without write, no rejection reason: as the
+		# Candidate page shows them.
+		real = frappe.has_permission
+		with patch.object(
+			exports.frappe,
+			"has_permission",
+			side_effect=lambda doctype, ptype="read", *args, **kwargs: (
+				False if ptype in ("email", "write") else real(doctype, ptype, *args, **kwargs)
+			),
+		):
+			hidden = keys()
+		self.assertFalse({"doc:email_id", "doc:phone_number", "doc:custom_nh_rejection_reason"} & hidden)
+		self.assertIn("doc:country", hidden)
+
+		# A field on a permission level the user may not read is not offered, and cannot be asked for.
+		meta = frappe.get_meta("Job Applicant")
+		readable = [
+			name for name in meta.get_permitted_fieldnames(permission_type="read") if name != "country"
+		]
+		with patch.object(type(meta), "get_permitted_fieldnames", return_value=readable):
+			self.assertNotIn("doc:country", keys())
+			answer = exports.export_list(
+				"candidates", {"search": "nobody-here"}, ["candidate", "doc:country"]
+			)
+		self.assertEqual(read(answer["csv"])[0], ["Candidate"])
+
+	def test_a_job_that_cannot_be_queued_can_be_asked_again(self):
+		with (
+			patch.object(exports, "list_count", return_value={"count": 200, "more": True}),
+			patch.object(exports, "_enqueue", side_effect=RuntimeError("queue down")),
+		):
+			with self.assertRaises(RuntimeError):
+				self.export()
+		key = exports._key("jobs", {"search": SEARCH, "sort": "title", "order": "asc"}, TITLE_FIELDS, "csv")
+		self.assertEqual(exports.get_export(key)["status"], exports.MISSING)

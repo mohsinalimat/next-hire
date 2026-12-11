@@ -174,6 +174,32 @@ def get_jobs(
 	Job Applicant (status counts, filled, new, last activity), Interview and Job Offer.
 	"""
 	check_read(JOB_OPENING)
+	page = job_page(
+		state,
+		search,
+		department,
+		conditions,
+		designation,
+		sort,
+		order,
+		offset,
+		page_size(limit, MAX_LIST_ROWS),
+	)
+	return {**page, "statuses": active_statuses(), "departments": _departments()}
+
+
+def job_page(
+	state: str | None = None,
+	search: str | None = None,
+	department: str | list | None = None,
+	conditions: str | list | None = None,
+	designation: str | list | None = None,
+	sort: str = "last_updated",
+	order: str = "desc",
+	offset: int = 0,
+	limit: int = 20,
+) -> dict:
+	"""One page of the list, as `get_jobs` and Export read it."""
 	if sort not in SORTS:
 		frappe.throw(_("Unknown sort: {0}").format(sort))
 	if order not in ORDERS:
@@ -181,18 +207,12 @@ def get_jobs(
 
 	filters = _filters(state, search, department, conditions, designation)
 	current = getdate(today())
-	limit = page_size(limit, MAX_LIST_ROWS)
 	# One row more than the page tells whether a next page exists, without a COUNT.
 	page = _page(filters, sort, ORDERS[order], current, limit + 1, max(cint(offset), 0))
 	page = paged(page, limit)
 	for job in page["rows"]:
 		job.days_open = _days_open(job, current)
-	return {
-		**page,
-		"statuses": active_statuses(),
-		"departments": _departments(),
-		"rows": _rows(page["rows"], current),
-	}
+	return {**page, "rows": _rows(page["rows"], current)}
 
 
 @frappe.whitelist(methods=["GET"])

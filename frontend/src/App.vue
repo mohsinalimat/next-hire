@@ -11,6 +11,7 @@ import ErrorPage from "./pages/ErrorPage.vue";
 import NoAccess from "./pages/NoAccess.vue";
 import { canOpen, routeLoading, router } from "./router";
 import { isPhone, navOpen } from "./data/screen";
+import { openKeptExport } from "./data/csv";
 
 const route = useRoute();
 
@@ -19,6 +20,18 @@ const ready = ref(false);
 router.isReady().then(
 	() => (ready.value = true),
 	() => {}
+);
+
+watch(
+	() => route.query.export,
+	(id) => {
+		if (typeof id !== "string" || !id) return;
+		const query = { ...route.query };
+		delete query.export;
+		router.replace({ query });
+		openKeptExport(id);
+	},
+	{ immediate: true }
 );
 
 const showSidebar = computed(() => isLoaded() && route.meta.layout !== "blank");

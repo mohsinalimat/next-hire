@@ -274,6 +274,7 @@ function clear() {
 								"
 								:model-value="row.value || null"
 								:doctype="fieldOf(row.field).doctype!"
+								:value-label="fieldOf(row.field).valueLabel?.(row.value)"
 								:limit="5"
 								required
 								:placeholder="fieldOf(row.field).placeholder ?? 'Pick a value'"

@@ -56,6 +56,7 @@ import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import ExportDialog from "../../components/ExportDialog.vue";
 import LayoutMenu from "../../components/LayoutMenu.vue";
 import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
 import { useListLayout } from "../../data/layouts";
@@ -171,6 +172,10 @@ const totals = useJobsCall<CandidateTotals>(
 	() => ({}),
 	() => jobs.data != null
 );
+
+// Export: a dialog for the file type and fields, with the list's filters and sort.
+const exportOpen = ref(false);
+const exporting = ref(false);
 
 function teamLabel(team: TeamMember[]): string {
 	return team.length
@@ -443,6 +448,13 @@ function actions(job: JobRow) {
 						:columns="JOB_COLUMNS"
 						:fixed="JOBS_LAYOUT.fixed"
 					/>
+					<Button
+						icon="lucide-share"
+						tooltip="Export"
+						aria-label="Export"
+						:loading="exporting"
+						@click="exportOpen = true"
+					/>
 				</template>
 			</PhoneToolbar>
 		</div>
@@ -626,4 +638,11 @@ function actions(job: JobRow) {
 	/>
 
 	<JobFormDialog v-if="canCreateJob && jobFormLoaded" v-model:open="jobFormOpen" />
+	<ExportDialog
+		v-model:open="exportOpen"
+		v-model:busy="exporting"
+		list="jobs"
+		:params="{ ...listFilters(), sort, order }"
+		:columns="layout.columnKeys"
+	/>
 </template>

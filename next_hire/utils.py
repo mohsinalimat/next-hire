@@ -91,12 +91,14 @@ def count(doctype: str, filters: list, or_filters: list | None = None) -> int:
 	return cint(rows[0].count) if rows else 0
 
 
-def list_count(doctype: str, filters: list, or_filters: list | None = None, exact=False) -> dict:
+def list_count(
+	doctype: str, filters: list, or_filters: list | None = None, exact=False, limit: int | None = None
+) -> dict:
 	"""The count under a list, apart from its rows so the rows never wait for it.
 
-	Without `exact`, it counts at most COUNT_LIMIT + 1 rows: the database stops there,
-	so a list of a million rows counts as fast as one of a thousand. `more` is True
-	when there are more than COUNT_LIMIT. With `exact`, it counts every row, and gives
+	Without `exact`, it counts at most `limit` + 1 rows (COUNT_LIMIT by default): the
+	database stops there, so a list of a million rows counts as fast as one of a thousand.
+	`more` is True when there are more than `limit`. With `exact`, it counts every row, and gives
 	up after COUNT_TIMEOUT seconds on MariaDB (`count` is None then).
 	"""
 	# `db_query_compat`: a Not Equals, Not In, Not Like or Less than keeps the rows
@@ -110,9 +112,10 @@ def list_count(doctype: str, filters: list, or_filters: list | None = None, exac
 		db_query_compat=True,
 	)
 	if not sbool(exact):
-		rows = rows.limit(COUNT_LIMIT + 1)
+		limit = limit or COUNT_LIMIT
+		rows = rows.limit(limit + 1)
 		total = frappe.qb.from_(rows).select(Count("*")).run()[0][0]
-		return {"count": min(total, COUNT_LIMIT), "more": total > COUNT_LIMIT}
+		return {"count": min(total, limit), "more": total > limit}
 
 	sql, values = frappe.qb.from_(rows).select(Count("*")).walk()
 	if frappe.db.db_type == "mariadb":
