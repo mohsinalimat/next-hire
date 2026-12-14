@@ -61,6 +61,8 @@ export type JobApproval = {
   can_decide: boolean;
   /** The user asked for this approval (created, reopened or changed the job). */
   is_creator: boolean;
+  self_approval: boolean;
+  self_approved: boolean;
   asked_by: Person | null;
   asked_on: string | null;
   decided_by: Person | null;

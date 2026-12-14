@@ -29,6 +29,7 @@
   "jobs_column",
   "default_pipeline_template",
   "job_approval",
+  "job_self_approval",
   "job_approval_reminder",
   "job_approval_reminder_days",
   "job_review_reminder",
@@ -209,10 +210,18 @@
   },
   {
    "default": "0",
-   "description": "A new or reopened job is saved as Draft. It goes live (Open) only after a user with the HR Manager role, who did not ask for the approval, approves it. Off: a job opens when it is created.",
+   "description": "A new or reopened job is saved as Draft. It goes live (Open) only after a user with the HR Manager role approves it: another HR Manager, unless the requester may approve their own job. Off: a job opens when it is created.",
    "fieldname": "job_approval",
    "fieldtype": "Check",
    "label": "Approve Jobs Before They Open"
+  },
+  {
+   "default": "0",
+   "depends_on": "job_approval",
+   "description": "The HR Manager who created, reopened or changed a job may approve it. The job must still fit a submitted staffing plan, its row needs a pay band, and the job records it as self-approved. Off: another HR Manager approves.",
+   "fieldname": "job_self_approval",
+   "fieldtype": "Check",
+   "label": "Allow the Requester to Approve Their Own Job"
   },
   {
    "default": "1",

@@ -30,6 +30,7 @@ SETTINGS_FIELDS = (
 	"closed_statuses",
 	"default_pipeline_template",
 	"job_approval",
+	"job_self_approval",
 	"job_approval_reminder",
 	"job_approval_reminder_days",
 	"job_review_reminder",

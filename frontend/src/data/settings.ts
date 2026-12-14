@@ -19,6 +19,7 @@ export type SettingsValues = {
   /** A new job without stages gets the stages of this Interview Pipeline Template. */
   default_pipeline_template: string | null;
   job_approval: number | null;
+  job_self_approval: number | null;
   job_approval_reminder: number | null;
   job_approval_reminder_days: number | null;
   job_review_reminder: number | null;

@@ -201,6 +201,37 @@ class TestPlanBlockers(IntegrationTestCase):
 			)
 
 
+class TestSelfApproval(IntegrationTestCase):
+	def test_the_requester_approves_their_own_job_when_allowed(self):
+		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED, custom_nh_submitted_by=APPROVER)
+		with _as(APPROVER, True), patch.object(job_approval, "self_approval", return_value=True):
+			job_approval.validate_job(job)
+		self.assertEqual(job.custom_nh_decided_by, APPROVER)
+
+	def test_a_user_without_the_role_still_cannot_approve(self):
+		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED)
+		with (
+			_as(CREATOR, False),
+			patch.object(job_approval, "self_approval", return_value=True),
+			self.assertRaises(frappe.PermissionError),
+		):
+			job_approval.validate_job(job)
+
+	def test_a_self_approval_is_recorded_as_such(self):
+		self.assertEqual(job_approval._comment("approve", "", self_approved=True), "Self-approved")
+		self.assertEqual(job_approval._comment("approve", "Fine"), "Approved: Fine")
+
+	def test_the_plan_row_needs_a_pay_band(self):
+		seats = {"planned": 3, "taken": 0, "needed": 1, "over": 0}
+		state = {"plan": "Plan", "submitted": True, "seats": seats, "pay": None, "band": False}
+		job = frappe._dict(designation="Engineer")
+		with patch.object(job_approval, "_plan_state", return_value=state):
+			with patch.object(job_approval, "self_approval", return_value=True):
+				self.assertEqual(len(job_approval.blockers(job)), 1)
+			with patch.object(job_approval, "self_approval", return_value=False):
+				self.assertEqual(job_approval.blockers(job), [])
+
+
 class TestReminders(IntegrationTestCase):
 	def test_working_days_skip_weekends_and_holidays(self):
 		friday, tuesday = date(2026, 12, 4), date(2026, 12, 8)

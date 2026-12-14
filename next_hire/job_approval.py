@@ -86,6 +86,10 @@ MAX_AMENDMENTS = 20
 
 
 def enabled() -> bool:
+	"""Off while tests run, so no app's tests depend on the site's setting; Next Hire's own
+	tests turn it on where they need it."""
+	if frappe.flags.in_test:
+		return False
 	return bool(cint(get_settings().job_approval))
 
 
@@ -104,10 +108,19 @@ def asked_by(doc) -> str | None:
 	return doc.get("custom_nh_submitted_by") or doc.get("owner")
 
 
+def self_approval() -> bool:
+	"""Whoever asked for a job's approval may give it (Next Hire Settings `job_self_approval`).
+	Off while tests run, like `enabled`."""
+	if frappe.flags.in_test:
+		return False
+	return bool(cint(get_settings().job_self_approval))
+
+
 def can_decide(doc, user: str | None = None) -> bool:
-	"""An approver who did not ask for the approval. Administrator may decide on any job."""
+	"""An approver who did not ask for the approval, or any approver with self-approval on.
+	Administrator may decide on any job."""
 	user = user or frappe.session.user
-	return is_approver(user) and (user == ADMINISTRATOR or user != asked_by(doc))
+	return is_approver(user) and (user == ADMINISTRATOR or self_approval() or user != asked_by(doc))
 
 
 def _skipped() -> bool:
@@ -220,11 +233,12 @@ def decide(doc, decision: str, note: str | None = None) -> None:
 			_("Only users with the {0} role can approve, send back or reject a job.").format(approver_role()),
 			frappe.PermissionError,
 		)
+	self_approved = decision == "approve" and frappe.session.user == asked_by(doc)
 	doc.status = DECISIONS[decision]
 	_record(doc, note)
 	doc.flags.job_decision = decision
 	doc.save()
-	doc.add_comment(WORKFLOW_COMMENT, _comment(decision, note))
+	doc.add_comment(WORKFLOW_COMMENT, _comment(decision, note, self_approved))
 	_notify(
 		[asked_by(doc)],
 		doc,
@@ -282,8 +296,10 @@ def _record(doc, note: str) -> None:
 	doc.custom_nh_decision_note = note or None
 
 
-def _comment(decision: str, note: str) -> str:
+def _comment(decision: str, note: str, self_approved: bool = False) -> str:
 	label = {"approve": _("Approved"), "send_back": _("Sent back"), "reject": _("Rejected")}[decision]
+	if self_approved:
+		label = _("Self-approved")
 	return f"{label}: {note}" if note else label
 
 
@@ -472,7 +488,8 @@ def _working_days(since: date, until: date, holidays: set[date]) -> int:
 def blockers(job) -> list[str]:
 	"""Why the job cannot be approved or opened: it needs a submitted Staffing Plan with a
 	row for its designation, and must fit that row's seats and yearly pay band. A pay band
-	missing on either side, or in another currency, is not checked."""
+	missing on either side, or in another currency, is not checked, except that with
+	self-approval on the plan row must have one: the plan is then the only check on pay."""
 	state = _plan_state(job)
 	if not state["plan"]:
 		return [
@@ -491,6 +508,12 @@ def blockers(job) -> list[str]:
 		reasons.append(
 			_("{0}. Ask an {1} to amend the plan, or reduce the vacancies.").format(
 				message.format(over), _(approver_role())
+			)
+		)
+	if self_approval() and not state["band"]:
+		reasons.append(
+			_("Add a pay band to the {0} row of the staffing plan {1}.").format(
+				job.designation, state["plan"]
 			)
 		)
 	pay = state["pay"]
@@ -547,6 +570,7 @@ def _plan_state(job) -> dict:
 		"submitted": frappe.db.get_value(STAFFING_PLAN, plan, "docstatus") == SUBMITTED,
 		"seats": _seats(job, plan, row),
 		"pay": _pay(job, row),
+		"band": bool(flt(row.custom_nh_upper_range)),
 	}
 
 
@@ -588,6 +612,8 @@ def approval_info(job) -> dict | None:
 		"is_approver": is_approver(),
 		"can_decide": can_decide(values),
 		"is_creator": asker == frappe.session.user,
+		"self_approval": self_approval(),
+		"self_approved": bool(job.custom_nh_decided_by) and job.custom_nh_decided_by == asker,
 		"asked_by": people.get(asker),
 		"asked_on": values.custom_nh_submitted_on,
 		"decided_by": people.get(job.custom_nh_decided_by),
@@ -745,7 +771,8 @@ def _approval_steps(doc, changes: list[dict], asked_on) -> tuple[list[dict], str
 	if doc.status == JOB_OPENING_CLOSED and not opened:
 		steps.append({"key": "decision", "title": _("Rejected"), "state": REJECTED, **decision})
 		return steps, _("Rejected. Reopen it to ask for approval again")
-	steps.append({"key": "decision", "title": _("Approved"), "state": DONE, **(decision if decided else {})})
+	approved = _("Self-approved") if decided and doc.custom_nh_decided_by == asker else _("Approved")
+	steps.append({"key": "decision", "title": approved, "state": DONE, **(decision if decided else {})})
 	if doc.status == JOB_OPENING_APPROVED:
 		live.update(state=CURRENT, note=_("Waiting for an {0} to open it").format(_(approver_role())))
 		return [*steps, live], _("An {0} opens it").format(_(approver_role()))

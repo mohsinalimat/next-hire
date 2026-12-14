@@ -18,6 +18,7 @@ const { form, changed, saving, reset, save } = useSettingsForm(
 	({ settings }) => ({
 		default_pipeline_template: settings.default_pipeline_template,
 		job_approval: settings.job_approval,
+		job_self_approval: settings.job_self_approval,
 		job_approval_reminder: settings.job_approval_reminder,
 		job_approval_reminder_days: settings.job_approval_reminder_days,
 		job_review_reminder: settings.job_review_reminder,
@@ -44,6 +45,7 @@ function saveJobs() {
 		settings: {
 			...values,
 			job_approval: values.job_approval ? 1 : 0,
+			job_self_approval: values.job_self_approval ? 1 : 0,
 			job_approval_reminder: values.job_approval_reminder ? 1 : 0,
 			job_approval_reminder_days: wholeNumber(values.job_approval_reminder_days) || 2,
 			job_review_reminder: values.job_review_reminder ? 1 : 0,
@@ -81,12 +83,23 @@ function saveJobs() {
 		<SettingsSection title="Approval">
 			<SettingsRow
 				title="Approve jobs before they open"
-				description="A new or reopened job is saved as Draft. It opens only after an HR Manager, who did not ask for the approval, approves it. Jobs open today stay open."
+				description="A new or reopened job is saved as Draft. It opens only after an HR Manager approves it. Jobs open today stay open."
 			>
 				<Switch
 					:model-value="Boolean(form.job_approval)"
 					:disabled="!settings.can_write"
 					@update:model-value="(on: boolean) => (form.job_approval = on ? 1 : 0)"
+				/>
+			</SettingsRow>
+			<SettingsRow
+				v-if="form.job_approval"
+				title="Allow the requester to approve their own job"
+				description="The HR Manager who created, reopened or changed a job may approve it. The job must still fit a submitted staffing plan with a pay band, and it is recorded as self-approved. Off: another HR Manager approves."
+			>
+				<Switch
+					:model-value="Boolean(form.job_self_approval)"
+					:disabled="!settings.can_write"
+					@update:model-value="(on: boolean) => (form.job_self_approval = on ? 1 : 0)"
 				/>
 			</SettingsRow>
 			<SettingsRow

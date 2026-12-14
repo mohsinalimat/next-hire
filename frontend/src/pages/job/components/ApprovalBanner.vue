@@ -24,7 +24,8 @@ const heading = computed(() => {
 	const data = approval.value;
 	if (!data) return "";
 	const by = data.decided_by?.full_name;
-	if (!isDraft.value) return by ? `Approved by ${by}` : "Approved";
+	if (!isDraft.value)
+		return by ? `${data.self_approved ? "Self-approved" : "Approved"} by ${by}` : "Approved";
 	return sentBack.value ? `Sent back by ${by ?? "an approver"}` : "Waiting for approval";
 });
 const explanation = computed(() => {
@@ -42,7 +43,9 @@ const explanation = computed(() => {
 			: "Check the seats and the pay against the staffing plan, then decide.";
 	if (data.is_approver && data.is_creator)
 		return "You asked for this approval, so another approver decides on it.";
-	return `A user with the ${data.role} role, who did not ask for this approval, approves it before it opens.`;
+	return data.self_approval
+		? `A user with the ${data.role} role approves it before it opens.`
+		: `A user with the ${data.role} role, who did not ask for this approval, approves it before it opens.`;
 });
 const blocked = computed(() => Boolean(approval.value?.blockers.length));
 const asked = computed(() => {
