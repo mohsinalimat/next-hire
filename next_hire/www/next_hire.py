@@ -14,7 +14,7 @@ from next_hire.constants import (
 	USER,
 )
 from next_hire.integrations import frappe_appointment
-from next_hire.utils import is_hr_staff
+from next_hire.utils import exportable_doctypes, is_hr_staff
 
 no_cache = 1
 
@@ -90,7 +90,8 @@ def _permitted() -> dict[str, list[str]]:
 	doctypes = {*APP_DOCTYPES, *frappe_appointment.app_doctypes()}
 	user = frappe.get_user()
 	user.get_can_read()  # builds the lists
-	return {
+	permitted = {
 		key: sorted(doctypes.intersection(getattr(user, key)))
 		for key in ("can_read", "can_write", "can_create", "can_delete", "can_submit", "can_cancel")
 	}
+	return {**permitted, "can_export": sorted(doctypes.intersection(exportable_doctypes()))}

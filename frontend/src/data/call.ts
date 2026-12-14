@@ -90,10 +90,13 @@ export function getCall<T>(
   method: string,
   params: Record<string, unknown> = {}
 ): Promise<T> {
+  const set = Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined)
+  );
   return frappeRequest<T>({
     url: method,
     method: "GET",
-    params: queryParams(params),
+    params: queryParams(set),
   });
 }
 

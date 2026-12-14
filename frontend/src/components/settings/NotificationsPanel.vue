@@ -124,10 +124,10 @@ const TINTS = {
 						v-if="canOpenReminders"
 						type="button"
 						class="text-ink-gray-8 underline underline-offset-2"
-						@click="openSettings('general')"
+						@click="openSettings('interviews')"
 					>
-						General</button
-					><template v-else>General</template>.
+						Interviews</button
+					><template v-else>Interviews</template>.
 				</span>
 			</p>
 		</SettingsSection>

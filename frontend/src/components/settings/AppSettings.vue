@@ -13,6 +13,9 @@ import {
 } from "frappe-ui";
 import PageMessage from "../PageMessage.vue";
 import GeneralPanel from "./GeneralPanel.vue";
+import JobsPanel from "./JobsPanel.vue";
+import InterviewsPanel from "./InterviewsPanel.vue";
+import OffersPanel from "./OffersPanel.vue";
 import StagesPanel from "./StagesPanel.vue";
 import FunnelPanel from "./FunnelPanel.vue";
 import IntegrationsPanel from "./IntegrationsPanel.vue";
@@ -29,10 +32,8 @@ const open = defineModel<boolean>("open", { required: true });
 // The open panel is shared, so a page can open Settings at one (`openSettings`).
 const tab = settingsTab;
 
-// Everyone opens Settings for Integrations (their own Google Calendar);
-// the workspace panels need read on Next Hire Settings.
 const workspace = canRead(DocType.NEXT_HIRE_SETTINGS);
-const WORKSPACE_TABS = ["general", "stages", "funnel", "scoring"];
+const WORKSPACE_TABS = ["general", "jobs", "interviews", "offers", "stages", "funnel", "scoring"];
 const onWorkspaceTab = computed(() => WORKSPACE_TABS.includes(tab.value));
 
 const settings = useSettings(() => workspace);
@@ -48,6 +49,9 @@ watch(
 const phoneTabs = computed(() => {
 	const shown: Record<string, unknown> = {
 		general: workspace,
+		jobs: workspace,
+		interviews: workspace,
+		offers: workspace,
 		stages: settings.data?.stages,
 		funnel: settings.data?.funnel,
 		scoring: workspace,
@@ -56,6 +60,9 @@ const phoneTabs = computed(() => {
 		{ label: "Profile", value: "profile", icon: "lucide-user" },
 		{ label: "Notifications", value: "notifications", icon: "lucide-bell" },
 		{ label: "General", value: "general", icon: "lucide-settings-2" },
+		{ label: "Jobs", value: "jobs", icon: "lucide-briefcase" },
+		{ label: "Interviews", value: "interviews", icon: "lucide-calendar" },
+		{ label: "Offers", value: "offers", icon: "lucide-file-signature" },
 		{ label: "Hiring stages", value: "stages", icon: "lucide-list" },
 		{ label: "Recruitment funnel", value: "funnel", icon: "lucide-filter" },
 		{ label: "Match scoring", value: "scoring", icon: "lucide-sparkles" },
@@ -101,6 +108,27 @@ const phoneTabs = computed(() => {
 						/>
 					</template>
 					General
+				</SettingsNavItem>
+				<SettingsNavItem v-if="workspace" value="jobs">
+					<template #prefix>
+						<span class="lucide-briefcase size-4 text-ink-gray-6" aria-hidden="true" />
+					</template>
+					Jobs
+				</SettingsNavItem>
+				<SettingsNavItem v-if="workspace" value="interviews">
+					<template #prefix>
+						<span class="lucide-calendar size-4 text-ink-gray-6" aria-hidden="true" />
+					</template>
+					Interviews
+				</SettingsNavItem>
+				<SettingsNavItem v-if="workspace" value="offers">
+					<template #prefix>
+						<span
+							class="lucide-file-signature size-4 text-ink-gray-6"
+							aria-hidden="true"
+						/>
+					</template>
+					Offers
 				</SettingsNavItem>
 				<SettingsNavItem v-if="settings.data?.stages" value="stages">
 					<template #prefix>
@@ -152,6 +180,15 @@ const phoneTabs = computed(() => {
 			<template v-else-if="settings.data">
 				<SettingsPanel value="general">
 					<GeneralPanel :settings="settings.data" @saved="settings.reload()" />
+				</SettingsPanel>
+				<SettingsPanel value="jobs">
+					<JobsPanel :settings="settings.data" @saved="settings.reload()" />
+				</SettingsPanel>
+				<SettingsPanel value="interviews">
+					<InterviewsPanel :settings="settings.data" @saved="settings.reload()" />
+				</SettingsPanel>
+				<SettingsPanel value="offers">
+					<OffersPanel :settings="settings.data" @saved="settings.reload()" />
 				</SettingsPanel>
 				<SettingsPanel v-if="settings.data.stages" value="stages">
 					<StagesPanel :stages="settings.data.stages" @changed="settings.reload()" />

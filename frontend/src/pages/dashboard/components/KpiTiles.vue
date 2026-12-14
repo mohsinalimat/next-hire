@@ -70,7 +70,7 @@ function change(tile: Tile, metric: Metric | null): number | null {
 
 <template>
 	<div
-		class="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2 transition-opacity"
+		class="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2 transition-opacity"
 		:class="summary.refreshing ? 'opacity-50' : ''"
 		:aria-busy="summary.pending || summary.refreshing"
 	>

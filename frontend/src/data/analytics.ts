@@ -59,32 +59,6 @@ export function useAnalyticsFilters() {
   return { period, department, hiringManager, params, periodLabel };
 }
 
-/** Downloads rows as a CSV file, the page's main table, for Export. */
-export function downloadCsv(
-  filename: string,
-  rows: (string | number | null)[][]
-) {
-  const text = rows
-    .map((row) =>
-      row
-        .map((cell) => {
-          const text = cell == null ? "" : String(cell);
-          // A cell starting with = + - @ runs as a formula in a spreadsheet: keep it text.
-          const value = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-          return /[",\n]/.test(value)
-            ? `"${value.replace(/"/g, '""')}"`
-            : value;
-        })
-        .join(",")
-    )
-    .join("\n");
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
 /** Copies the page's link, with its filters, for Share. */
 export async function shareLink() {
   if (await copyText(window.location.href)) toast.success("Link copied");

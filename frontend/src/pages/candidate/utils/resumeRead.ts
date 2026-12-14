@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { toast } from "frappe-ui";
-import { API, getCall, refreshAll } from "../../../data/call";
+import { getCall, refreshAll } from "../../../data/call";
 import { showError } from "../../../data/notify";
 
 // Read resume again runs in the background (the read, then an AI answer when its
@@ -9,7 +9,7 @@ import { showError } from "../../../data/notify";
 // after MAX_WAIT_MS; the server forgets the read after 10 minutes anyway.
 const POLL_MS = 4000;
 const MAX_WAIT_MS = 5 * 60 * 1000;
-const GET_READING = API + "next_hire.resume.get_reading";
+const GET_READING = "next_hire.resume.get_reading";
 
 /** Candidates whose resume is being read again, while this app waits for it. */
 export const readingResumes = reactive(new Set<string>());

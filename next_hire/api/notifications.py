@@ -7,6 +7,7 @@ user's own rows, as Frappe's `mark_as_read` does: Notification Log gives no writ
 """
 
 from html import unescape
+from urllib.parse import urlsplit
 
 import frappe
 from frappe.utils import cint, strip_html
@@ -14,6 +15,7 @@ from frappe.utils import cint, strip_html
 from next_hire.api.candidate import journey_steps
 from next_hire.constants import (
 	APP_NAME,
+	APP_ROUTE,
 	JOB_APPLICANT,
 	JOB_OPENING,
 	JOB_OPENING_STAGE,
@@ -47,6 +49,7 @@ def get_notifications(tab: str = "all", limit: int = 20, offset: int = 0) -> dic
 			"from_user",
 			"read",
 			"creation",
+			"link",
 		],
 		filters=_filters(tab),
 		order_by="creation desc",
@@ -74,7 +77,7 @@ def get_notifications(tab: str = "all", limit: int = 20, offset: int = 0) -> dic
 				else None,
 				"text": _plain(row.subject),
 				"quote": _quote(row.email_content) if row.type == NOTIFICATION_MENTION else None,
-				"path": page_path(row.document_type, row.document_name, row.type),
+				"path": page_path(row.document_type, row.document_name, row.type) or _app_path(row.link),
 			}
 			for row in rows
 		],
@@ -106,6 +109,15 @@ def mark_read(names: str | list | None = None, read: int = 1) -> int:
 		filters["read"] = 0
 	frappe.db.set_value(NOTIFICATION_LOG, filters, "read", 1 if cint(read) else 0, update_modified=False)
 	return _unread()
+
+
+def _app_path(link: str | None) -> str | None:
+	"""The Next Hire page of a notice without a record (an export that is ready), from its
+	link: the path and query, when the path is in the app."""
+	parts = urlsplit(link or "")
+	if not parts.path.startswith(f"{APP_ROUTE}/"):
+		return None
+	return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
 def _filters(tab: str) -> dict:

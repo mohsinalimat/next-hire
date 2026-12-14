@@ -7,8 +7,10 @@ from functools import wraps
 import frappe
 from frappe import _
 from frappe.model import no_value_fields, std_fields, table_fields
+from frappe.query_builder import Criterion
 from frappe.query_builder.functions import Count
 from frappe.utils import add_months, cint, get_datetime, getdate, now_datetime, sbool, strip_html, today
+from pypika.terms import Tuple
 
 from next_hire.constants import (
 	BOOKING_FIELDS,
@@ -89,12 +91,14 @@ def count(doctype: str, filters: list, or_filters: list | None = None) -> int:
 	return cint(rows[0].count) if rows else 0
 
 
-def list_count(doctype: str, filters: list, or_filters: list | None = None, exact=False) -> dict:
+def list_count(
+	doctype: str, filters: list, or_filters: list | None = None, exact=False, limit: int | None = None
+) -> dict:
 	"""The count under a list, apart from its rows so the rows never wait for it.
 
-	Without `exact`, it counts at most COUNT_LIMIT + 1 rows: the database stops there,
-	so a list of a million rows counts as fast as one of a thousand. `more` is True
-	when there are more than COUNT_LIMIT. With `exact`, it counts every row, and gives
+	Without `exact`, it counts at most `limit` + 1 rows (COUNT_LIMIT by default): the
+	database stops there, so a list of a million rows counts as fast as one of a thousand.
+	`more` is True when there are more than `limit`. With `exact`, it counts every row, and gives
 	up after COUNT_TIMEOUT seconds on MariaDB (`count` is None then).
 	"""
 	# `db_query_compat`: a Not Equals, Not In, Not Like or Less than keeps the rows
@@ -108,9 +112,10 @@ def list_count(doctype: str, filters: list, or_filters: list | None = None, exac
 		db_query_compat=True,
 	)
 	if not sbool(exact):
-		rows = rows.limit(COUNT_LIMIT + 1)
+		limit = limit or COUNT_LIMIT
+		rows = rows.limit(limit + 1)
 		total = frappe.qb.from_(rows).select(Count("*")).run()[0][0]
-		return {"count": min(total, COUNT_LIMIT), "more": total > COUNT_LIMIT}
+		return {"count": min(total, limit), "more": total > limit}
 
 	sql, values = frappe.qb.from_(rows).select(Count("*")).walk()
 	if frappe.db.db_type == "mariadb":
@@ -259,6 +264,19 @@ def check_read(*doctypes: str) -> None:
 		frappe.has_permission(doctype, "read", throw=True)
 
 
+def exportable_doctypes() -> list[str]:
+	"""Doctypes the user may export as a list. Frappe's Export permission, but not an
+	owner-only one: a list holds other people's records too."""
+	user = frappe.get_user()
+	user.get_can_read()
+	return [doctype for doctype in user.can_export if frappe.permissions.can_export(doctype)]
+
+
+def check_export(doctype: str) -> None:
+	if doctype not in exportable_doctypes():
+		frappe.throw(_("You are not allowed to export {0}").format(_(doctype)), frappe.PermissionError)
+
+
 def requires_read(*doctypes: str):
 	"""Decorator: `check_read` before the function runs. Put it above a cache decorator,
 	so the check runs on every call, also when the result comes from the cache."""
@@ -272,6 +290,20 @@ def requires_read(*doctypes: str):
 		return wrapper
 
 	return decorator
+
+
+def overdue_criterion(applicant, limits: dict[tuple[str, str], int], now):
+	"""Candidates in the stage since before now minus the stage's time limit, for `limits`
+	by (job, stage). One condition per distinct limit, with the (job, stage) pairs in an IN
+	list: one OR term per pair nests too deep for pypika once there are many jobs."""
+	pairs = defaultdict(list)
+	for (job, stage), days in limits.items():
+		pairs[days].append(Tuple(job, stage))
+	return Criterion.any(
+		Tuple(applicant.job_title, applicant.custom_nh_stage).isin(rows)
+		& (applicant.custom_nh_stage_since < now - timedelta(days=days))
+		for days, rows in pairs.items()
+	)
 
 
 def retry_on_conflict(fn):

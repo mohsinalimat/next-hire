@@ -57,7 +57,7 @@ const tiles = computed<Tile[]>(() => {
 
 <template>
 	<div
-		class="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2"
+		class="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-4 max-sm:grid-cols-2 max-sm:gap-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2"
 	>
 		<NumberCard
 			v-for="tile in tiles"

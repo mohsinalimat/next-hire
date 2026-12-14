@@ -219,8 +219,9 @@ doc_events = {
 
 scheduler_events = {
 	"daily": ["next_hire.pipeline.send_overdue_reminders"],
-	# Feedback reminders to the panel of interviews that ended (HR Settings' switch).
-	"hourly": ["next_hire.feedback.send_feedback_reminders"],
+	# Feedback reminders to the panel of interviews that ended (HR Settings' switch), and
+	# the export files past their 2 hours.
+	"hourly": ["next_hire.feedback.send_feedback_reminders", "next_hire.api.exports.delete_old_exports"],
 	"cron": {
 		# Who accepted the upcoming interviews' invites, read from Google.
 		"*/10 * * * *": ["next_hire.integrations.invite_replies.sync_upcoming"],

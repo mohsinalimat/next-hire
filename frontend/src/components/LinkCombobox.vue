@@ -224,21 +224,22 @@ const current = computed<Option | null>(() => {
 	);
 });
 
+const showsNone = computed(() => !search.value && !props.required);
+
 const options = computed(() => {
 	const list = [...rows.value];
 	const selectedRow = current.value;
 	if (selectedRow && !list.some((row) => row.value === selectedRow.value)) {
-		// The current value is always an option. During a search it goes last.
 		if (search.value) list.push(selectedRow);
 		else list.unshift(selectedRow);
 	}
-	const none = search.value || props.required ? [] : [{ label: props.placeholder, value: NONE }];
+	const none = showsNone.value ? [{ label: props.placeholder, value: NONE }] : [];
 	const add = creatable.value ? [{ label: createLabel(props.doctype), value: CREATE }] : [];
 	return [...none, ...list, ...add];
 });
 
 const selected = computed({
-	get: () => value.value || NONE,
+	get: () => value.value || (showsNone.value ? NONE : null),
 	set: (next: string | number | null | undefined) => {
 		if (next === CREATE) return create();
 		value.value = !next || next === NONE ? null : String(next);

@@ -14,11 +14,11 @@ import { shortDate } from "../../data/format";
 import {
 	ANALYTICS_API,
 	changePercent,
-	downloadCsv,
 	useAnalyticsFilters,
 	type CandidateSourceAnalytics,
 	type SourceRow,
 } from "../../data/analytics";
+import { downloadCsv } from "../../data/csv";
 
 const { period, department, hiringManager, params, periodLabel } = useAnalyticsFilters();
 const data = useCachedCall<CandidateSourceAnalytics>(
