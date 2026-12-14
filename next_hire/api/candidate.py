@@ -8,6 +8,7 @@ The candidate's stage is `custom_nh_stage`, one of the stages of their job (see
 `next_hire.pipeline`). The journey shows the job's stages (see `_journey`).
 """
 
+import inspect
 import json
 from html import unescape
 
@@ -18,7 +19,7 @@ from frappe.desk.doctype.notification_log.notification_log import (
 	get_title,
 	get_title_html,
 )
-from frappe.desk.notifications import extract_mentions
+from frappe.desk.notifications import extract_mentions, notify_mentions
 from frappe.utils import cint, flt, get_fullname, now_datetime, strip_html
 from frappe.utils.html_utils import sanitize_html
 
@@ -90,6 +91,8 @@ TEXT_LENGTH = 600
 UTM_PARTS = ("source", "medium", "campaign", "term", "content")
 UTM_FIELDS = tuple(f"custom_nh_utm_{part}" for part in UTM_PARTS)
 ASSIGNMENT_FIELDS = ("custom_nh_assignment_deadline", "custom_nh_assignment_link")
+
+FRAPPE_NOTIFIES_EDITED_MENTIONS = "previous_content" in inspect.signature(notify_mentions).parameters
 
 APPLICANT_FIELDS = [
 	"name",
@@ -438,6 +441,8 @@ def update_note(name: str, content: str) -> None:
 	before = set(extract_mentions(doc.content or ""))
 	doc.content = content
 	doc.save(ignore_permissions=True)
+	if FRAPPE_NOTIFIES_EDITED_MENTIONS:
+		return
 	added = [user for user in dict.fromkeys(extract_mentions(doc.content or "")) if user not in before]
 	if added:
 		_notify_mentions(doc, added)
