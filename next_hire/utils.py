@@ -269,7 +269,7 @@ def exportable_doctypes() -> list[str]:
 	owner-only one: a list holds other people's records too."""
 	user = frappe.get_user()
 	user.get_can_read()
-	return [doctype for doctype in user.can_export if doctype not in user.can_export_owner_only]
+	return [doctype for doctype in user.can_export if frappe.permissions.can_export(doctype)]
 
 
 def check_export(doctype: str) -> None:
