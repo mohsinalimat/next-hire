@@ -16,7 +16,7 @@ import {
 	type Stages,
 } from "../../../data/candidates";
 import { DocType } from "../../../constants";
-import { canWrite } from "../../../data/boot";
+import { canExport, canWrite } from "../../../data/boot";
 import { useQueryState } from "../../../data/query";
 
 const props = defineProps<{
@@ -78,6 +78,7 @@ const shown = ref<{ reload: () => Promise<unknown> } | null>(null);
 // Export: a dialog for the file type and fields, with the list's filters and sort.
 const exportOpen = ref(false);
 const exporting = ref(false);
+const canExportList = canExport(DocType.JOB_APPLICANT);
 const EXPORT_COLUMNS = CANDIDATE_COLUMNS.map((column) => column.key).filter(
 	(key) => key !== "role"
 );
@@ -132,7 +133,7 @@ function changed() {
 					</Combobox>
 					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
 					<Button
-						v-if="isList"
+						v-if="isList && canExportList"
 						icon="lucide-share"
 						tooltip="Export"
 						aria-label="Export"
@@ -172,6 +173,7 @@ function changed() {
 		/>
 	</div>
 	<ExportDialog
+		v-if="canExportList"
 		v-model:open="exportOpen"
 		v-model:busy="exporting"
 		list="candidates"

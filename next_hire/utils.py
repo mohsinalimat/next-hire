@@ -264,6 +264,19 @@ def check_read(*doctypes: str) -> None:
 		frappe.has_permission(doctype, "read", throw=True)
 
 
+def exportable_doctypes() -> list[str]:
+	"""Doctypes the user may export as a list. Frappe's Export permission, but not an
+	owner-only one: a list holds other people's records too."""
+	user = frappe.get_user()
+	user.get_can_read()
+	return [doctype for doctype in user.can_export if doctype not in user.can_export_owner_only]
+
+
+def check_export(doctype: str) -> None:
+	if doctype not in exportable_doctypes():
+		frappe.throw(_("You are not allowed to export {0}").format(_(doctype)), frappe.PermissionError)
+
+
 def requires_read(*doctypes: str):
 	"""Decorator: `check_read` before the function runs. Put it above a cache decorator,
 	so the check runs on every call, also when the result comes from the cache."""

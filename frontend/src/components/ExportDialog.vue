@@ -9,34 +9,124 @@ import { showError } from "../data/notify";
 import {
 	GET_EXPORT_FIELDS,
 	exportList,
+	type ExportField,
 	type ExportFields,
 	type ExportFormat,
 	type ExportList,
-} from "../data/csv";
+} from "../data/exports";
 
 const props = defineProps<{
 	list: ExportList;
 	/** The list's filters and sort, as the list sends them. */
 	params: Record<string, unknown>;
-	/** The page's shown columns, in order: their fields are ticked at first. */
 	columns: string[];
 }>();
 
 const open = defineModel<boolean>("open", { default: false });
-/** True while an export runs, also a background one after the dialog closed. */
+/** True while any export started here runs, a background one too. */
 const busy = defineModel<boolean>("busy", { default: false });
-
-// The Download request, until its file downloads or it goes to the background. A
-// background export does not block the next one: `running` counts them for `busy`.
-const requesting = ref(false);
-const running = ref(0);
-watch(running, (count) => (busy.value = count > 0));
 
 const FORMATS = [
 	{ label: "Excel", value: "xlsx" },
 	{ label: "CSV", value: "csv" },
 ];
 const FORMAT_KEY = "nh-export-format";
+const format = ref<ExportFormat>(readFormat());
+watch(format, saveFormat);
+
+const fields = useCachedCall<ExportFields>(
+	GET_EXPORT_FIELDS,
+	() => ({ list_name: props.list }),
+	() => open.value
+);
+const allFields = computed(() => fields.data?.fields ?? []);
+const shownFields = computed(() =>
+	props.columns.flatMap((column) => allFields.value.filter((field) => field.column === column))
+);
+const otherPageFields = computed(() =>
+	allFields.value.filter(
+		(field) => field.column !== "record" && !props.columns.includes(field.column)
+	)
+);
+const recordFields = computed(() => allFields.value.filter((field) => field.column === "record"));
+const orderedFields = computed(() => [
+	...shownFields.value,
+	...otherPageFields.value,
+	...recordFields.value,
+]);
+
+const picked = ref(new Set<string>());
+const search = ref("");
+const allPicked = computed(
+	() => orderedFields.value.length > 0 && picked.value.size === orderedFields.value.length
+);
+
+function matchPage() {
+	picked.value = new Set(shownFields.value.map((field) => field.key));
+}
+
+function toggle(key: string, on: boolean) {
+	const next = new Set(picked.value);
+	if (on) next.add(key);
+	else next.delete(key);
+	picked.value = next;
+}
+function toggleAll() {
+	picked.value = allPicked.value
+		? new Set()
+		: new Set(orderedFields.value.map((field) => field.key));
+}
+
+let pickOnLoad = false;
+watch(open, (isOpen) => {
+	if (!isOpen) return;
+	search.value = "";
+	pickOnLoad = true;
+	pickIfLoaded();
+});
+watch(() => fields.data, pickIfLoaded);
+
+function pickIfLoaded() {
+	if (!pickOnLoad || !fields.data) return;
+	pickOnLoad = false;
+	matchPage();
+}
+
+const groups = computed(() => {
+	const query = search.value.trim().toLowerCase();
+	const matching = (items: ExportField[]) =>
+		items.filter((field) => field.label.toLowerCase().includes(query));
+	return [
+		{ label: "Shown on the page", items: matching(shownFields.value) },
+		{ label: "Other columns of the page", items: matching(otherPageFields.value) },
+		{ label: `${fields.data?.doctype} fields`, items: matching(recordFields.value) },
+	].filter((group) => group.items.length);
+});
+
+const requesting = ref(false);
+const running = ref(0);
+watch(running, (count) => (busy.value = count > 0));
+
+async function download() {
+	if (requesting.value || !picked.value.size) return;
+	requesting.value = true;
+	running.value++;
+	const keys = orderedFields.value
+		.filter((field) => picked.value.has(field.key))
+		.map((field) => field.key);
+	try {
+		await exportList(props.list, props.params, keys, format.value, () => {
+			requesting.value = false;
+			open.value = false;
+		});
+		open.value = false;
+	} catch (error) {
+		showError(error, "Could not export the list");
+	} finally {
+		requesting.value = false;
+		running.value--;
+	}
+}
 
 function readFormat(): ExportFormat {
 	try {
@@ -46,113 +136,11 @@ function readFormat(): ExportFormat {
 	}
 }
 
-const format = ref<ExportFormat>(readFormat());
-watch(format, (value) => {
+function saveFormat(value: ExportFormat) {
 	try {
 		localStorage.setItem(FORMAT_KEY, value);
 	} catch {
-		// The choice lasts until the page reloads.
-	}
-});
-
-const fields = useCachedCall<ExportFields>(
-	GET_EXPORT_FIELDS,
-	() => ({ list_name: props.list }),
-	() => open.value
-);
-
-// The fields of the shown columns, in the page's order, then the page's other fields,
-// then the record's own (Job Applicant or Job Opening, `column` "record").
-const RECORD = "record";
-const all = computed(() => fields.data?.fields ?? []);
-const shownFields = computed(() =>
-	props.columns.flatMap((column) => all.value.filter((field) => field.column === column))
-);
-const otherFields = computed(() =>
-	all.value.filter((field) => field.column !== RECORD && !props.columns.includes(field.column))
-);
-const recordFields = computed(() => all.value.filter((field) => field.column === RECORD));
-const ordered = computed(() => [
-	...shownFields.value,
-	...otherFields.value,
-	...recordFields.value,
-]);
-
-const picked = ref(new Set<string>());
-function reset() {
-	picked.value = new Set(shownFields.value.map((field) => field.key));
-}
-// Each time the dialog opens: the shown columns' fields, once the fields are in. A quiet
-// reload of the fields while it is open (`refreshAll`) keeps what the user picked.
-const resetPending = ref(false);
-watch(
-	open,
-	(isOpen) => {
-		if (isOpen) resetPending.value = true;
-	},
-	{ immediate: true }
-);
-watch(
-	() => [resetPending.value, fields.data] as const,
-	([pending, data]) => {
-		if (!pending || !data) return;
-		reset();
-		resetPending.value = false;
-	},
-	{ immediate: true }
-);
-
-function toggle(key: string, on: boolean) {
-	const next = new Set(picked.value);
-	if (on) next.add(key);
-	else next.delete(key);
-	picked.value = next;
-}
-const allPicked = computed(
-	() => ordered.value.length > 0 && picked.value.size === ordered.value.length
-);
-function pickAll() {
-	picked.value = allPicked.value ? new Set() : new Set(ordered.value.map((field) => field.key));
-}
-
-const search = ref("");
-watch(open, (isOpen) => isOpen && (search.value = ""));
-const groups = computed(() => {
-	const query = search.value.trim().toLowerCase();
-	const matches = (items: typeof all.value) =>
-		query ? items.filter((field) => field.label.toLowerCase().includes(query)) : items;
-	return [
-		{ label: "Shown on the page", items: matches(shownFields.value) },
-		{ label: "Other columns of the page", items: matches(otherFields.value) },
-		{
-			label: `${fields.data?.doctype ?? "Record"} fields`,
-			items: matches(recordFields.value),
-		},
-	].filter((group) => group.items.length);
-});
-
-async function download() {
-	if (requesting.value || !picked.value.size) return;
-	requesting.value = true;
-	running.value++;
-	try {
-		await exportList(
-			props.list,
-			props.params,
-			ordered.value.filter((field) => picked.value.has(field.key)).map((field) => field.key),
-			format.value,
-			// A long list: the page keeps waiting, the dialog need not.
-			() => {
-				requesting.value = false;
-				open.value = false;
-			}
-		);
-		open.value = false;
-	} catch (error) {
-		showError(error, "Could not export the list");
-	} finally {
-		requesting.value = false;
-		running.value--;
+		// Blocked storage: the choice lasts until the page reloads.
 	}
 }
 </script>
@@ -168,14 +156,14 @@ async function download() {
 			<div class="flex flex-col gap-1.5">
 				<div class="flex items-center justify-between">
 					<span class="text-xs text-ink-gray-5">
-						Fields · {{ picked.size }} of {{ ordered.length }}
+						Fields · {{ picked.size }} of {{ orderedFields.length }}
 					</span>
 					<Button
 						variant="ghost"
 						size="sm"
 						label="Match the page"
 						:disabled="!fields.data"
-						@click="reset"
+						@click="matchPage"
 					/>
 				</div>
 				<DebouncedInput v-model="search" icon placeholder="Search fields" />
@@ -194,7 +182,7 @@ async function download() {
 								<Checkbox
 									:model-value="allPicked"
 									:indeterminate="picked.size > 0 && !allPicked"
-									@update:model-value="pickAll"
+									@update:model-value="toggleAll"
 								/>
 								<span class="text-base font-medium text-ink-gray-8"
 									>Select all</span
@@ -204,9 +192,9 @@ async function download() {
 								No field matches "{{ search }}".
 							</p>
 							<div v-for="group in groups" :key="group.label" class="flex flex-col">
-								<span class="px-2 pb-1 pt-2 text-xs text-ink-gray-5">{{
-									group.label
-								}}</span>
+								<span class="px-2 pb-1 pt-2 text-xs text-ink-gray-5">
+									{{ group.label }}
+								</span>
 								<label
 									v-for="field in group.items"
 									:key="field.key"
@@ -218,9 +206,9 @@ async function download() {
 											(on) => toggle(field.key, Boolean(on))
 										"
 									/>
-									<span class="truncate text-base text-ink-gray-8">{{
-										field.label
-									}}</span>
+									<span class="truncate text-base text-ink-gray-8">
+										{{ field.label }}
+									</span>
 								</label>
 							</div>
 						</div>

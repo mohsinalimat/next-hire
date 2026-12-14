@@ -11,7 +11,7 @@ import ErrorPage from "./pages/ErrorPage.vue";
 import NoAccess from "./pages/NoAccess.vue";
 import { canOpen, routeLoading, router } from "./router";
 import { isPhone, navOpen } from "./data/screen";
-import { openKeptExport } from "./data/csv";
+import { openKeptExport } from "./data/exports";
 
 const route = useRoute();
 

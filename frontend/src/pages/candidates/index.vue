@@ -35,7 +35,7 @@ import {
 	type Stages,
 } from "../../data/candidates";
 import { DocType } from "../../constants";
-import { canCreate, canDelete, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canExport, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
 import { isPhone } from "../../data/screen";
@@ -202,6 +202,7 @@ const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | n
 // Export: a dialog for the file type and fields, with the list's filters and sort.
 const exportOpen = ref(false);
 const exporting = ref(false);
+const canExportList = canExport(DocType.JOB_APPLICANT);
 const topMatches = ref<{ reload: () => Promise<unknown> } | null>(null);
 
 // Bulk actions on the checked rows of the list.
@@ -339,7 +340,7 @@ function refresh() {
 						:fixed="CANDIDATES_LAYOUT.fixed"
 					/>
 					<Button
-						v-if="isList"
+						v-if="isList && canExportList"
 						icon="lucide-share"
 						tooltip="Export"
 						aria-label="Export"
@@ -408,6 +409,7 @@ function refresh() {
 		@done="afterBulk"
 	/>
 	<ExportDialog
+		v-if="canExportList"
 		v-model:open="exportOpen"
 		v-model:busy="exporting"
 		list="candidates"

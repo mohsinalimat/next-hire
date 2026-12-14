@@ -12,6 +12,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_to_date, now_datetime
 from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
 
+from next_hire import export_fields
 from next_hire.api import exports, notifications
 from next_hire.constants import APP_NAME, FILE, JOB_OPENING, NOTIFICATION_LOG
 
@@ -103,7 +104,7 @@ class TestExports(IntegrationTestCase):
 			self.assertEqual(ready["rows"], 2)
 			file = frappe.get_doc(FILE, {"file_url": ready["file_url"]})
 			self.assertTrue(file.is_private)
-			self.assertEqual(file.folder, exports.EXPORT_FOLDER_PATH)
+			self.assertEqual(file.folder, exports.FOLDER_PATH)
 			self.assertEqual(read(file.get_content())[0][0], "Job title")
 
 			# The notification opens the list again and downloads the file there.
@@ -120,7 +121,7 @@ class TestExports(IntegrationTestCase):
 			self.assertEqual(self.export()["file_url"], ready["file_url"])
 			enqueue.assert_not_called()
 
-		with patch.object(exports, "_read", side_effect=RuntimeError("boom")):
+		with patch.object(exports, "_read_table", side_effect=RuntimeError("boom")):
 			exports.build_export("jobs", {}, ["title"], "nh-failed-old", "/next-hire/jobs?q=a")
 		failed = frappe.get_last_doc(NOTIFICATION_LOG, filters={"for_user": frappe.session.user})
 
@@ -138,26 +139,28 @@ class TestExports(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists(NOTIFICATION_LOG, failed.name))
 
 	def test_cells_read_as_on_the_page(self):
-		self.assertEqual(exports._cell("=SUM(A1)"), "'=SUM(A1)")
-		self.assertEqual(exports._cell("-5 days"), "'-5 days")
-		self.assertEqual(exports._cell(None), "")
-		self.assertEqual(exports._cell(-1), -1)
-		self.assertEqual(exports._percent(83.3), 83)
-		self.assertEqual(exports._percent(66.5), 67)
+		self.assertEqual(exports._csv_cell("=SUM(A1)"), "'=SUM(A1)")
+		self.assertEqual(exports._csv_cell("-5 days"), "'-5 days")
+		self.assertEqual(exports._csv_cell(None), "")
+		self.assertEqual(exports._csv_cell(-1), -1)
+		self.assertEqual(export_fields.percent(83.3), 83)
+		self.assertEqual(export_fields.percent(66.5), 67)
 		self.assertEqual(
-			exports._next_step({"kind": "interview", "label": "HR Round", "date": date(2026, 12, 14)}),
+			export_fields.next_step({"kind": "interview", "label": "HR Round", "date": date(2026, 12, 14)}),
 			"HR Round · Mon, Dec 14",
 		)
 		self.assertEqual(
-			exports._next_step({"kind": "feedback", "label": None, "date": None}), "Feedback pending"
+			export_fields.next_step({"kind": "feedback", "label": None, "date": None}), "Feedback pending"
 		)
 		self.assertEqual(
-			exports._subtitle({"current_title": "Engineer", "current_company": "Acme", "designation": None}),
+			export_fields.current_role(
+				{"current_title": "Engineer", "current_company": "Acme", "designation": None}
+			),
 			"Engineer at Acme",
 		)
 
 	def test_a_failed_export_says_so(self):
-		with patch.object(exports, "_read", side_effect=RuntimeError("boom")):
+		with patch.object(exports, "_read_table", side_effect=RuntimeError("boom")):
 			exports.build_export("jobs", {}, ["title"], "nh-failed-key", "/next-hire/jobs")
 		notice = frappe.get_last_doc(NOTIFICATION_LOG, filters={"for_user": frappe.session.user})
 		self.assertIn("failed", notice.subject)
@@ -205,7 +208,7 @@ class TestExports(IntegrationTestCase):
 
 	def test_record_fields_come_with_their_labels(self):
 		fields = exports.get_export_fields("candidates")["fields"]
-		record = {field["key"]: field["label"] for field in fields if field["column"] == exports.DOC_COLUMN}
+		record = {field["key"]: field["label"] for field in fields if field["column"] == export_fields.RECORD}
 		self.assertEqual(record["doc:email_id"], "Email Address")
 		self.assertEqual(record["doc:name"], "ID")
 		# Status is a page field already; a hidden field is left out.
@@ -222,22 +225,22 @@ class TestExports(IntegrationTestCase):
 
 	def test_record_cells_read_as_a_spreadsheet_does(self):
 		row = {"doc": {"on": date(2026, 12, 11), "done": 1, "about": "<p>Hello <b>there</b></p>", "n": 3}}
-		self.assertEqual(exports._doc_cell("on", "Date")(row), "2026-12-11")
-		self.assertEqual(exports._doc_cell("done", "Check")(row), "Yes")
-		self.assertEqual(exports._doc_cell("about", "Text Editor")(row), "Hello there")
-		self.assertEqual(exports._doc_cell("n", "Int")(row), 3)
-		self.assertIsNone(exports._doc_cell("missing", "Data")(row))
+		self.assertEqual(export_fields.record_value("on", "Date")(row), "2026-12-11")
+		self.assertEqual(export_fields.record_value("done", "Check")(row), "Yes")
+		self.assertEqual(export_fields.record_value("about", "Text Editor")(row), "Hello there")
+		self.assertEqual(export_fields.record_value("n", "Int")(row), 3)
+		self.assertIsNone(export_fields.record_value("missing", "Data")(row))
 		# A Rating is stored 0 to 1, and read as stars; rich text decodes its entities.
 		rated = {"doc": {"rating": 0.8, "half": 0.7, "ten": 0.5, "text": "<p>R&amp;D &nbsp;team&#39;s</p>"}}
-		self.assertEqual(exports._doc_cell("rating", "Rating")(rated), 4)
-		self.assertEqual(exports._doc_cell("half", "Rating")(rated), 3.5)
-		self.assertEqual(exports._doc_cell("ten", "Rating", "10")(rated), 5)
-		self.assertEqual(exports._doc_cell("text", "Text Editor")(rated), "R&D \xa0team's")
+		self.assertEqual(export_fields.record_value("rating", "Rating")(rated), 4)
+		self.assertEqual(export_fields.record_value("half", "Rating")(rated), 3.5)
+		self.assertEqual(export_fields.record_value("ten", "Rating", "10")(rated), 5)
+		self.assertEqual(export_fields.record_value("text", "Text Editor")(rated), "R&D \xa0team's")
 
 	def test_record_fields_follow_the_apps_permissions(self):
 		def keys():
 			fields = exports.get_export_fields("candidates")["fields"]
-			return {field["key"] for field in fields if field["column"] == exports.DOC_COLUMN}
+			return {field["key"] for field in fields if field["column"] == export_fields.RECORD}
 
 		self.assertTrue({"doc:email_id", "doc:phone_number", "doc:custom_nh_rejection_reason"} <= keys())
 
@@ -276,3 +279,24 @@ class TestExports(IntegrationTestCase):
 				self.export()
 		key = exports._key("jobs", {"search": SEARCH, "sort": "title", "order": "asc"}, TITLE_FIELDS, "csv")
 		self.assertEqual(exports.get_export(key)["status"], exports.MISSING)
+
+	def test_export_needs_the_export_permission(self):
+		with patch("next_hire.utils.exportable_doctypes", return_value=["Job Opening"]):
+			with self.assertRaises(frappe.PermissionError):
+				exports.get_export_fields("candidates")
+			with self.assertRaises(frappe.PermissionError):
+				exports.export_list("candidates", {}, ["candidate"])
+			self.assertTrue(exports.get_export_fields("jobs")["fields"])
+
+	def test_boot_tells_the_page_what_the_user_may_export(self):
+		from next_hire.www.next_hire import get_boot
+
+		self.assertIn("Job Applicant", get_boot()["can_export"])
+		with patch("next_hire.www.next_hire.exportable_doctypes", return_value=[]):
+			self.assertEqual(get_boot()["can_export"], [])
+
+	def test_record_values_are_read_only_for_fields_in_the_meta(self):
+		name = frappe.db.get_value("Job Opening", {"name": "nh-export-open"})
+		rows = exports._records("Job Opening", ["job_title", "not_a_field"], [name])
+		self.assertEqual(rows[name].job_title, f"{SEARCH} Open")
+		self.assertNotIn("not_a_field", rows[name])
