@@ -67,6 +67,7 @@ EXPORT_TTL = 2 * 60 * 60
 EXPORT_TIMEOUT = 30 * 60
 EXPORT_FOLDER_PATH = f"Home/{EXPORT_FOLDER}"
 EXPORT_SAVEPOINT = "next_hire_export"
+EXPORT_PARAM = "export"
 
 READY = "ready"
 RUNNING = "running"
@@ -458,22 +459,30 @@ def build_export(
 	_notify(
 		_("Your export of {0} is ready to download ({1} rows).").format(_list_label(list_name), f"{rows:,}")
 		+ more,
-		_with_query(page, export=key),
+		_with_query(page, **{EXPORT_PARAM: key}),
 	)
 
 
 def delete_old_exports() -> None:
-	"""Hourly: delete the export files older than EXPORT_TTL."""
+	"""Hourly: delete the export files older than EXPORT_TTL, and their "ready to download" notifications, so Notifications never keep a link to a file that is gone.
+	A notice is made just after its file, so both go together. A failed export's notice
+	has no file: it stays, for Frappe's own cleanup of Notification Log."""
+	cutoff = add_to_date(now_datetime(), seconds=-EXPORT_TTL)
 	for name in frappe.get_all(
 		FILE,
-		filters={
-			"folder": EXPORT_FOLDER_PATH,
-			"is_folder": 0,
-			"creation": ["<", add_to_date(now_datetime(), seconds=-EXPORT_TTL)],
-		},
+		filters={"folder": EXPORT_FOLDER_PATH, "is_folder": 0, "creation": ["<", cutoff]},
 		pluck="name",
 	):
 		frappe.delete_doc(FILE, name, ignore_permissions=True)
+	frappe.db.delete(
+		NOTIFICATION_LOG,
+		{
+			"app": APP_NAME,
+			"type": NOTIFICATION_ALERT,
+			"link": ["like", f"%{EXPORT_PARAM}=%"],
+			"creation": ["<", cutoff],
+		},
+	)
 
 
 def _read(spec: ExportList, params: dict, fields: list[str]) -> tuple[list[list], int, bool]:

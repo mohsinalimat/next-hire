@@ -120,10 +120,22 @@ class TestExports(IntegrationTestCase):
 			self.assertEqual(self.export()["file_url"], ready["file_url"])
 			enqueue.assert_not_called()
 
-		frappe.db.set_value(FILE, file.name, "creation", add_to_date(now_datetime(), hours=-3))
+		with patch.object(exports, "_read", side_effect=RuntimeError("boom")):
+			exports.build_export("jobs", {}, ["title"], "nh-failed-old", "/next-hire/jobs?q=a")
+		failed = frappe.get_last_doc(NOTIFICATION_LOG, filters={"for_user": frappe.session.user})
+
+		three_hours_ago = add_to_date(now_datetime(), hours=-3)
+		for doctype, name in (
+			(FILE, file.name),
+			(NOTIFICATION_LOG, notice.name),
+			(NOTIFICATION_LOG, failed.name),
+		):
+			frappe.db.set_value(doctype, name, "creation", three_hours_ago, update_modified=False)
 		exports.delete_old_exports()
 		self.assertFalse(frappe.db.exists(FILE, file.name))
 		self.assertEqual(exports.get_export(answer["id"])["status"], exports.MISSING)
+		self.assertFalse(frappe.db.exists(NOTIFICATION_LOG, notice.name))
+		self.assertTrue(frappe.db.exists(NOTIFICATION_LOG, failed.name))
 
 	def test_cells_read_as_on_the_page(self):
 		self.assertEqual(exports._cell("=SUM(A1)"), "'=SUM(A1)")
