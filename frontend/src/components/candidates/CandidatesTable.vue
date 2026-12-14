@@ -18,6 +18,7 @@ import {
 	type Candidates,
 } from "../../data/candidates";
 import { useListCount, usePageLength, usePagedCall } from "../../data/paged";
+import { jobRoute } from "../../data/jobs";
 import { DocType } from "../../constants";
 import { relativeTime, shortDate } from "../../data/format";
 
@@ -148,13 +149,14 @@ defineExpose({
 						>
 					</span>
 				</span>
-				<Tooltip v-else-if="column.key === 'role' && row.job_title" :text="row.job_title">
+				<Tooltip
+					v-else-if="column.key === 'role' && row.job_opening && row.job_title"
+					:text="row.job_title"
+				>
 					<RouterLink
-						:to="to"
-						tabindex="-1"
-						aria-hidden="true"
+						:to="jobRoute(row.job_opening)"
 						@click.stop
-						class="relative truncate text-ink-gray-8"
+						class="relative truncate text-ink-gray-8 hover:underline"
 						>{{ row.job_title }}</RouterLink
 					>
 				</Tooltip>

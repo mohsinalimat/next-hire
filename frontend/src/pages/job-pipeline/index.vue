@@ -13,10 +13,10 @@ import { jobRoute } from "../../data/jobs";
 import { plural } from "../../data/format";
 import {
 	ANALYTICS_API,
-	downloadCsv,
 	useAnalyticsFilters,
 	type JobPipelineAnalytics,
 } from "../../data/analytics";
+import { downloadCsv } from "../../data/csv";
 
 // The Analytics board "Job pipeline": how candidates move through every open job.
 // `analytics.get_job_pipeline`.

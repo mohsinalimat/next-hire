@@ -13,6 +13,8 @@ NOTIFICATION_SETTINGS = "Notification Settings"
 NOTIFICATION_LOG = "Notification Log"
 # The Notification Log type Frappe gives an @mention in a comment.
 NOTIFICATION_MENTION = "Mention"
+# The Notification Log type of a notice from Next Hire itself, such as an export that is ready.
+NOTIFICATION_ALERT = "Alert"
 HAS_ROLE = "Has Role"
 # The stock HRMS roles that take part in hiring. Pickers of interviewers list their holders first.
 HIRING_ROLES = ("HR Manager", "HR User", "Interviewer")
@@ -54,6 +56,8 @@ CONTACT = "Contact"
 # A system note on a document's timeline.
 COMMENT_INFO = "Info"
 FILE = "File"
+# The File folder that holds the exports of the Candidates and Jobs lists.
+EXPORT_FOLDER = "Next Hire Exports"
 VERSION = "Version"
 EVENT = "Event"
 EVENT_PARTICIPANTS = "Event Participants"

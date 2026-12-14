@@ -16,6 +16,7 @@ import SelectionBar from "../../components/SelectionBar.vue";
 import DeleteDialog from "../../components/DeleteDialog.vue";
 import FilterMenu from "../../components/FilterMenu.vue";
 import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import ExportDialog from "../../components/ExportDialog.vue";
 import LayoutMenu from "../../components/LayoutMenu.vue";
 import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
 import { useListLayout } from "../../data/layouts";
@@ -34,7 +35,7 @@ import {
 	type Stages,
 } from "../../data/candidates";
 import { DocType } from "../../constants";
-import { canCreate, canDelete, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canExport, canWrite } from "../../data/boot";
 import { plural } from "../../data/format";
 import { useQueryState } from "../../data/query";
 import { isPhone } from "../../data/screen";
@@ -135,14 +136,13 @@ const filterFields = computed<FilterField[]>(() => [
 	{
 		key: "job",
 		label: "Job",
-		control: "combobox",
+		// Every job, open or closed, searched on the server: not only the job menu's ten.
+		control: "link",
+		doctype: DocType.JOB_OPENING,
+		valueLabel: (value) => jobOptions.value?.jobs.find((row) => row.name === value)?.title,
 		single: true,
 		placeholder: "Pick a job",
 		operators: [{ label: "is", value: "=" }],
-		options: (jobOptions.value?.jobs ?? []).map((row) => ({
-			label: row.title,
-			value: row.name,
-		})),
 	},
 	...meta.fields.value,
 ]);
@@ -199,6 +199,10 @@ const hasFilters = computed(() => Boolean(search.value || overdue.value || compl
 
 /** The list or the board on screen, for Refresh. */
 const shown = ref<{ reload: () => Promise<unknown>; names?: () => string[] } | null>(null);
+// Export: a dialog for the file type and fields, with the list's filters and sort.
+const exportOpen = ref(false);
+const exporting = ref(false);
+const canExportList = canExport(DocType.JOB_APPLICANT);
 const topMatches = ref<{ reload: () => Promise<unknown> } | null>(null);
 
 // Bulk actions on the checked rows of the list.
@@ -335,6 +339,14 @@ function refresh() {
 						:columns="CANDIDATE_COLUMNS"
 						:fixed="CANDIDATES_LAYOUT.fixed"
 					/>
+					<Button
+						v-if="isList && canExportList"
+						icon="lucide-share"
+						tooltip="Export"
+						aria-label="Export"
+						:loading="exporting"
+						@click="exportOpen = true"
+					/>
 					<TabButtons v-model="view" :options="views" aria-label="View" />
 				</template>
 			</PhoneToolbar>
@@ -395,5 +407,13 @@ function refresh() {
 		v-model:open="scheduleOpen"
 		:names="selection"
 		@done="afterBulk"
+	/>
+	<ExportDialog
+		v-if="canExportList"
+		v-model:open="exportOpen"
+		v-model:busy="exporting"
+		list="candidates"
+		:params="listParams"
+		:columns="layout.columnKeys"
 	/>
 </template>

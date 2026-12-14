@@ -18,7 +18,7 @@ import DataTable, { type DataTableColumn } from "../../components/DataTable.vue"
 import StatusBar from "./components/StatusBar.vue";
 import { DAYS_OPEN_ALERT, DAYS_OPEN_WARNING, statusColor } from "./utils/statuses";
 import { DocType, JobState, LinkDocType, type JobStateName } from "../../constants";
-import { canCreate, canDelete, canWrite } from "../../data/boot";
+import { canCreate, canDelete, canExport, canWrite } from "../../data/boot";
 import { deskUrl } from "../../data/desk";
 import { useJobFormDialog } from "../../data/jobForm";
 import { plural, relativeTime } from "../../data/format";
@@ -56,6 +56,7 @@ import JobTypeBadge from "../../components/jobs/JobTypeBadge.vue";
 import PhoneToolbar from "../../components/PhoneToolbar.vue";
 import RefreshButton from "../../components/RefreshButton.vue";
 import ColumnsMenu from "../../components/ColumnsMenu.vue";
+import ExportDialog from "../../components/ExportDialog.vue";
 import LayoutMenu from "../../components/LayoutMenu.vue";
 import LayoutSaveButtons from "../../components/LayoutSaveButtons.vue";
 import { useListLayout } from "../../data/layouts";
@@ -171,6 +172,11 @@ const totals = useJobsCall<CandidateTotals>(
 	() => ({}),
 	() => jobs.data != null
 );
+
+// Export: a dialog for the file type and fields, with the list's filters and sort.
+const exportOpen = ref(false);
+const exporting = ref(false);
+const canExportList = canExport(DocType.JOB_OPENING);
 
 function teamLabel(team: TeamMember[]): string {
 	return team.length
@@ -443,6 +449,14 @@ function actions(job: JobRow) {
 						:columns="JOB_COLUMNS"
 						:fixed="JOBS_LAYOUT.fixed"
 					/>
+					<Button
+						v-if="canExportList"
+						icon="lucide-share"
+						tooltip="Export"
+						aria-label="Export"
+						:loading="exporting"
+						@click="exportOpen = true"
+					/>
 				</template>
 			</PhoneToolbar>
 		</div>
@@ -626,4 +640,12 @@ function actions(job: JobRow) {
 	/>
 
 	<JobFormDialog v-if="canCreateJob && jobFormLoaded" v-model:open="jobFormOpen" />
+	<ExportDialog
+		v-if="canExportList"
+		v-model:open="exportOpen"
+		v-model:busy="exporting"
+		list="jobs"
+		:params="{ ...listFilters(), sort, order }"
+		:columns="layout.columnKeys"
+	/>
 </template>

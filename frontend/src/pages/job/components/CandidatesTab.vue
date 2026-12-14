@@ -8,9 +8,15 @@ import { computed, ref } from "vue";
 import { Button, Combobox, TabButtons } from "frappe-ui";
 import CandidatesTable from "../../../components/candidates/CandidatesTable.vue";
 import CandidateBoard from "../../../components/candidates/CandidateBoard.vue";
-import { SORTS, useCandidatesCall, type Stages } from "../../../data/candidates";
+import ExportDialog from "../../../components/ExportDialog.vue";
+import {
+	CANDIDATE_COLUMNS,
+	SORTS,
+	useCandidatesCall,
+	type Stages,
+} from "../../../data/candidates";
 import { DocType } from "../../../constants";
-import { canWrite } from "../../../data/boot";
+import { canExport, canWrite } from "../../../data/boot";
 import { useQueryState } from "../../../data/query";
 
 const props = defineProps<{
@@ -68,6 +74,15 @@ const candidatesRoute = computed(() => ({ name: "Candidates", query: { job: prop
 
 /** The list or the board on screen, for Refresh. */
 const shown = ref<{ reload: () => Promise<unknown> } | null>(null);
+
+// Export: a dialog for the file type and fields, with the list's filters and sort.
+const exportOpen = ref(false);
+const exporting = ref(false);
+const canExportList = canExport(DocType.JOB_APPLICANT);
+const EXPORT_COLUMNS = CANDIDATE_COLUMNS.map((column) => column.key).filter(
+	(key) => key !== "role"
+);
+
 /** Refresh: the job's summary, the counts per status and the list or board on screen. */
 function refresh() {
 	return Promise.all([props.refreshJob(), stages.reload(), shown.value?.reload()]);
@@ -117,6 +132,14 @@ function changed() {
 						</template>
 					</Combobox>
 					<SortControl v-model:sort="sort" v-model:order="order" :options="SORTS" />
+					<Button
+						v-if="isList && canExportList"
+						icon="lucide-share"
+						tooltip="Export"
+						aria-label="Export"
+						:loading="exporting"
+						@click="exportOpen = true"
+					/>
 				</template>
 			</PhoneToolbar>
 		</div>
@@ -149,4 +172,12 @@ function changed() {
 			@changed="changed"
 		/>
 	</div>
+	<ExportDialog
+		v-if="canExportList"
+		v-model:open="exportOpen"
+		v-model:busy="exporting"
+		list="candidates"
+		:params="listParams"
+		:columns="EXPORT_COLUMNS"
+	/>
 </template>
