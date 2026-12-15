@@ -5,7 +5,8 @@ import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useCachedCall } from "../../../data/call";
-import { relativeTime } from "../../../data/format";
+import UserAvatar from "../../../components/UserAvatar.vue";
+import { daysAgo, parseDate, relativeTime, shortDate, timeLabel } from "../../../data/format";
 import type { HistoryEntry, JobTimeline, TimelineStep } from "../utils/api";
 
 const props = defineProps<{ job: string }>();
@@ -18,18 +19,6 @@ const steps = computed(() => timeline.data?.steps ?? []);
 const historyOpen = ref(false);
 const history = computed(() => timeline.data?.history ?? []);
 const QUOTED: HistoryEntry["event"][] = ["Sent back", "Approved", "Rejected"];
-const EVENT_DOTS: Record<HistoryEntry["event"], string> = {
-	Requested: "bg-surface-blue-6",
-	Reopened: "bg-surface-blue-6",
-	"Sent back": "bg-surface-amber-6",
-	Approved: "bg-surface-green-7",
-	Opened: "bg-surface-green-7",
-	Rejected: "bg-surface-red-7",
-	Closed: "bg-surface-gray-6",
-	"Asked if still needed": "bg-surface-gray-6",
-	"Confirmed still needed": "bg-surface-gray-6",
-};
-
 const DOTS: Record<TimelineStep["state"], string> = {
 	done: "bg-surface-green-7",
 	current: "bg-surface-blue-6",
@@ -37,6 +26,52 @@ const DOTS: Record<TimelineStep["state"], string> = {
 	sent_back: "bg-surface-amber-6",
 	rejected: "bg-surface-red-7",
 };
+
+const EVENT_ICONS: Record<HistoryEntry["event"], string> = {
+	Requested: "lucide-send",
+	Reopened: "lucide-rotate-ccw",
+	"Sent back": "lucide-undo-2",
+	Approved: "lucide-check",
+	Rejected: "lucide-x",
+	Opened: "lucide-globe",
+	Closed: "lucide-archive",
+	"Asked if still needed": "lucide-bell",
+	"Confirmed still needed": "lucide-check-check",
+};
+
+const EVENT_TONES: Record<HistoryEntry["event"], string> = {
+	Requested: "bg-surface-blue-2 text-ink-blue-6",
+	Reopened: "bg-surface-blue-2 text-ink-blue-6",
+	"Sent back": "bg-surface-amber-2 text-ink-amber-6",
+	Approved: "bg-surface-green-2 text-ink-green-6",
+	Opened: "bg-surface-green-2 text-ink-green-6",
+	Rejected: "bg-surface-red-2 text-ink-red-6",
+	Closed: "bg-surface-gray-2 text-ink-gray-6",
+	"Asked if still needed": "bg-surface-gray-2 text-ink-gray-6",
+	"Confirmed still needed": "bg-surface-gray-2 text-ink-gray-6",
+};
+
+function dayLabel(value: string): string {
+	const days = daysAgo(value);
+	if (days === 0) return "Today";
+	if (days === 1) return "Yesterday";
+	return shortDate(value);
+}
+
+const historyDays = computed(() => {
+	const groups: { label: string; entries: HistoryEntry[] }[] = [];
+	for (const entry of history.value) {
+		const label = dayLabel(entry.at);
+		const last = groups.at(-1);
+		if (last?.label === label) last.entries.push(entry);
+		else groups.push({ label, entries: [entry] });
+	}
+	return groups;
+});
+
+function time(value: string): string {
+	return timeLabel(parseDate(value).toTimeString().slice(0, 5));
+}
 
 function byline(step: TimelineStep | HistoryEntry): string {
 	return [step.person?.full_name, step.at ? relativeTime(step.at) : null]
@@ -126,30 +161,65 @@ function byline(step: TimelineStep | HistoryEntry): string {
 		<Dialog.Description class="-mt-2 text-p-base text-ink-gray-6">
 			Every approval event on this job, newest first.
 		</Dialog.Description>
-		<ul class="flex max-h-[60vh] flex-col gap-3 overflow-y-auto" aria-label="Approval history">
-			<li v-for="entry in history" :key="entry.name" class="flex gap-3">
-				<span
-					class="mt-1.5 size-2 shrink-0 rounded-full"
-					:class="EVENT_DOTS[entry.event] ?? 'bg-surface-gray-6'"
-					aria-hidden="true"
-				/>
-				<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-					<p class="text-base text-ink-gray-9">
-						{{ entry.title }}
-						<span class="text-sm text-ink-gray-6">· {{ byline(entry) }}</span>
-					</p>
-					<p v-if="entry.note" class="text-p-sm text-ink-gray-8">
-						{{ QUOTED.includes(entry.event) ? `“${entry.note}”` : entry.note }}
-					</p>
-					<p
-						v-for="line in entry.changes?.split('\n') ?? []"
-						:key="line"
-						class="text-p-sm text-ink-gray-6"
-					>
-						{{ line }}
-					</p>
+		<div class="-mx-1 mt-2 h-[28rem] overflow-y-auto px-1" aria-label="Approval history">
+			<section v-for="day in historyDays" :key="day.label" class="flex flex-col gap-3 pb-4">
+				<div class="flex items-center gap-3 text-xs text-ink-gray-5">
+					<span>{{ day.label }}</span>
+					<span class="h-px flex-1 bg-surface-gray-3" />
 				</div>
-			</li>
-		</ul>
+				<ol class="flex flex-col">
+					<li
+						v-for="(entry, index) in day.entries"
+						:key="entry.name"
+						class="relative flex gap-3 pb-4"
+					>
+						<span
+							v-if="index < day.entries.length - 1"
+							class="absolute bottom-0 left-3 top-7 w-px bg-surface-gray-3"
+							aria-hidden="true"
+						/>
+						<span
+							class="flex size-6 shrink-0 items-center justify-center rounded-full"
+							:class="
+								EVENT_TONES[entry.event] ?? 'bg-surface-gray-2 text-ink-gray-6'
+							"
+							aria-hidden="true"
+						>
+							<span
+								:class="EVENT_ICONS[entry.event] ?? 'lucide-circle'"
+								class="size-3.5"
+							/>
+						</span>
+						<div class="flex min-w-0 flex-1 flex-col gap-1">
+							<p class="text-base font-medium text-ink-gray-9">{{ entry.title }}</p>
+							<p class="flex flex-wrap items-center gap-1.5 text-sm text-ink-gray-6">
+								<template v-if="entry.person">
+									<UserAvatar
+										:label="entry.person.full_name"
+										:image="entry.person.image"
+										size="xs"
+									/>
+									<span class="text-ink-gray-8">{{
+										entry.person.full_name
+									}}</span>
+									<span>·</span>
+								</template>
+								<span>{{ time(entry.at) }}</span>
+							</p>
+							<p v-if="entry.note" class="text-p-sm text-ink-gray-8">
+								{{ QUOTED.includes(entry.event) ? `“${entry.note}”` : entry.note }}
+							</p>
+							<p
+								v-for="line in entry.changes?.split('\n') ?? []"
+								:key="line"
+								class="text-p-sm text-ink-gray-6"
+							>
+								{{ line }}
+							</p>
+						</div>
+					</li>
+				</ol>
+			</section>
+		</div>
 	</Dialog>
 </template>
