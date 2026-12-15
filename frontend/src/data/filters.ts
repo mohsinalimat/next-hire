@@ -29,6 +29,8 @@ export type FilterField = {
   options?: FilterOption[];
   /** The doctype a "link" field searches. */
   doctype?: string;
+  /** A "link" field's label for its value, such as a job's title for its name. */
+  valueLabel?: (value: string) => string | undefined;
   loading?: boolean;
   placeholder?: string;
   /** The field can be added once, for example search or job. */

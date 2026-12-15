@@ -131,7 +131,7 @@ def _offer_paperwork(offer: dict) -> dict:
 		"select_terms": select_terms,
 		"terms": get_terms_and_conditions(select_terms, offer) if select_terms else None,
 		"letter_head": letter_head or None,
-		"select_print_heading": (last and last.select_print_heading) or None,
+		"select_print_heading": (last and last.get("select_print_heading")) or None,
 	}
 
 
@@ -142,10 +142,13 @@ def _last_offer(company: str | None, designation: str | None = None) -> frappe._
 	filters = {"docstatus": 1, "company": company}
 	if designation:
 		filters["designation"] = designation
+	fields = ["name", "job_offer_term_template", "select_terms", "letter_head"]
+	if frappe.get_meta(JOB_OFFER).has_field("select_print_heading"):
+		fields.append("select_print_heading")
 	rows = frappe.get_list(
 		JOB_OFFER,
 		filters=filters,
-		fields=["name", "job_offer_term_template", "select_terms", "letter_head", "select_print_heading"],
+		fields=fields,
 		order_by="offer_date desc, creation desc",
 		limit=1,
 	)

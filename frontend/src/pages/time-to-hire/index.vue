@@ -15,10 +15,10 @@ import { jobRoute } from "../../data/jobs";
 import { plural } from "../../data/format";
 import {
 	ANALYTICS_API,
-	downloadCsv,
 	useAnalyticsFilters,
 	type TimeToHireAnalytics,
 } from "../../data/analytics";
+import { downloadCsv } from "../../data/csv";
 
 // The Analytics board "Time to hire": how long it takes to go from application to hire.
 // `analytics.get_time_to_hire`.

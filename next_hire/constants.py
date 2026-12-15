@@ -56,6 +56,8 @@ CONTACT = "Contact"
 # A system note on a document's timeline.
 COMMENT_INFO = "Info"
 FILE = "File"
+# The File folder that holds the exports of the Candidates and Jobs lists.
+EXPORT_FOLDER = "Next Hire Exports"
 VERSION = "Version"
 EVENT = "Event"
 EVENT_PARTICIPANTS = "Event Participants"

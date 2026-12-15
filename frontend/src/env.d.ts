@@ -10,6 +10,7 @@ interface Window {
   can_delete?: string[];
   can_submit?: string[];
   can_cancel?: string[];
+  can_export?: string[];
   time_zone?: string;
   hr_staff?: boolean;
   frappe_appointment?: boolean;

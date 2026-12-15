@@ -66,6 +66,10 @@ export function canCancel(doctype: DocTypeName): boolean {
   return window.can_cancel?.includes(doctype) ?? false;
 }
 
+export function canExport(doctype: DocTypeName): boolean {
+  return window.can_export?.includes(doctype) ?? false;
+}
+
 /** True when the user can read every doctype, like an API that checks each one. */
 export function canReadAll(...doctypes: DocTypeName[]): boolean {
   return doctypes.every(canRead);

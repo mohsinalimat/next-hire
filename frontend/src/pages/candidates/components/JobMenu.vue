@@ -31,8 +31,10 @@ watch(
 	{ immediate: true }
 );
 
+const showsScopes = computed(() => props.all && !search.value);
+
 const items = computed(() => [
-	...(search.value || !props.all
+	...(!showsScopes.value
 		? []
 		: [
 				{ label: "All open jobs", value: OPEN_JOBS },
@@ -42,7 +44,8 @@ const items = computed(() => [
 ]);
 
 const value = computed({
-	get: () => job.value || (scope.value === "all" ? ALL_JOBS : OPEN_JOBS),
+	get: () =>
+		job.value || (!showsScopes.value ? null : scope.value === "all" ? ALL_JOBS : OPEN_JOBS),
 	set: (next: string | number | null | undefined) => {
 		const picked = next && next !== OPEN_JOBS && next !== ALL_JOBS ? String(next) : "";
 		job.value = picked;
@@ -60,10 +63,10 @@ const value = computed({
 		:loading="options.pending || (options.fetching && Boolean(search))"
 		trigger="button"
 		:placeholder="props.all ? (scope === 'all' ? 'All jobs' : 'All open jobs') : 'Pick a job'"
-		empty-text="No open job matches"
+		empty-text="No job matches"
 		class="w-40"
 		aria-label="Job"
-		@update:open="(open: boolean) => open && (query = '')"
+		@update:open="query = ''"
 	>
 		<template #prefix>
 			<span class="lucide-briefcase size-3.5 text-ink-gray-5" aria-hidden="true" />

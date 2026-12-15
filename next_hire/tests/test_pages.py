@@ -290,6 +290,16 @@ class TestPageHelpers(IntegrationTestCase):
 			len(candidates.get_job_options(limit=10_000)["jobs"]), candidates.MAX_JOB_OPTIONS
 		)
 
+	def test_job_options_list_closed_jobs_after_open_ones(self):
+		# Rows only, without the Job Opening hooks: the menu reads name, title and status.
+		for name, status in (("nh-options-closed", "Closed"), ("nh-options-open", "Open")):
+			job = frappe.new_doc(JOB_OPENING, name=name, job_title=f"NH Options {status}", status=status)
+			job.posted_on = datetime(2026, 1, 2 if status == "Closed" else 1)
+			job.db_insert()
+		names = [row["name"] for row in candidates.get_job_options(search="NH Options")["jobs"]]
+		# The closed job was posted later, yet comes after the open one.
+		self.assertEqual(names, ["nh-options-open", "nh-options-closed"])
+
 
 class TestSettingsHelpers(IntegrationTestCase):
 	def test_new_window_skips_the_weekend(self):

@@ -12,6 +12,7 @@ import {
 	type Candidates,
 } from "../../data/candidates";
 import { usePagedCall } from "../../data/paged";
+import { jobRoute } from "../../data/jobs";
 import { DocType } from "../../constants";
 import { relativeTime } from "../../data/format";
 import { statusTheme } from "../../data/status";
@@ -178,17 +179,20 @@ function onDrop(event: DragEvent) {
 				<span v-if="row.stage" class="flex min-w-0 flex-wrap items-center gap-1.5">
 					<StageBadge :stage="row.stage" :kind="row.stage_kind" />
 				</span>
-				<Badge
-					v-if="showJob && row.job_title"
-					theme="gray"
-					class="max-w-full self-start"
+				<RouterLink
+					v-if="showJob && row.job_opening && row.job_title"
+					:to="jobRoute(row.job_opening)"
+					class="relative max-w-full self-start hover:underline"
 					:title="row.job_title"
+					draggable="false"
 				>
-					<template #prefix>
-						<span class="lucide-briefcase size-3" aria-hidden="true" />
-					</template>
-					<span class="truncate">{{ row.job_title }}</span>
-				</Badge>
+					<Badge theme="gray" class="max-w-full">
+						<template #prefix>
+							<span class="lucide-briefcase size-3" aria-hidden="true" />
+						</template>
+						<span class="truncate">{{ row.job_title }}</span>
+					</Badge>
+				</RouterLink>
 				<span v-if="row.next_step || row.overdue_days" class="text-sm"
 					><NextStep :step="row.next_step" :overdue-days="row.overdue_days"
 				/></span>

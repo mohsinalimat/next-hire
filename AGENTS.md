@@ -59,7 +59,7 @@ ruff check next_hire
 ruff format next_hire
 ```
 
-Pre-commit is wired up (`.pre-commit-config.yaml`): ruff, eslint, prettier, pyupgrade. Install once with `pre-commit install`.
+Pre-commit is wired up (`.pre-commit-config.yaml`): file checks, ruff, prettier and eslint. Install once with `pre-commit install`.
 
 ## 3. Skills available in this repo
 
