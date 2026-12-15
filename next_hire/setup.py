@@ -15,6 +15,7 @@ from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import getdate
 
 from next_hire.constants import (
+	APPROVAL_LOG_FIELD,
 	DESIGNATION_SKILL,
 	EVENT,
 	EVENT_PARTICIPANTS,
@@ -42,14 +43,7 @@ PRIVATE_JOB_FIELDS = (
 	"custom_nh_stages",
 	"custom_nh_reminder_email_template",
 	HIRING_MANAGERS_FIELD,
-	"custom_nh_decided_by",
-	"custom_nh_decided_on",
-	"custom_nh_decision_note",
-	"custom_nh_submitted_by",
-	"custom_nh_submitted_on",
-	"custom_nh_submitted_reason",
-	"custom_nh_review_reminded_on",
-	"custom_nh_review_confirmed_on",
+	APPROVAL_LOG_FIELD,
 )
 # Roles that get level 1 on Job Opening, and whether they may write it.
 JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True, "Interviewer": False}

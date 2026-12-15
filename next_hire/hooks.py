@@ -173,7 +173,11 @@ doc_events = {
 		"before_insert": ["next_hire.pipeline.plain_job_title", "next_hire.job_approval.start_as_draft"],
 		"validate": ["next_hire.pipeline.validate_job_opening", "next_hire.job_approval.validate_job"],
 		"before_update_after_submit": "next_hire.pipeline.validate_job_opening",
-		"on_update": ["next_hire.resume.on_job_update", "next_hire.job_approval.notify_on_update"],
+		"on_update": [
+			"next_hire.resume.on_job_update",
+			"next_hire.job_approval.save_log",
+			"next_hire.job_approval.notify_on_update",
+		],
 		"on_update_after_submit": "next_hire.resume.on_job_update",
 	},
 	"Job Applicant": {

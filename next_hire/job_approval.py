@@ -1,16 +1,21 @@
 """Job approval (Next Hire Settings `job_approval`).
 
 A new or reopened job is saved as Draft. A user with the stock HR Manager role (`HR_MANAGER`)
-who did not ask for the approval (`custom_nh_submitted_by`: who created, reopened or changed
-the job) approves it (Approved), sends it back with a note (it stays Draft) or rejects it with
-a note (Closed). An approver then opens it: Open means live and taking candidates. A job is
+who did not ask for the approval approves it (Approved), sends it back with a note (it stays
+Draft) or rejects it with a note (Closed); with `job_self_approval` on, whoever asked may
+approve it too. An approver then opens it: Open means live and taking candidates. A job is
 approved and opened only inside a submitted Staffing Plan (`blockers`). On an Approved or Open
 job only an approver changes the seats or the pay (GUARDED_FIELDS), and the change sends the
-job back to Draft for another approver. Each decision is stored on the job
-(`custom_nh_decided_by`, `_on`, `custom_nh_decision_note`), added to its timeline as a Workflow
-comment, and sent as an in-app notification. Two daily reminders, each with its own switch:
-approvers about a job waiting for approval, and whether an open job is still needed. With the
-setting off, a job opens when it is created, as before.
+job back to Draft for approval.
+
+Every approval event is a row of the job's `custom_nh_approval_log` table (Job Approval Log):
+requested, sent back, approved, rejected, opened, closed, reopened, asked if still needed and
+confirmed still needed, with who, when and the note. The table is the job's audit trail and
+its approval state: who asked and when (the latest Requested or Reopened row starts a round),
+the round's decision, and the still-needed dates all come from it (`_state`). Decisions are
+also added to the job's timeline as Workflow comments and sent as in-app notifications. Two
+daily reminders, each with its own switch: approvers about a job waiting for approval, and
+whether an open job is still needed. With the setting off, a job opens when it is created.
 """
 
 from datetime import date
@@ -18,15 +23,18 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
+from frappe.model.document import Document
 from frappe.utils import add_days, add_months, cint, flt, get_fullname, get_url, getdate, now_datetime, today
 
 from next_hire.constants import (
 	APP_NAME,
+	APPROVAL_LOG_FIELD,
 	COMMENT,
 	HAS_ROLE,
 	HR_MANAGER,
 	JOB_APPLICANT,
 	JOB_APPLICANT_HIRED,
+	JOB_APPROVAL_LOG,
 	JOB_OPENING,
 	JOB_OPENING_APPROVED,
 	JOB_OPENING_CLOSED,
@@ -79,8 +87,20 @@ MOVES = {
 	(JOB_OPENING_OPEN, JOB_OPENING_CLOSED): "any",
 	(JOB_OPENING_CLOSED, JOB_OPENING_DRAFT): "any",
 }
-# Decisions shown on the job, newest first.
-HISTORY_ROWS = 10
+EVENT_REQUESTED = "Requested"
+EVENT_SENT_BACK = "Sent back"
+EVENT_APPROVED = "Approved"
+EVENT_REJECTED = "Rejected"
+EVENT_OPENED = "Opened"
+EVENT_CLOSED = "Closed"
+EVENT_REOPENED = "Reopened"
+EVENT_REMINDED = "Asked if still needed"
+EVENT_STILL_NEEDED = "Confirmed still needed"
+# The events that start an approval round, and the decisions that end one.
+ROUND_STARTS = (EVENT_REQUESTED, EVENT_REOPENED)
+DECISION_EVENTS = (EVENT_SENT_BACK, EVENT_APPROVED, EVENT_REJECTED)
+# The audit trail shown on the job, newest first.
+MAX_HISTORY = 200
 # Amendments followed between a cancelled Staffing Plan and the one that replaced it.
 MAX_AMENDMENTS = 20
 
@@ -105,7 +125,7 @@ def is_approver(user: str | None = None) -> bool:
 
 def asked_by(doc) -> str | None:
 	"""Who asked for the job's approval: who created, reopened or changed it."""
-	return doc.get("custom_nh_submitted_by") or doc.get("owner")
+	return _state(doc).asked_by
 
 
 def self_approval() -> bool:
@@ -116,11 +136,71 @@ def self_approval() -> bool:
 	return bool(cint(get_settings().job_self_approval))
 
 
-def can_decide(doc, user: str | None = None) -> bool:
+def can_decide(doc, user: str | None = None, state=None) -> bool:
 	"""An approver who did not ask for the approval, or any approver with self-approval on.
 	Administrator may decide on any job."""
 	user = user or frappe.session.user
-	return is_approver(user) and (user == ADMINISTRATOR or self_approval() or user != asked_by(doc))
+	asker = (state or _state(doc)).asked_by
+	return is_approver(user) and (user == ADMINISTRATOR or self_approval() or user != asker)
+
+
+def log_rows(job) -> list:
+	"""The job's approval events, oldest first: the rows of a loaded job, else read by name."""
+	if isinstance(job, Document):
+		return list(job.get(APPROVAL_LOG_FIELD) or [])
+	return _rows_by_job([job.get("name")]).get(job.get("name"), [])
+
+
+def _rows_by_job(jobs: list[str], events: tuple[str, ...] | None = None) -> dict[str, list]:
+	"""The approval events of many jobs in one query, oldest first, by job."""
+	if not jobs:
+		return {}
+	filters = {"parent": ["in", jobs], "parenttype": JOB_OPENING, "parentfield": APPROVAL_LOG_FIELD}
+	if events:
+		filters["event"] = ["in", events]
+	rows = {}
+	for row in frappe.get_all(
+		JOB_APPROVAL_LOG,
+		filters=filters,
+		fields=["name", "parent", "idx", "event", "changed_by", "changed_on", "note", "changes"],
+		order_by="idx asc",
+	):
+		rows.setdefault(row.parent, []).append(row)
+	return rows
+
+
+def _state(job, rows: list | None = None) -> frappe._dict:
+	"""The approval state read from the audit trail: who asked and when and why (the latest
+	Requested or Reopened row), the round's decision, the send-back answered by this round,
+	whether the job was rejected (and not opened or reopened since), and the still-needed
+	reminder's dates."""
+	rows = log_rows(job) if rows is None else rows
+	start = decision = previous = outcome = reminded = confirmed = None
+	for row in rows:
+		if row.event in ROUND_STARTS:
+			previous, start, decision = decision, row, None
+		elif row.event in DECISION_EVENTS:
+			decision = row
+		if row.event in (*ROUND_STARTS, *DECISION_EVENTS, EVENT_OPENED):
+			outcome = row
+		if row.event == EVENT_REMINDED:
+			reminded = row.changed_on
+		elif row.event == EVENT_STILL_NEEDED:
+			confirmed = row.changed_on
+	asker = start.changed_by if start else job.get("owner")
+	return frappe._dict(
+		asked_by=asker,
+		asked_on=start.changed_on if start else None,
+		reason=start.note if start else None,
+		decision=decision,
+		self_approved=bool(decision and decision.event == EVENT_APPROVED and decision.changed_by == asker),
+		previous_send_back=previous
+		if not decision and previous and previous.event == EVENT_SENT_BACK
+		else None,
+		rejected=bool(outcome and outcome.event == EVENT_REJECTED),
+		reminded_on=reminded,
+		confirmed_on=confirmed,
+	)
 
 
 def _skipped() -> bool:
@@ -131,7 +211,7 @@ def start_as_draft(doc, method=None) -> None:
 	"""Job Opening `before_insert`: a new job waits for approval. A job made Closed stays so."""
 	if enabled() and not _skipped() and doc.status != JOB_OPENING_CLOSED:
 		doc.status = JOB_OPENING_DRAFT
-		_mark_asked(doc, _("Created the job"))
+		_log(doc, EVENT_REQUESTED, _("Created the job"))
 
 
 def validate_job(doc, method=None) -> None:
@@ -154,17 +234,29 @@ def validate_job(doc, method=None) -> None:
 			)
 		# A change to the seats or pay needs another approver's approval.
 		doc.status = JOB_OPENING_DRAFT
-		_clear_decision(doc)
-		_mark_asked(doc, _("Changed {0}").format(", ".join(changed)))
 		doc.flags.job_reapproval = changed
+		_log(doc, EVENT_REQUESTED, _("Changed {0}").format(", ".join(changed)), _change_lines(doc, before))
 		return
 	if old != doc.status:
 		_check_move(doc, old, doc.status)
 		if old == JOB_OPENING_CLOSED:
-			# A reopened job starts a new approval and a new opening.
-			_clear_decision(doc)
-			_mark_asked(doc, _("Reopened the job"))
+			# A reopened job starts a new approval round and a new opening.
 			doc.custom_nh_opened_on = None
+			_log(doc, EVENT_REOPENED, _("Reopened the job"))
+		elif not doc.flags.job_decision:
+			_log_move(doc, doc.status)
+
+
+def _log_move(doc, new: str) -> None:
+	"""The audit trail of a status change made outside `decide` (the Job page's actions, Desk)."""
+	event = {
+		JOB_OPENING_OPEN: EVENT_OPENED,
+		JOB_OPENING_CLOSED: EVENT_CLOSED,
+		JOB_OPENING_APPROVED: EVENT_APPROVED,
+		JOB_OPENING_DRAFT: EVENT_SENT_BACK,
+	}.get(new)
+	if event:
+		_log(doc, event)
 
 
 def _check_move(doc, old: str, new: str) -> None:
@@ -188,9 +280,6 @@ def _check_move(doc, old: str, new: str) -> None:
 		)
 	if new in LIVE:
 		_check_plan(doc)
-	if new == JOB_OPENING_APPROVED and not doc.flags.job_decision:
-		# Approved outside `decide` (Desk): still record who and when.
-		_record(doc, "")
 
 
 def _guarded_changes(doc, before) -> list[str]:
@@ -200,6 +289,81 @@ def _guarded_changes(doc, before) -> list[str]:
 		for field in GUARDED_FIELDS
 		if meta.has_field(field) and _changed(field, before.get(field), doc.get(field))
 	]
+
+
+def _change_lines(doc, before) -> str:
+	"""The guarded fields that changed, one per line: "Vacancies: 4 → 3"."""
+	meta = frappe.get_meta(JOB_OPENING)
+	lines = []
+	for field in GUARDED_FIELDS:
+		if meta.has_field(field) and _changed(field, before.get(field), doc.get(field)):
+			df = meta.get_field(field)
+			old, new = (
+				frappe.format_value(value, df, doc) or _("none")
+				for value in (before.get(field), doc.get(field))
+			)
+			lines.append(f"{_(df.label)}: {old} → {new}")
+	return "\n".join(lines)
+
+
+def _log(doc, event: str, note: str | None = None, changes: str | None = None) -> None:
+	"""Keep an approval event for `save_log` to write once the job is saved. Rows are written
+	after the save, not appended to the job: the table is on permission level 1, and Frappe
+	resets level-1 fields of a user who may not write them (an HR Recruiter closing a job),
+	which would drop the event."""
+	if doc.flags.approval_rows is None:
+		doc.flags.approval_rows = []
+	doc.flags.approval_rows.append(_row(event, note, changes))
+
+
+def save_log(doc, method=None) -> None:
+	"""Job Opening `on_update`: write the approval events of this save to its audit trail."""
+	rows, doc.flags.approval_rows = doc.flags.approval_rows or [], []
+	for row in rows:
+		written = _add_row(doc.name, **row)
+		# Kept on the job too: a later save of this same document keeps its whole table, so the
+		# row is not deleted as missing.
+		doc.append(APPROVAL_LOG_FIELD, written.as_dict())
+
+
+def _row(event: str, note: str | None = None, changes: str | None = None) -> dict:
+	return {
+		"event": event,
+		"changed_by": frappe.session.user,
+		"changed_on": now_datetime(),
+		"note": note or None,
+		"changes": changes or None,
+	}
+
+
+def _add_row(job: str, event: str, note: str | None = None, changes: str | None = None, **row):
+	"""Write an approval event to a job's audit trail without saving the job, and return it."""
+	last = frappe.get_all(
+		JOB_APPROVAL_LOG,
+		filters={"parent": job, "parenttype": JOB_OPENING, "parentfield": APPROVAL_LOG_FIELD},
+		fields=[{"MAX": "idx", "as": "idx"}],
+	)
+	doc = frappe.get_doc(
+		{
+			"doctype": JOB_APPROVAL_LOG,
+			"parent": job,
+			"parenttype": JOB_OPENING,
+			"parentfield": APPROVAL_LOG_FIELD,
+			"idx": cint(last[0].idx if last else 0) + 1,
+			**_row(event, note, changes),
+			**row,
+		}
+	)
+	doc.db_insert()
+	return doc
+
+
+def _add_event(job: str, event: str) -> None:
+	"""An approval event with no other change to the job (the still-needed reminder and its
+	confirmation). The job's Modified moves too, so a copy of the job loaded earlier (a Desk
+	form) is refused on save instead of saving its older table over the new row."""
+	_add_row(job, event)
+	frappe.db.set_value(JOB_OPENING, job, "modified", now_datetime(), update_modified=False)
 
 
 def _changed(field: str, old, new) -> bool:
@@ -233,14 +397,18 @@ def decide(doc, decision: str, note: str | None = None) -> None:
 			_("Only users with the {0} role can approve, send back or reject a job.").format(approver_role()),
 			frappe.PermissionError,
 		)
-	self_approved = decision == "approve" and frappe.session.user == asked_by(doc)
+	asker = asked_by(doc)
+	self_approved = decision == "approve" and frappe.session.user == asker
 	doc.status = DECISIONS[decision]
-	_record(doc, note)
 	doc.flags.job_decision = decision
+	event = {"approve": EVENT_APPROVED, "send_back": EVENT_SENT_BACK, "reject": EVENT_REJECTED}
+	_log(doc, event[decision], note)
 	doc.save()
+	# The flag marks this save only; a later save of the same document logs its own moves.
+	doc.flags.job_decision = None
 	doc.add_comment(WORKFLOW_COMMENT, _comment(decision, note, self_approved))
 	_notify(
-		[asked_by(doc)],
+		[asker],
 		doc,
 		{
 			"approve": _("{sender} approved the job {job}"),
@@ -255,10 +423,10 @@ def ask_again(doc) -> None:
 	"""After a send back: clear the decision and ask the approvers again."""
 	if not enabled():
 		frappe.throw(_("Job approval is off in Next Hire Settings."))
-	if doc.status != JOB_OPENING_DRAFT or not doc.custom_nh_decided_on:
+	decision = _state(doc).decision
+	if doc.status != JOB_OPENING_DRAFT or not decision or decision.event != EVENT_SENT_BACK:
 		frappe.throw(_("Only a job that was sent back can be sent for approval again."))
-	_clear_decision(doc)
-	_mark_asked(doc, _("Made the changes and sent it again"))
+	_log(doc, EVENT_REQUESTED, _("Made the changes and sent it again"))
 	doc.save()
 	doc.add_comment(WORKFLOW_COMMENT, _("Asked for approval again"))
 	_notify_approvers(doc)
@@ -273,27 +441,8 @@ def confirm_still_needed(doc) -> None:
 		)
 	if doc.status != JOB_OPENING_OPEN:
 		frappe.throw(_("Only an open job can be confirmed as still needed."))
-	frappe.db.set_value(JOB_OPENING, doc.name, "custom_nh_review_confirmed_on", today())
+	_add_event(doc.name, EVENT_STILL_NEEDED)
 	doc.add_comment(WORKFLOW_COMMENT, _("Confirmed still needed"))
-
-
-def _mark_asked(doc, reason: str) -> None:
-	"""A new approval round: who asked, when and why."""
-	doc.custom_nh_submitted_by = frappe.session.user
-	doc.custom_nh_submitted_on = now_datetime()
-	doc.custom_nh_submitted_reason = reason
-
-
-def _clear_decision(doc) -> None:
-	doc.custom_nh_decided_by = None
-	doc.custom_nh_decided_on = None
-	doc.custom_nh_decision_note = None
-
-
-def _record(doc, note: str) -> None:
-	doc.custom_nh_decided_by = frappe.session.user
-	doc.custom_nh_decided_on = now_datetime()
-	doc.custom_nh_decision_note = note or None
 
 
 def _comment(decision: str, note: str, self_approved: bool = False) -> str:
@@ -380,15 +529,21 @@ def send_approval_reminders() -> None:
 	after = max(cint(settings.job_approval_reminder_days), 1)
 	current = getdate(today())
 	approvers = approver_emails()
-	for job in frappe.get_all(
+	jobs = frappe.get_all(
 		JOB_OPENING,
-		filters={"status": JOB_OPENING_DRAFT, "custom_nh_decided_on": ["is", "not set"]},
-		fields=["name", "job_title", "company", "owner", "custom_nh_submitted_on"],
-	):
+		filters={"status": JOB_OPENING_DRAFT},
+		fields=["name", "job_title", "company", "owner", "creation"],
+	)
+	rows = _rows_by_job([job.name for job in jobs])
+	for job in jobs:
+		state = _state(job, rows.get(job.name, []))
+		if state.decision:
+			# Sent back: whoever asked acts next, not the approvers.
+			continue
 		holidays = _holidays(job.company)
 		if not _is_working_day(current, holidays):
 			continue
-		since = getdate(job.custom_nh_submitted_on or frappe.db.get_value(JOB_OPENING, job.name, "creation"))
+		since = getdate(state.asked_on or job.creation)
 		waited = _working_days(since, current, holidays)
 		if waited >= after:
 			_notify(
@@ -409,33 +564,26 @@ def send_review_reminders() -> None:
 	months = max(cint(settings.job_review_months), 1)
 	current = getdate(today())
 	approvers = approver_emails()
-	for job in frappe.get_all(
+	jobs = frappe.get_all(
 		JOB_OPENING,
 		filters={"status": JOB_OPENING_OPEN},
-		fields=[
-			"name",
-			"job_title",
-			"posted_on",
-			"creation",
-			"custom_nh_opened_on",
-			"custom_nh_review_reminded_on",
-			"custom_nh_review_confirmed_on",
-		],
-	):
+		fields=["name", "job_title", "posted_on", "creation", "custom_nh_opened_on"],
+	)
+	rows = _rows_by_job([job.name for job in jobs], (EVENT_REMINDED, EVENT_STILL_NEEDED))
+	for job in jobs:
+		state = _state(job, rows.get(job.name, []))
 		since = max(
 			getdate(day)
 			for day in (
 				job.custom_nh_opened_on or job.posted_on or job.creation,
-				job.custom_nh_review_reminded_on,
-				job.custom_nh_review_confirmed_on,
+				state.reminded_on,
+				state.confirmed_on,
 			)
 			if day
 		)
 		if current < getdate(add_months(since, months)):
 			continue
-		frappe.db.set_value(
-			JOB_OPENING, job.name, "custom_nh_review_reminded_on", current, update_modified=False
-		)
+		_add_event(job.name, EVENT_REMINDED)
 		_notify(
 			approvers,
 			job,
@@ -444,15 +592,14 @@ def send_review_reminders() -> None:
 		)
 
 
-def review_due(job) -> bool:
-	"""The job was asked about and nobody has confirmed it since."""
-	reminded = job.get("custom_nh_review_reminded_on")
-	confirmed = job.get("custom_nh_review_confirmed_on")
+def review_due(status: str, state) -> bool:
+	"""The open job was asked about and nobody has confirmed it since."""
+	reminded, confirmed = state.reminded_on, state.confirmed_on
 	return bool(
 		cint(get_settings().job_review_reminder)
-		and job.get("status") == JOB_OPENING_OPEN
+		and status == JOB_OPENING_OPEN
 		and reminded
-		and (not confirmed or getdate(confirmed) < getdate(reminded))
+		and (not confirmed or confirmed < reminded)
 	)
 
 
@@ -580,52 +727,69 @@ def approval_info(job) -> dict | None:
 	review = bool(cint(get_settings().job_review_reminder))
 	if not enabled() and not review:
 		return None
-	values = frappe.db.get_value(
-		JOB_OPENING,
-		job.name,
-		[
-			"owner",
-			"custom_nh_submitted_by",
-			"custom_nh_submitted_on",
-			"custom_nh_review_reminded_on",
-			"custom_nh_review_confirmed_on",
-		],
-		as_dict=True,
-	)
-	history = frappe.get_all(
-		COMMENT,
-		filters={
-			"reference_doctype": JOB_OPENING,
-			"reference_name": job.name,
-			"comment_type": WORKFLOW_COMMENT,
-		},
-		fields=["content", "owner", "creation"],
-		order_by="creation desc",
-		limit=HISTORY_ROWS,
-	)
-	asker = asked_by(values)
-	people = user_info([job.custom_nh_decided_by, asker, *(row.owner for row in history)])
+	state = _state(job)
+	decision, previous = state.decision, state.previous_send_back
+	people = user_info([state.asked_by, decision and decision.changed_by, previous and previous.changed_by])
 	can_read_plan = frappe.has_permission(STAFFING_PLAN, "read")
 	return {
 		"enabled": enabled(),
 		"role": approver_role(),
 		"is_approver": is_approver(),
-		"can_decide": can_decide(values),
-		"is_creator": asker == frappe.session.user,
+		"can_decide": can_decide(job, state=state),
+		"is_creator": state.asked_by == frappe.session.user,
 		"self_approval": self_approval(),
-		"self_approved": bool(job.custom_nh_decided_by) and job.custom_nh_decided_by == asker,
-		"asked_by": people.get(asker),
-		"asked_on": values.custom_nh_submitted_on,
-		"decided_by": people.get(job.custom_nh_decided_by),
-		"decided_on": job.custom_nh_decided_on,
-		"note": job.custom_nh_decision_note,
+		"self_approved": state.self_approved,
+		# The send-back reason stays in view after the job is sent again, until the next decision.
+		"previous_send_back": {
+			"person": people.get(previous.changed_by),
+			"at": str(previous.changed_on),
+			"note": previous.note,
+		}
+		if previous and job.status == JOB_OPENING_DRAFT
+		else None,
+		# Closed by a rejection, not a normal close: it never went live after it.
+		"rejected": state.rejected and job.status == JOB_OPENING_CLOSED,
+		"asked_by": people.get(state.asked_by),
+		"asked_on": state.asked_on,
+		"decided_by": people.get(decision.changed_by) if decision else None,
+		"decided_on": decision.changed_on if decision else None,
+		"note": decision.note if decision else None,
 		"plan_check": _plan_state(job) if can_read_plan else None,
 		# Shown to everyone: they say why Approve or Open is not offered.
 		"blockers": blockers(job) if enabled() else [],
-		"review_due": review_due({**values, "status": job.status}),
-		"history": [{**row, "person": people.get(row.owner)} for row in history],
-		"edits": frappe.db.count(VERSION, {"ref_doctype": JOB_OPENING, "docname": job.name}),
+		"review_due": review_due(job.status, state),
 	}
+
+
+def history(job) -> list[dict]:
+	"""The job's audit trail, newest first: every approval event with who, when and the note.
+	An approval by whoever asked for it reads Self-approved."""
+	entries, asker = [], job.get("owner")
+	for row in log_rows(job):
+		if row.event in ROUND_STARTS:
+			asker = row.changed_by
+		title = (
+			_("Self-approved") if row.event == EVENT_APPROVED and row.changed_by == asker else _(row.event)
+		)
+		if row.event == EVENT_REMINDED:
+			# Sent by the daily reminder, not by a person.
+			title = _("Still-needed reminder sent to HR Managers")
+		entries.append((row, title))
+	entries = entries[::-1][:MAX_HISTORY]
+	people = user_info(row.changed_by for row, _title in entries)
+	return [
+		{
+			"name": row.name,
+			"event": row.event,
+			"title": title,
+			"note": row.note,
+			"changes": row.changes,
+			"by": None if row.event == EVENT_REMINDED else row.changed_by,
+			"person": None if row.event == EVENT_REMINDED else people.get(row.changed_by),
+			"at": str(row.changed_on),
+		}
+		for row, title in entries
+	]
 
 
 def _seats(job, plan: str, row) -> dict:
@@ -709,39 +873,38 @@ def timeline(doc) -> dict:
 	closed), each with who, when and a note, and who acts next. Earlier rounds are not
 	shown: the steps stay the same and show where the job is now. A job that never went
 	through approval shows created, opened and closed."""
-	changes = _status_changes(doc.name)
-	asked_on = doc.get("custom_nh_submitted_on")
-	if not asked_on:
-		steps, next_step = _steps_without_approval(doc, changes), None
+	state = _state(doc)
+	if not state.asked_on:
+		steps, next_step = _steps_without_approval(doc, _status_changes(doc.name)), None
 	else:
-		steps, next_step = _approval_steps(doc, changes, asked_on)
+		steps, next_step = _approval_steps(doc, state)
 	people = user_info(step.get("user") for step in steps)
 	for step in steps:
 		step["person"] = people.get(step.get("user"))
 		step["at"] = str(step["at"]) if step.get("at") else None
-	return {"steps": steps, "next": next_step}
+	return {"steps": steps, "next": next_step, "history": history(doc)}
 
 
-def _approval_steps(doc, changes: list[dict], asked_on) -> tuple[list[dict], str]:
-	asker = asked_by(doc)
+def _approval_steps(doc, state) -> tuple[list[dict], str]:
+	asker = state.asked_by
 	asker_name = get_fullname(asker) if asker else _("the person who asked")
-	since = [change for change in changes if change["at"] >= asked_on]
-	opened = next((c for c in reversed(since) if c["to"] == JOB_OPENING_OPEN), None)
-	closed = next((c for c in reversed(since) if c["to"] == JOB_OPENING_CLOSED), None)
-	decided = doc.custom_nh_decided_on and doc.custom_nh_decided_on >= asked_on
-	decision = {
-		"user": doc.custom_nh_decided_by,
-		"at": doc.custom_nh_decided_on,
-		"note": doc.custom_nh_decision_note,
-	}
+	since = [row for row in log_rows(doc) if row.changed_on >= state.asked_on]
+	opened = next((row for row in reversed(since) if row.event == EVENT_OPENED), None)
+	closed = next((row for row in reversed(since) if row.event in (EVENT_CLOSED, EVENT_REJECTED)), None)
+	decided = bool(state.decision)
+	decision = (
+		{"user": state.decision.changed_by, "at": state.decision.changed_on, "note": state.decision.note}
+		if decided
+		else {}
+	)
 	steps = [
 		{
 			"key": "asked",
 			"title": _("Sent for approval"),
 			"state": DONE,
 			"user": asker,
-			"at": asked_on,
-			"note": doc.get("custom_nh_submitted_reason"),
+			"at": state.asked_on,
+			"note": state.reason,
 		}
 	]
 	live = {"key": "live", "title": _("Live"), "state": UPCOMING}
@@ -771,12 +934,14 @@ def _approval_steps(doc, changes: list[dict], asked_on) -> tuple[list[dict], str
 	if doc.status == JOB_OPENING_CLOSED and not opened:
 		steps.append({"key": "decision", "title": _("Rejected"), "state": REJECTED, **decision})
 		return steps, _("Rejected. Reopen it to ask for approval again")
-	approved = _("Self-approved") if decided and doc.custom_nh_decided_by == asker else _("Approved")
-	steps.append({"key": "decision", "title": approved, "state": DONE, **(decision if decided else {})})
+	approved = _("Self-approved") if state.self_approved else _("Approved")
+	steps.append({"key": "decision", "title": approved, "state": DONE, **decision})
 	if doc.status == JOB_OPENING_APPROVED:
 		live.update(state=CURRENT, note=_("Waiting for an {0} to open it").format(_(approver_role())))
 		return [*steps, live], _("An {0} opens it").format(_(approver_role()))
-	live.update(state=DONE, title=_("Opened"), user=opened and opened["user"], at=opened and opened["at"])
+	live.update(
+		state=DONE, title=_("Opened"), user=opened and opened.changed_by, at=opened and opened.changed_on
+	)
 	steps.append(live)
 	if doc.status == JOB_OPENING_CLOSED:
 		steps.append(
@@ -784,8 +949,8 @@ def _approval_steps(doc, changes: list[dict], asked_on) -> tuple[list[dict], str
 				"key": "closed",
 				"title": _("Closed"),
 				"state": DONE,
-				"user": closed and closed["user"],
-				"at": closed and closed["at"],
+				"user": closed and closed.changed_by,
+				"at": closed and closed.changed_on,
 			}
 		)
 		return steps, _("Closed. Reopen it to ask for approval again")

@@ -62,76 +62,13 @@
 			"description": "When the job last opened: created, or set back to Open. Days open count from here."
 		},
 		{
-			"fieldname": "custom_nh_decided_by",
-			"fieldtype": "Link",
-			"label": "Decided By",
-			"options": "User",
+			"fieldname": "custom_nh_approval_log",
+			"fieldtype": "Table",
+			"label": "Approval Log",
+			"options": "Job Approval Log",
 			"insert_after": "custom_nh_opened_on",
 			"read_only": 1,
-			"no_copy": 1,
-			"description": "Job approval: who last approved, sent back or rejected the job."
-		},
-		{
-			"fieldname": "custom_nh_decided_on",
-			"fieldtype": "Datetime",
-			"label": "Decided On",
-			"insert_after": "custom_nh_decided_by",
-			"read_only": 1,
-			"no_copy": 1
-		},
-		{
-			"fieldname": "custom_nh_decision_note",
-			"fieldtype": "Small Text",
-			"label": "Decision Note",
-			"insert_after": "custom_nh_decided_on",
-			"read_only": 1,
-			"no_copy": 1,
-			"description": "The note of the last decision. Every decision is also a comment on the job."
-		},
-		{
-			"fieldname": "custom_nh_submitted_by",
-			"fieldtype": "Link",
-			"label": "Approval Asked By",
-			"options": "User",
-			"insert_after": "custom_nh_decision_note",
-			"read_only": 1,
-			"no_copy": 1,
-			"description": "Job approval: who created, reopened or changed the job and so asked for its approval. They cannot approve it."
-		},
-		{
-			"fieldname": "custom_nh_submitted_on",
-			"fieldtype": "Datetime",
-			"label": "Approval Asked On",
-			"insert_after": "custom_nh_submitted_by",
-			"read_only": 1,
-			"no_copy": 1,
-			"description": "The approval reminder counts working days from here."
-		},
-		{
-			"fieldname": "custom_nh_submitted_reason",
-			"fieldtype": "Small Text",
-			"label": "Approval Asked Because",
-			"insert_after": "custom_nh_submitted_on",
-			"read_only": 1,
-			"no_copy": 1,
-			"description": "Why the job's current approval round started: created, reopened, seats or pay changed, or sent again after changes."
-		},
-		{
-			"fieldname": "custom_nh_review_reminded_on",
-			"fieldtype": "Date",
-			"label": "Still Needed Asked On",
-			"insert_after": "custom_nh_submitted_reason",
-			"read_only": 1,
-			"no_copy": 1,
-			"description": "The last reminder to confirm that the open job is still needed."
-		},
-		{
-			"fieldname": "custom_nh_review_confirmed_on",
-			"fieldtype": "Date",
-			"label": "Still Needed Confirmed On",
-			"insert_after": "custom_nh_review_reminded_on",
-			"read_only": 1,
-			"no_copy": 1
+			"description": "Job approval: every request, decision and opening of the job, with who, when and the note. Its audit trail."
 		},
 		{
 			"fieldname": "custom_nh_hiring_managers",

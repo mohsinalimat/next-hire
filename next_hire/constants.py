@@ -89,6 +89,8 @@ JOB_HIRING_MANAGER = "Job Hiring Manager"
 HIRING_MANAGERS_FIELD = "custom_nh_hiring_managers"
 APPLICATION_FORM_FIELD = "Application Form Field"
 STAGE_LOG = "Stage Log"
+JOB_APPROVAL_LOG = "Job Approval Log"
+APPROVAL_LOG_FIELD = "custom_nh_approval_log"
 STATUS_LOG = "Status Log"
 LIST_LAYOUT = "List Layout"
 # The list pages a List Layout can belong to, by the doctype each one lists.

@@ -10,6 +10,7 @@ from frappe.tests import IntegrationTestCase
 
 from next_hire import job_approval
 from next_hire.constants import (
+	APPROVAL_LOG_FIELD,
 	JOB_OPENING,
 	JOB_OPENING_APPROVED,
 	JOB_OPENING_CLOSED,
@@ -21,10 +22,23 @@ CREATOR = "creator@example.com"
 APPROVER = "approver@example.com"
 
 
-def _job(old: str, /, **values):
-	"""A job as a save would see it: status `old` before the save, `values` changed after."""
+def _row(event: str, by: str, at: datetime | None = None, note: str | None = None) -> dict:
+	"""One approval event of a job's audit trail."""
+	return {"event": event, "changed_by": by, "changed_on": at or datetime(2026, 12, 7, 10, 0), "note": note}
+
+
+def _events(job) -> list[tuple[str, str]]:
+	"""The approval events this save will write (`save_log`), as (event, who)."""
+	return [(row["event"], row["changed_by"]) for row in job.flags.approval_rows or []]
+
+
+def _job(old: str, /, rows: list[dict] = (), **values):
+	"""A job as a save would see it: status `old` before the save, with the audit trail `rows`,
+	and `values` changed after."""
 	job = frappe.new_doc(JOB_OPENING)
 	job.update({"name": "job-approval-test", "job_title": "Approval Test", "owner": CREATOR, "status": old})
+	for row in rows:
+		job.append(APPROVAL_LOG_FIELD, row)
 	job._doc_before_save = frappe.copy_doc(job)
 	job._doc_before_save.name = job.name
 	job.update(values)
@@ -57,11 +71,10 @@ class TestMoves(IntegrationTestCase):
 	def test_a_closed_job_reopens_as_draft_only(self):
 		with _as(APPROVER, True), self.assertRaises(frappe.ValidationError):
 			job_approval.validate_job(_job(JOB_OPENING_CLOSED, status=JOB_OPENING_OPEN))
-		job = _job(JOB_OPENING_CLOSED, status=JOB_OPENING_DRAFT, custom_nh_decided_by=APPROVER)
+		job = _job(JOB_OPENING_CLOSED, rows=[_row("Rejected", APPROVER)], status=JOB_OPENING_DRAFT)
 		with _as(CREATOR, False):
 			job_approval.validate_job(job)
-		self.assertIsNone(job.custom_nh_decided_by)
-		self.assertEqual(job.custom_nh_submitted_by, CREATOR)
+		self.assertEqual(_events(job), [(job_approval.EVENT_REOPENED, CREATOR)])
 		self.assertIsNone(job.custom_nh_opened_on)
 
 	def test_only_an_approver_who_did_not_create_the_job_approves_it(self):
@@ -72,15 +85,15 @@ class TestMoves(IntegrationTestCase):
 		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED)
 		with _as(APPROVER, True):
 			job_approval.validate_job(job)
-		self.assertEqual(job.custom_nh_decided_by, APPROVER)
+		self.assertEqual(_events(job)[-1], (job_approval.EVENT_APPROVED, APPROVER))
 
 	def test_who_asked_for_the_approval_cannot_give_it(self):
-		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED, custom_nh_submitted_by=APPROVER)
+		job = _job(JOB_OPENING_DRAFT, rows=[_row("Requested", APPROVER)], status=JOB_OPENING_APPROVED)
 		with _as(APPROVER, True), self.assertRaises(frappe.PermissionError):
 			job_approval.validate_job(job)
 		with _as(CREATOR, True):
 			job_approval.validate_job(
-				_job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED, custom_nh_submitted_by=APPROVER)
+				_job(JOB_OPENING_DRAFT, rows=[_row("Requested", APPROVER)], status=JOB_OPENING_APPROVED)
 			)
 
 	def test_a_job_outside_its_staffing_plan_is_not_approved_or_opened(self):
@@ -111,12 +124,13 @@ class TestGuardedFields(IntegrationTestCase):
 			job_approval.validate_job(_job(JOB_OPENING_OPEN, vacancies=3))
 
 	def test_a_seat_or_pay_change_needs_approval_again(self):
-		job = _job(JOB_OPENING_OPEN, vacancies=3, custom_nh_decided_by=CREATOR)
+		job = _job(
+			JOB_OPENING_OPEN, rows=[_row("Requested", CREATOR), _row("Approved", APPROVER)], vacancies=3
+		)
 		with _as(APPROVER, True):
 			job_approval.validate_job(job)
 		self.assertEqual(job.status, JOB_OPENING_DRAFT)
-		self.assertEqual(job.custom_nh_submitted_by, APPROVER)
-		self.assertIsNone(job.custom_nh_decided_by)
+		self.assertEqual(_events(job), [(job_approval.EVENT_REQUESTED, APPROVER)])
 		self.assertTrue(job.flags.job_reapproval)
 
 	def test_other_fields_stay_free(self):
@@ -203,10 +217,10 @@ class TestPlanBlockers(IntegrationTestCase):
 
 class TestSelfApproval(IntegrationTestCase):
 	def test_the_requester_approves_their_own_job_when_allowed(self):
-		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED, custom_nh_submitted_by=APPROVER)
+		job = _job(JOB_OPENING_DRAFT, rows=[_row("Requested", APPROVER)], status=JOB_OPENING_APPROVED)
 		with _as(APPROVER, True), patch.object(job_approval, "self_approval", return_value=True):
 			job_approval.validate_job(job)
-		self.assertEqual(job.custom_nh_decided_by, APPROVER)
+		self.assertEqual(_events(job), [(job_approval.EVENT_APPROVED, APPROVER)])
 
 	def test_a_user_without_the_role_still_cannot_approve(self):
 		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_APPROVED)
@@ -232,6 +246,125 @@ class TestSelfApproval(IntegrationTestCase):
 				self.assertEqual(job_approval.blockers(job), [])
 
 
+class TestAuditTrail(IntegrationTestCase):
+	def test_each_move_is_logged(self):
+		cases = (
+			(JOB_OPENING_APPROVED, JOB_OPENING_OPEN, job_approval.EVENT_OPENED),
+			(JOB_OPENING_OPEN, JOB_OPENING_CLOSED, job_approval.EVENT_CLOSED),
+			(JOB_OPENING_CLOSED, JOB_OPENING_DRAFT, job_approval.EVENT_REOPENED),
+			(JOB_OPENING_DRAFT, JOB_OPENING_APPROVED, job_approval.EVENT_APPROVED),
+		)
+		for old, new, event in cases:
+			job = _job(old, rows=[_row("Requested", CREATOR)], status=new)
+			with _as(APPROVER, True):
+				job_approval.validate_job(job)
+			self.assertEqual(_events(job), [(event, APPROVER)], f"{old} to {new}")
+
+	def test_a_decision_is_logged_once(self):
+		job = _job(JOB_OPENING_DRAFT, status=JOB_OPENING_CLOSED)
+		job.flags.job_decision = "reject"
+		with _as(APPROVER, True):
+			job_approval.validate_job(job)
+		self.assertEqual(_events(job), [])
+
+	def test_a_seat_change_is_logged_from_what_to_what(self):
+		job = _job(JOB_OPENING_OPEN, vacancies=3)
+		job._doc_before_save.vacancies = 4
+		with _as(APPROVER, True):
+			job_approval.validate_job(job)
+		[row] = job.flags.approval_rows
+		self.assertEqual(row["event"], job_approval.EVENT_REQUESTED)
+		self.assertIn("4 → 3", row["changes"])
+
+	def test_the_state_comes_from_the_rows(self):
+		rows = [
+			_row("Requested", CREATOR, datetime(2026, 12, 7, 10)),
+			_row("Sent back", APPROVER, datetime(2026, 12, 7, 11), "Lower the pay"),
+			_row("Requested", CREATOR, datetime(2026, 12, 7, 12)),
+		]
+		state = job_approval._state(_job(JOB_OPENING_DRAFT, rows=rows))
+		self.assertEqual((state.asked_by, state.decision), (CREATOR, None))
+		self.assertEqual(state.previous_send_back.note, "Lower the pay")
+		rejected = job_approval._state(_job(JOB_OPENING_CLOSED, rows=[*rows, _row("Rejected", APPROVER)]))
+		self.assertTrue(rejected.rejected)
+		self.assertIsNone(rejected.previous_send_back)
+
+	def test_the_history_is_newest_first_and_names_a_self_approval(self):
+		rows = [_row("Requested", APPROVER), _row("Approved", APPROVER), _row("Opened", APPROVER)]
+		history = job_approval.history(_job(JOB_OPENING_OPEN, rows=rows))
+		self.assertEqual([entry["title"] for entry in history], ["Opened", "Self-approved", "Requested"])
+
+	def test_a_row_is_added_without_saving_the_job(self):
+		job = frappe.db.get_value(JOB_OPENING, {}, ["name", "owner"], as_dict=True)
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		job_approval._add_row(job.name, job_approval.EVENT_REMINDED)
+		job_approval._add_row(job.name, job_approval.EVENT_STILL_NEEDED)
+		state = job_approval._state(job)
+		self.assertTrue(state.reminded_on and state.confirmed_on)
+		self.assertEqual(job_approval.history(job)[0]["event"], job_approval.EVENT_STILL_NEEDED)
+
+
+class TestSaveLog(IntegrationTestCase):
+	def test_the_events_of_a_save_are_written_to_the_jobs_table(self):
+		job = frappe.db.get_value(JOB_OPENING, {}, ["name", "owner"], as_dict=True)
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		doc = frappe.get_doc(JOB_OPENING, job.name)
+		job_approval._log(doc, job_approval.EVENT_CLOSED, "Filled")
+		job_approval.save_log(doc)
+		self.assertEqual(job_approval.history(job)[0]["note"], "Filled")
+		self.assertEqual(doc.flags.approval_rows, [])
+
+
+class TestRowsSurviveSaves(IntegrationTestCase):
+	def job(self):
+		name = frappe.db.get_value(JOB_OPENING, {"status": JOB_OPENING_OPEN}, "name")
+		if not name:
+			self.skipTest("No open Job Opening on this site")
+		return frappe.get_doc(JOB_OPENING, name)
+
+	def test_a_later_save_of_the_same_document_keeps_the_written_rows(self):
+		doc = self.job()
+		job_approval._log(doc, job_approval.EVENT_CLOSED, "First")
+		job_approval.save_log(doc)
+		doc.save(ignore_permissions=True)
+		self.assertEqual(job_approval.history(frappe._dict(name=doc.name))[0]["note"], "First")
+
+	def test_a_copy_loaded_before_a_reminder_cannot_save_over_it(self):
+		stale = self.job()
+		job_approval._add_event(stale.name, job_approval.EVENT_REMINDED)
+		with self.assertRaises(frappe.TimestampMismatchError):
+			stale.save(ignore_permissions=True)
+
+
+class TestActivity(IntegrationTestCase):
+	def test_the_activity_lists_approval_events_edits_and_the_creation(self):
+		from next_hire.api.jobs import get_job_activity
+
+		job = frappe.db.get_value(JOB_OPENING, {}, "name")
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		job_approval._add_row(job, job_approval.EVENT_STILL_NEEDED)
+		kinds = {item["kind"] for item in get_job_activity(job)["items"]}
+		self.assertTrue({"approval", "created"} <= kinds)
+		approvals = get_job_activity(job, kind="approval")["items"]
+		self.assertTrue(approvals and all(item["kind"] == "approval" for item in approvals))
+		with self.assertRaises(frappe.ValidationError):
+			get_job_activity(job, kind="anything")
+
+	def test_without_track_changes_only_approval_events_and_the_creation_show(self):
+		from next_hire.api.jobs import get_job_activity
+
+		job = frappe.db.get_value(JOB_OPENING, {}, "name")
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		with patch.object(frappe.get_meta(JOB_OPENING), "track_changes", 0):
+			activity = get_job_activity(job)
+		self.assertFalse(activity["tracks_changes"])
+		self.assertNotIn("change", {item["kind"] for item in activity["items"]})
+
+
 class TestReminders(IntegrationTestCase):
 	def test_working_days_skip_weekends_and_holidays(self):
 		friday, tuesday = date(2026, 12, 4), date(2026, 12, 8)
@@ -240,34 +373,26 @@ class TestReminders(IntegrationTestCase):
 
 	def test_a_review_is_due_until_someone_confirms_it(self):
 		with patch.object(job_approval, "get_settings", return_value=frappe._dict(job_review_reminder=1)):
-			job = {"status": JOB_OPENING_OPEN, "custom_nh_review_reminded_on": date(2026, 12, 1)}
-			self.assertTrue(job_approval.review_due(job))
-			self.assertFalse(
-				job_approval.review_due({**job, "custom_nh_review_confirmed_on": date(2026, 12, 2)})
-			)
-			self.assertFalse(job_approval.review_due({**job, "status": JOB_OPENING_CLOSED}))
+			asked = frappe._dict(reminded_on=datetime(2026, 12, 1), confirmed_on=None)
+			self.assertTrue(job_approval.review_due(JOB_OPENING_OPEN, asked))
+			confirmed = frappe._dict(reminded_on=datetime(2026, 12, 1), confirmed_on=datetime(2026, 12, 2))
+			self.assertFalse(job_approval.review_due(JOB_OPENING_OPEN, confirmed))
+			self.assertFalse(job_approval.review_due(JOB_OPENING_CLOSED, asked))
 
 
 class TestTimeline(IntegrationTestCase):
 	asked = datetime(2026, 12, 7, 10, 0)
+	decided = datetime(2026, 12, 7, 11, 0)
 
-	def steps(self, status, changes=(), **values):
+	def steps(self, status, *rows):
 		doc = frappe._dict(
-			{
-				"name": "job-approval-test",
-				"owner": CREATOR,
-				"creation": datetime(2026, 12, 7, 9, 0),
-				"status": status,
-				"custom_nh_submitted_by": CREATOR,
-				"custom_nh_submitted_on": self.asked,
-				"custom_nh_submitted_reason": "Created the job",
-				"custom_nh_decided_by": None,
-				"custom_nh_decided_on": None,
-				"custom_nh_decision_note": None,
-				**values,
-			}
+			name="job-approval-test", owner=CREATOR, creation=datetime(2026, 12, 7, 9, 0), status=status
 		)
-		with patch.object(job_approval, "_status_changes", return_value=list(changes)):
+		trail = [
+			frappe._dict(_row("Requested", CREATOR, self.asked, "Created the job")),
+			*map(frappe._dict, rows),
+		]
+		with patch.object(job_approval, "log_rows", return_value=trail):
 			result = job_approval.timeline(doc)
 		return [(step["key"], step["state"]) for step in result["steps"]], result["next"]
 
@@ -277,45 +402,22 @@ class TestTimeline(IntegrationTestCase):
 		self.assertIn("approves", next_step)
 
 	def test_a_sent_back_job_waits_on_who_asked(self):
-		steps, _ = self.steps(
-			JOB_OPENING_DRAFT,
-			custom_nh_decided_by=APPROVER,
-			custom_nh_decided_on=datetime(2026, 12, 7, 11, 0),
-			custom_nh_decision_note="Lower the pay",
-		)
+		steps, _ = self.steps(JOB_OPENING_DRAFT, _row("Sent back", APPROVER, self.decided, "Lower the pay"))
 		self.assertEqual(
 			steps,
 			[("asked", "done"), ("decision", "sent_back"), ("changes", "current"), ("live", "upcoming")],
 		)
 
 	def test_a_live_job_shows_approved_and_opened(self):
-		opened = {
-			"from": JOB_OPENING_APPROVED,
-			"to": JOB_OPENING_OPEN,
-			"user": APPROVER,
-			"at": datetime(2026, 12, 7, 12, 0),
-		}
 		steps, _ = self.steps(
 			JOB_OPENING_OPEN,
-			[opened],
-			custom_nh_decided_by=APPROVER,
-			custom_nh_decided_on=datetime(2026, 12, 7, 11, 0),
+			_row("Approved", APPROVER, self.decided),
+			_row("Opened", APPROVER, datetime(2026, 12, 7, 12, 0)),
 		)
 		self.assertEqual(steps, [("asked", "done"), ("decision", "done"), ("live", "done")])
 
 	def test_a_job_closed_before_it_opened_was_rejected(self):
-		closed = {
-			"from": JOB_OPENING_DRAFT,
-			"to": JOB_OPENING_CLOSED,
-			"user": APPROVER,
-			"at": datetime(2026, 12, 7, 11, 0),
-		}
-		steps, _ = self.steps(
-			JOB_OPENING_CLOSED,
-			[closed],
-			custom_nh_decided_by=APPROVER,
-			custom_nh_decided_on=datetime(2026, 12, 7, 11, 0),
-		)
+		steps, _ = self.steps(JOB_OPENING_CLOSED, _row("Rejected", APPROVER, self.decided, "Not now"))
 		self.assertEqual(steps, [("asked", "done"), ("decision", "rejected")])
 
 

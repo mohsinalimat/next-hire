@@ -18,6 +18,7 @@ from next_hire import job_approval
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
+	APPROVAL_LOG_FIELD,
 	DESIGNATION,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
@@ -42,6 +43,7 @@ from next_hire.constants import (
 	JOB_OPENING_STAGE,
 	REQUIRED_SKILLS_FIELD,
 	USER,
+	VERSION,
 )
 from next_hire.matching import designation_skills, job_skills
 from next_hire.pipeline import STAGE_COLUMNS, split_emails
@@ -290,9 +292,7 @@ DETAIL_FIELDS = [
 	"custom_nh_assignment_instructions",
 	"custom_nh_assignment_link",
 	"custom_nh_assignment_days",
-	"custom_nh_decided_by",
-	"custom_nh_decided_on",
-	"custom_nh_decision_note",
+	"owner",
 ]
 
 
@@ -667,6 +667,106 @@ def get_job_timeline(name: str) -> dict:
 	name = renamed_job(name)
 	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
 	return job_approval.timeline(frappe.get_doc(JOB_OPENING, name))
+
+
+ACTIVITY_KINDS = ("approval", "change")
+MAX_ACTIVITY = 100
+QUIET_FIELDS = {"modified", "custom_nh_opened_on", "closed_on", "planned_vacancies", "route", "status"}
+LONG_TEXT_TYPES = {
+	"Text Editor",
+	"Text",
+	"Small Text",
+	"Long Text",
+	"HTML Editor",
+	"Markdown Editor",
+	"Code",
+	"JSON",
+}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_job_activity(name: str, kind: str | None = None, limit: int = 50) -> dict:
+	"""What happened to the job, newest first: its creation, its approval events (the audit
+	trail, `job_approval.history`) and its saved edits with each field from what to what
+	(Version rows). `kind` keeps only "approval" or "change" items. A field the user may not
+	read is left out; a status change shows as an approval event. Edits come from Track
+	Changes, which Next Hire turns on for Job Opening; with it off (Customize Form) only the
+	approval events and the creation show, and `tracks_changes` is False."""
+	name = renamed_job(name)
+	frappe.has_permission(JOB_OPENING, "read", doc=name, throw=True)
+	if kind and kind not in ACTIVITY_KINDS:
+		frappe.throw(_("Unknown activity kind: {0}").format(kind))
+	limit = page_size(limit, MAX_ACTIVITY)
+	doc = frappe.get_doc(JOB_OPENING, name)
+	items = []
+	if kind in (None, "approval"):
+		items += [
+			{
+				"kind": "approval",
+				"on": entry["at"],
+				"by": entry["by"],
+				"event": entry["event"],
+				"title": entry["title"],
+				"note": entry["note"],
+				"changes": entry["changes"],
+			}
+			for entry in job_approval.history(doc)[:limit]
+		]
+	tracks_changes = bool(doc.meta.track_changes)
+	if kind in (None, "change"):
+		if tracks_changes:
+			items += _changes(doc, limit)
+		items.append({"kind": "created", "on": str(doc.creation), "by": doc.owner})
+	items.sort(key=lambda item: item["on"], reverse=True)
+	items = items[:limit]
+	return {
+		"items": items,
+		"people": user_info(item["by"] for item in items),
+		"tracks_changes": tracks_changes,
+	}
+
+
+def _changes(doc, limit: int) -> list[dict]:
+	"""The job's saved edits, from its Version rows: each field the user may read, from what to
+	what, and each table (stages, skills, questions) whose rows changed."""
+	meta = doc.meta
+	items = []
+	for save in frappe.get_all(
+		VERSION,
+		filters={"ref_doctype": JOB_OPENING, "docname": doc.name},
+		fields=["data", "owner", "creation"],
+		order_by="creation desc",
+		limit=limit,
+	):
+		data = frappe.parse_json(save.data) or {}
+		fields = []
+		for fieldname, old, new in data.get("changed") or []:
+			df = meta.get_field(fieldname)
+			if fieldname in QUIET_FIELDS or not df or not doc.has_permlevel_access_to(fieldname, df, "read"):
+				continue
+			if df.fieldtype in LONG_TEXT_TYPES:
+				fields.append({"label": _(df.label), "from": None, "to": None})
+				continue
+			fields.append(
+				{
+					"label": _(df.label),
+					"from": frappe.format_value(old, df, doc) if old not in (None, "") else None,
+					"to": frappe.format_value(new, df, doc) if new not in (None, "") else None,
+				}
+			)
+		tables = {
+			row[0]
+			for key in ("added", "removed", "row_changed")
+			for row in data.get(key) or []
+			if row and row[0] != APPROVAL_LOG_FIELD
+		}
+		for fieldname in sorted(tables):
+			df = meta.get_field(fieldname)
+			if df and doc.has_permlevel_access_to(fieldname, df, "read"):
+				fields.append({"label": _(df.label), "from": None, "to": None})
+		if fields:
+			items.append({"kind": "change", "on": str(save.creation), "by": save.owner, "fields": fields})
+	return items
 
 
 @frappe.whitelist(methods=["GET"])
