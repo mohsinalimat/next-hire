@@ -47,11 +47,16 @@ const tiles = computed<Tile[]>(() => {
 				.join(" · "),
 		});
 	const waiting = props.job.state === JobState.DRAFT || props.job.state === JobState.APPROVED;
+	const rejected = Boolean(props.job.approval?.rejected);
 	tiles.push({
 		key: "days_open",
 		label: "Days open",
-		value: waiting ? 0 : props.job.days_open,
-		caption: waiting ? "Not open yet" : `Opened ${shortDate(props.job.posted_on)}`,
+		value: waiting || rejected ? 0 : props.job.days_open,
+		caption: rejected
+			? "Rejected, never opened"
+			: waiting
+			? "Not open yet"
+			: `Opened ${shortDate(props.job.posted_on)}`,
 	});
 	return tiles;
 });

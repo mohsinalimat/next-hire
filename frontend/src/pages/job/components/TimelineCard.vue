@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { Button, Dialog } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import DataState from "../../../components/state/DataState.vue";
 import SkeletonList from "../../../components/skeleton/SkeletonList.vue";
 import { useCachedCall } from "../../../data/call";
 import { relativeTime } from "../../../data/format";
-import type { JobTimeline, TimelineStep } from "../utils/api";
+import type { HistoryEntry, JobTimeline, TimelineStep } from "../utils/api";
 
 const props = defineProps<{ job: string }>();
 
@@ -13,6 +14,21 @@ const timeline = useCachedCall<JobTimeline>("next_hire.api.jobs.get_job_timeline
 	name: props.job,
 }));
 const steps = computed(() => timeline.data?.steps ?? []);
+
+const historyOpen = ref(false);
+const history = computed(() => timeline.data?.history ?? []);
+const QUOTED: HistoryEntry["event"][] = ["Sent back", "Approved", "Rejected"];
+const EVENT_DOTS: Record<HistoryEntry["event"], string> = {
+	Requested: "bg-surface-blue-6",
+	Reopened: "bg-surface-blue-6",
+	"Sent back": "bg-surface-amber-6",
+	Approved: "bg-surface-green-7",
+	Opened: "bg-surface-green-7",
+	Rejected: "bg-surface-red-7",
+	Closed: "bg-surface-gray-6",
+	"Asked if still needed": "bg-surface-gray-6",
+	"Confirmed still needed": "bg-surface-gray-6",
+};
 
 const DOTS: Record<TimelineStep["state"], string> = {
 	done: "bg-surface-green-7",
@@ -22,7 +38,7 @@ const DOTS: Record<TimelineStep["state"], string> = {
 	rejected: "bg-surface-red-7",
 };
 
-function byline(step: TimelineStep): string {
+function byline(step: TimelineStep | HistoryEntry): string {
 	return [step.person?.full_name, step.at ? relativeTime(step.at) : null]
 		.filter(Boolean)
 		.join(" · ");
@@ -38,6 +54,15 @@ function byline(step: TimelineStep): string {
 				: 'Where the job stands, step by step.'
 		"
 	>
+		<template v-if="history.length" #actions>
+			<Button
+				variant="ghost"
+				icon="lucide-history"
+				tooltip="History"
+				aria-label="Approval history"
+				@click="historyOpen = true"
+			/>
+		</template>
 		<DataState
 			:loading="timeline.pending"
 			:refreshing="timeline.refreshing"
@@ -96,4 +121,35 @@ function byline(step: TimelineStep): string {
 			</ol>
 		</DataState>
 	</SectionCard>
+
+	<Dialog v-model:open="historyOpen" title="History" size="lg">
+		<Dialog.Description class="-mt-2 text-p-base text-ink-gray-6">
+			Every approval event on this job, newest first.
+		</Dialog.Description>
+		<ul class="flex max-h-[60vh] flex-col gap-3 overflow-y-auto" aria-label="Approval history">
+			<li v-for="entry in history" :key="entry.name" class="flex gap-3">
+				<span
+					class="mt-1.5 size-2 shrink-0 rounded-full"
+					:class="EVENT_DOTS[entry.event] ?? 'bg-surface-gray-6'"
+					aria-hidden="true"
+				/>
+				<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+					<p class="text-base text-ink-gray-9">
+						{{ entry.title }}
+						<span class="text-sm text-ink-gray-6">· {{ byline(entry) }}</span>
+					</p>
+					<p v-if="entry.note" class="text-p-sm text-ink-gray-8">
+						{{ QUOTED.includes(entry.event) ? `“${entry.note}”` : entry.note }}
+					</p>
+					<p
+						v-for="line in entry.changes?.split('\n') ?? []"
+						:key="line"
+						class="text-p-sm text-ink-gray-6"
+					>
+						{{ line }}
+					</p>
+				</div>
+			</li>
+		</ul>
+	</Dialog>
 </template>

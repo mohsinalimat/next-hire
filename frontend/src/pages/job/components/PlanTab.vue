@@ -4,7 +4,6 @@ import { Button } from "frappe-ui";
 import SectionCard from "../../../components/SectionCard.vue";
 import StagesCard from "./StagesCard.vue";
 import HiringTeamCard from "./HiringTeamCard.vue";
-import TimelineCard from "./TimelineCard.vue";
 import EditSkillsDialog from "./EditSkillsDialog.vue";
 import { DocType, JobState } from "../../../constants";
 import { canRead } from "../../../data/boot";
@@ -89,7 +88,6 @@ const cards = computed(() => [
 		</SectionCard>
 		<HiringTeamCard :job="job.name" />
 		<StagesCard class="col-span-full" :job="job.name" />
-		<TimelineCard class="col-span-full" :job="job.name" />
 		<SectionCard
 			class="col-span-full"
 			title="Required skills"

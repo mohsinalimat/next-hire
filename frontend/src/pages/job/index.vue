@@ -22,6 +22,7 @@ import JobSummary from "./components/JobSummary.vue";
 import CandidatesTab from "./components/CandidatesTab.vue";
 import PlanTab from "./components/PlanTab.vue";
 import PostingTab from "./components/PostingTab.vue";
+import ActivityTab from "./components/ActivityTab.vue";
 import ApprovalBanner from "./components/ApprovalBanner.vue";
 import ReviewBanner from "./components/ReviewBanner.vue";
 import AddCandidateMenu from "../../components/candidates/add/AddCandidateMenu.vue";
@@ -133,6 +134,8 @@ const opened = computed(() => {
 	if (!data) return null;
 	if (data.state === JobState.DRAFT || data.state === JobState.APPROVED)
 		return { date: `Created ${shortDate(data.posted_on)}`, days: "Not open yet" };
+	if (data.approval?.rejected)
+		return { date: `Created ${shortDate(data.posted_on)}`, days: "Rejected, never opened" };
 	const days = `${data.days_open} ${data.days_open === 1 ? "day" : "days"} open`;
 	return { date: `Opened ${shortDate(data.opened_on)}`, days };
 });
@@ -302,7 +305,9 @@ const moreActions = computed(() => [
 		<div class="flex shrink-0 flex-col gap-2 px-5 pt-5">
 			<div class="flex min-w-0 flex-wrap items-center gap-2.5">
 				<h1 class="truncate text-xl font-semibold text-ink-gray-9">{{ title }}</h1>
+				<Badge v-if="job.data.approval?.rejected" theme="red" label="Rejected" />
 				<Badge
+					v-else
 					:theme="JOB_STATES[job.data.state].theme"
 					:label="JOB_STATES[job.data.state].label"
 				/>
@@ -361,6 +366,7 @@ const moreActions = computed(() => [
 				</TabTrigger>
 				<TabTrigger value="plan" label="Hiring plan" />
 				<TabTrigger value="posting" label="Posting" />
+				<TabTrigger value="activity" label="Activity" />
 			</TabList>
 
 			<TabPanel value="candidates" :class="PANEL">
@@ -374,6 +380,9 @@ const moreActions = computed(() => [
 			</TabPanel>
 			<TabPanel value="posting" :class="[PANEL, 'overflow-y-auto']">
 				<PostingTab :job="job.data" :can-edit="canEdit" @edit="edit('description')" />
+			</TabPanel>
+			<TabPanel value="activity" :class="[PANEL, 'overflow-y-auto']">
+				<ActivityTab :job="job.data.name" />
 			</TabPanel>
 		</Tabs>
 	</div>

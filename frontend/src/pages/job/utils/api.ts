@@ -63,6 +63,12 @@ export type JobApproval = {
   is_creator: boolean;
   self_approval: boolean;
   self_approved: boolean;
+  previous_send_back: {
+    person: Person | null;
+    at: string;
+    note: string | null;
+  } | null;
+  rejected: boolean;
   asked_by: Person | null;
   asked_on: string | null;
   decided_by: Person | null;
@@ -74,15 +80,6 @@ export type JobApproval = {
   blockers: string[];
   /** The still-needed reminder was sent and nobody has confirmed since. */
   review_due: boolean;
-  /** Decisions, newest first. */
-  history: {
-    content: string;
-    owner: string;
-    creation: string;
-    person: Person | null;
-  }[];
-  /** Saved changes of the job (Version rows). */
-  edits: number;
 };
 
 export type Job = {
@@ -137,7 +134,7 @@ export type Job = {
   approval: JobApproval | null;
 };
 
-export const JOB_TABS = ["candidates", "plan", "posting"] as const;
+export const JOB_TABS = ["candidates", "plan", "posting", "activity"] as const;
 export type JobTab = typeof JOB_TABS[number];
 
 /** "INR 24,00,000 – 30,00,000 / year", or null without a range. Grouped as the
@@ -203,8 +200,60 @@ export type TimelineStep = {
   note?: string | null;
 };
 
+/** One event of the job's audit trail */
+export type HistoryEntry = {
+  name: string;
+  event:
+    | "Requested"
+    | "Sent back"
+    | "Approved"
+    | "Rejected"
+    | "Opened"
+    | "Closed"
+    | "Reopened"
+    | "Asked if still needed"
+    | "Confirmed still needed";
+  title: string;
+  note: string | null;
+  changes: string | null;
+  person: Person | null;
+  at: string;
+};
+
 export type JobTimeline = {
   steps: TimelineStep[];
+  history: HistoryEntry[];
   /** Who acts next. Null for a job that never went through approval. */
   next: string | null;
+};
+
+export const JOB_ACTIVITY_CATEGORIES = {
+  all: { label: "All", kind: undefined },
+  approval: { label: "Approval", kind: "approval" },
+  changes: { label: "Changes", kind: "change" },
+} as const;
+export type JobActivityCategory = keyof typeof JOB_ACTIVITY_CATEGORIES;
+
+export type JobActivityItem =
+  | { kind: "created"; on: string; by: string | null }
+  | {
+      kind: "approval";
+      on: string;
+      by: string | null;
+      event: HistoryEntry["event"];
+      title: string;
+      note: string | null;
+      changes: string | null;
+    }
+  | {
+      kind: "change";
+      on: string;
+      by: string | null;
+      fields: { label: string; from: string | null; to: string | null }[];
+    };
+
+export type JobActivity = {
+  items: JobActivityItem[];
+  people: Record<string, Person>;
+  tracks_changes: boolean;
 };

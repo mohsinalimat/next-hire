@@ -55,6 +55,41 @@ const asked = computed(() => {
 	return `Asked by ${data.asked_by.full_name}${when}`;
 });
 
+const asker = computed(() => approval.value?.asked_by?.full_name ?? "Whoever asked");
+const previousSendBack = computed(() => {
+	const sent = approval.value?.previous_send_back;
+	if (!sent) return null;
+	const by = sent.person?.full_name ?? "an approver";
+	return `Sent back earlier by ${by} · ${relativeTime(sent.at)}`;
+});
+
+const HINTS = computed(() => ({
+	approve: "Approved, not live yet. An HR Manager then opens it to put it on the careers site.",
+	send_back: `Back to Draft with your note. ${asker.value} changes the job and sends it again.`,
+	reject: "Closed as Rejected: it never goes live. Reopening it later needs a new approval.",
+	open: "Puts the job live on the careers site. It takes candidates from then on.",
+}));
+/** What the decision does, in one sentence, in its dialog. */
+const outcome = computed(() => {
+	switch (deciding.value) {
+		case "approve":
+			return approval.value?.is_creator
+				? "The job will be approved as self-approved, but it won't be live until an HR Manager opens it."
+				: `The job will be approved and ${asker.value} gets a notice, but it won't be live until an HR Manager opens it.`;
+		case "send_back":
+			return `${asker.value} gets your note. The job stays in Draft and takes no candidates.`;
+		case "reject":
+			return `The job will be closed, and ${asker.value} gets your note.`;
+		default:
+			return "";
+	}
+});
+const NOTE_PLACEHOLDERS: Record<Decision, string> = {
+	approve: "Note (optional)",
+	send_back: "What should change (required)",
+	reject: "Why it is rejected (required)",
+};
+
 const money = (value: number | null | undefined) =>
 	value ? formatNumber(value, props.job.salary_format) : "";
 const band = (lower: number | null | undefined, upper: number) =>
@@ -196,15 +231,36 @@ async function openJob() {
 					<p v-if="approval.note" class="text-p-sm text-ink-gray-8">
 						“{{ approval.note }}”
 					</p>
+					<template v-if="previousSendBack">
+						<p class="text-p-sm text-ink-gray-6">{{ previousSendBack }}</p>
+						<p
+							v-if="approval.previous_send_back?.note"
+							class="text-p-sm text-ink-gray-8"
+						>
+							“{{ approval.previous_send_back.note }}”
+						</p>
+					</template>
 					<p class="text-p-sm text-ink-gray-6">{{ explanation }}</p>
 				</div>
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<template v-if="isDraft && approval.can_decide">
-					<Button label="Reject" theme="red" :disabled="busy" @click="start('reject')" />
-					<Button label="Send back" :disabled="busy" @click="start('send_back')" />
+					<Button
+						label="Reject"
+						theme="red"
+						:tooltip="HINTS.reject"
+						:disabled="busy"
+						@click="start('reject')"
+					/>
+					<Button
+						label="Send back"
+						:tooltip="HINTS.send_back"
+						:disabled="busy"
+						@click="start('send_back')"
+					/>
 					<Button
 						variant="solid"
+						:tooltip="HINTS.approve"
 						label="Approve"
 						:disabled="busy || blocked"
 						@click="start('approve')"
@@ -218,9 +274,15 @@ async function openJob() {
 					@click="run('ask_job_approval', {}, 'Sent for approval again')"
 				/>
 				<template v-if="!isDraft && approval.is_approver">
-					<Button label="Send back" :disabled="busy" @click="start('send_back')" />
+					<Button
+						label="Send back"
+						:tooltip="HINTS.send_back"
+						:disabled="busy"
+						@click="start('send_back')"
+					/>
 					<Button
 						variant="solid"
+						:tooltip="HINTS.open"
 						label="Open job"
 						:loading="busy"
 						:disabled="blocked"
@@ -260,21 +322,10 @@ async function openJob() {
 		@update:open="(open: boolean) => !open && (deciding = null)"
 	>
 		<div class="flex flex-col gap-2">
-			<p class="text-p-base text-ink-gray-7">
-				<template v-if="deciding === 'approve'">
-					The job becomes Approved. An approver then opens it to make it live.
-				</template>
-				<template v-else-if="deciding === 'send_back'">
-					The job goes back to Draft. Whoever asked for the approval sees your note and
-					sends it again.
-				</template>
-				<template v-else>The job is closed and does not open.</template>
-			</p>
+			<p class="text-p-base text-ink-gray-7" data-outcome>{{ outcome }}</p>
 			<Textarea
 				v-model="note"
-				:placeholder="
-					deciding && DECISIONS[deciding].note ? 'Note (required)' : 'Note (optional)'
-				"
+				:placeholder="deciding ? NOTE_PLACEHOLDERS[deciding] : ''"
 				:rows="3"
 			/>
 		</div>
