@@ -699,11 +699,11 @@ def approval_info(job) -> dict | None:
 	}
 
 
-def history(job) -> list[dict]:
+def history(job, rows: list | None = None) -> list[dict]:
 	"""The job's audit trail, newest first: every approval event with who, when and the note.
 	An approval by whoever asked for it reads Self-approved."""
 	entries, asker = [], job.get("owner")
-	for row in log_rows(job):
+	for row in log_rows(job) if rows is None else rows:
 		if row.event in ROUND_STARTS:
 			asker = row.changed_by
 		title = (
@@ -811,22 +811,23 @@ def timeline(doc) -> dict:
 	closed), each with who, when and a note, and who acts next. Earlier rounds are not
 	shown: the steps stay the same and show where the job is now. A job that never went
 	through approval shows created, opened and closed."""
-	state = _state(doc)
+	rows = log_rows(doc)
+	state = _state(doc, rows)
 	if not state.asked_on:
 		steps, next_step = _steps_without_approval(doc, _status_changes(doc.name)), None
 	else:
-		steps, next_step = _approval_steps(doc, state)
+		steps, next_step = _approval_steps(doc, state, rows)
 	people = user_info(step.get("user") for step in steps)
 	for step in steps:
 		step["person"] = people.get(step.get("user"))
 		step["at"] = str(step["at"]) if step.get("at") else None
-	return {"steps": steps, "next": next_step, "history": history(doc)}
+	return {"steps": steps, "next": next_step, "history": history(doc, rows)}
 
 
-def _approval_steps(doc, state) -> tuple[list[dict], str]:
+def _approval_steps(doc, state, rows: list) -> tuple[list[dict], str]:
 	asker = state.asked_by
 	asker_name = get_fullname(asker) if asker else _("the person who asked")
-	since = [row for row in log_rows(doc) if row.changed_on >= state.asked_on]
+	since = [row for row in rows if row.changed_on >= state.asked_on]
 	opened = next((row for row in reversed(since) if row.event == EVENT_OPENED), None)
 	closed = next((row for row in reversed(since) if row.event in (EVENT_CLOSED, EVENT_REJECTED)), None)
 	decided = bool(state.decision)
