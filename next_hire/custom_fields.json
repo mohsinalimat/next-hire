@@ -62,15 +62,6 @@
 			"description": "When the job last opened: created, or set back to Open. Days open count from here."
 		},
 		{
-			"fieldname": "custom_nh_approval_log",
-			"fieldtype": "Table",
-			"label": "Approval Log",
-			"options": "Job Approval Log",
-			"insert_after": "custom_nh_opened_on",
-			"read_only": 1,
-			"description": "Job approval: every request, decision and opening of the job, with who, when and the note. Its audit trail."
-		},
-		{
 			"fieldname": "custom_nh_hiring_managers",
 			"fieldtype": "Table MultiSelect",
 			"label": "Hiring Managers",

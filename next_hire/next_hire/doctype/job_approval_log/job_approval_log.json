@@ -3,9 +3,9 @@
  "autoname": "hash",
  "creation": "2026-12-15 12:00:00.000000",
  "doctype": "DocType",
- "editable_grid": 0,
  "engine": "InnoDB",
  "field_order": [
+  "job",
   "event",
   "changed_by",
   "changed_on",
@@ -14,14 +14,24 @@
  ],
  "fields": [
   {
+   "fieldname": "job",
+   "fieldtype": "Link",
+   "label": "Job",
+   "options": "Job Opening",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "event",
    "fieldtype": "Select",
    "label": "Event",
    "options": "Requested\nSent back\nApproved\nRejected\nOpened\nClosed\nReopened\nAsked if still needed\nConfirmed still needed",
    "reqd": 1,
    "in_list_view": 1,
-   "read_only": 1,
-   "columns": 2
+   "read_only": 1
   },
   {
    "fieldname": "changed_by",
@@ -29,24 +39,21 @@
    "label": "By",
    "options": "User",
    "in_list_view": 1,
-   "read_only": 1,
-   "columns": 2
+   "read_only": 1
   },
   {
    "fieldname": "changed_on",
    "fieldtype": "Datetime",
    "label": "On",
    "in_list_view": 1,
-   "read_only": 1,
-   "columns": 2
+   "read_only": 1
   },
   {
    "fieldname": "note",
    "fieldtype": "Small Text",
    "label": "Note",
    "in_list_view": 1,
-   "read_only": 1,
-   "columns": 4
+   "read_only": 1
   },
   {
    "fieldname": "changes",
@@ -56,16 +63,45 @@
    "read_only": 1
   }
  ],
- "istable": 1,
  "links": [],
- "modified": "2026-12-15 18:00:00.000000",
+ "modified": "2026-12-16 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Next Hire",
  "name": "Job Approval Log",
  "naming_rule": "Random",
  "owner": "Administrator",
- "permissions": [],
- "sort_field": "idx",
- "sort_order": "ASC",
- "states": []
+ "permissions": [
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "role": "System Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "role": "HR Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "share": 1,
+   "role": "HR User"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "in_create": 1,
+ "title_field": "job"
 }

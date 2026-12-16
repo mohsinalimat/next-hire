@@ -179,6 +179,7 @@ doc_events = {
 			"next_hire.job_approval.notify_on_update",
 		],
 		"on_update_after_submit": "next_hire.resume.on_job_update",
+		"on_trash": "next_hire.job_approval.delete_log",
 	},
 	"Job Applicant": {
 		"after_insert": "next_hire.referrals.create_referral",

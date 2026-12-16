@@ -1,21 +1,10 @@
 """Job approval (Next Hire Settings `job_approval`).
 
-A new or reopened job is saved as Draft. A user with the stock HR Manager role (`HR_MANAGER`)
-who did not ask for the approval approves it (Approved), sends it back with a note (it stays
-Draft) or rejects it with a note (Closed); with `job_self_approval` on, whoever asked may
-approve it too. An approver then opens it: Open means live and taking candidates. A job is
-approved and opened only inside a submitted Staffing Plan (`blockers`). On an Approved or Open
-job only an approver changes the seats or the pay (GUARDED_FIELDS), and the change sends the
-job back to Draft for approval.
+New and reopened jobs start as Draft. HR Managers (`HR_MANAGER`) approve, send back with a note, or reject with a note. Self-approval is allowed when `job_self_approval` is enabled. An approved job must be opened by an approver to go live. Approval and opening require a submitted Staffing Plan (`blockers`). Only approvers can change seats or pay on Approved/Open jobs; such changes return the job to Draft for reapproval (`GUARDED_FIELDS`).
 
-Every approval event is a row of the job's `custom_nh_approval_log` table (Job Approval Log):
-requested, sent back, approved, rejected, opened, closed, reopened, asked if still needed and
-confirmed still needed, with who, when and the note. The table is the job's audit trail and
-its approval state: who asked and when (the latest Requested or Reopened row starts a round),
-the round's decision, and the still-needed dates all come from it (`_state`). Decisions are
-also added to the job's timeline as Workflow comments and sent as in-app notifications. Two
-daily reminders, each with its own switch: approvers about a job waiting for approval, and
-whether an open job is still needed. With the setting off, a job opens when it is created.
+Each event is recorded in the Job Approval Log, which serves as the audit trail and source of approval state (`_state`). Decisions also appear in the job timeline as Workflow comments and trigger in-app notifications. Separate daily reminders notify approvers about pending approvals and ask whether open jobs are still needed.
+
+When approval is disabled, jobs open on creation.
 """
 
 from datetime import date
@@ -23,13 +12,11 @@ from datetime import date
 import frappe
 from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
-from frappe.model.document import Document
 from frappe.utils import add_days, add_months, cint, flt, get_fullname, get_url, getdate, now_datetime, today
 from frappe.utils.user import get_users_with_role
 
 from next_hire.constants import (
 	APP_NAME,
-	APPROVAL_LOG_FIELD,
 	COMMENT,
 	HR_MANAGER,
 	JOB_APPLICANT,
@@ -143,9 +130,7 @@ def can_decide(doc, user: str | None = None, state=None) -> bool:
 
 
 def log_rows(job) -> list:
-	"""The job's approval events, oldest first: the rows of a loaded job, else read by name."""
-	if isinstance(job, Document):
-		return list(job.get(APPROVAL_LOG_FIELD) or [])
+	"""The job's approval events, oldest first."""
 	return _rows_by_job([job.get("name")]).get(job.get("name"), [])
 
 
@@ -153,17 +138,17 @@ def _rows_by_job(jobs: list[str], events: tuple[str, ...] | None = None) -> dict
 	"""The approval events of many jobs in one query, oldest first, by job."""
 	if not jobs:
 		return {}
-	filters = {"parent": ["in", jobs], "parenttype": JOB_OPENING, "parentfield": APPROVAL_LOG_FIELD}
+	filters = {"job": ["in", jobs]}
 	if events:
 		filters["event"] = ["in", events]
 	rows = {}
 	for row in frappe.get_all(
 		JOB_APPROVAL_LOG,
 		filters=filters,
-		fields=["name", "parent", "idx", "event", "changed_by", "changed_on", "note", "changes"],
-		order_by="idx asc",
+		fields=["name", "job", "event", "changed_by", "changed_on", "note", "changes"],
+		order_by="creation asc",
 	):
-		rows.setdefault(row.parent, []).append(row)
+		rows.setdefault(row.job, []).append(row)
 	return rows
 
 
@@ -303,23 +288,20 @@ def _change_lines(doc, before) -> str:
 
 
 def _log(doc, event: str, note: str | None = None, changes: str | None = None) -> None:
-	"""Keep an approval event for `save_log` to write once the job is saved. Rows are written
-	after the save, not appended to the job: the table is on permission level 1, and Frappe
-	resets level-1 fields of a user who may not write them (an HR Recruiter closing a job),
-	which would drop the event."""
-	if doc.flags.approval_rows is None:
-		doc.flags.approval_rows = []
-	doc.flags.approval_rows.append(_row(event, note, changes))
+	"""Keep an approval event for `save_log`: a new job has no name before it is saved."""
+	doc.flags.approval_rows = [*(doc.flags.approval_rows or []), _row(event, note, changes)]
 
 
 def save_log(doc, method=None) -> None:
-	"""Job Opening `on_update`: write the approval events of this save to its audit trail."""
+	"""Job Opening `on_update`: write the approval events of this save."""
 	rows, doc.flags.approval_rows = doc.flags.approval_rows or [], []
 	for row in rows:
-		written = _add_row(doc.name, **row)
-		# Kept on the job too: a later save of this same document keeps its whole table, so the
-		# row is not deleted as missing.
-		doc.append(APPROVAL_LOG_FIELD, written.as_dict())
+		_add_row(doc.name, **row)
+
+
+def delete_log(doc, method=None) -> None:
+	"""Job Opening `on_trash`: the logs go with the job; their link would stop the delete."""
+	frappe.db.delete(JOB_APPROVAL_LOG, {"job": doc.name})
 
 
 def _row(event: str, note: str | None = None, changes: str | None = None) -> dict:
@@ -332,34 +314,10 @@ def _row(event: str, note: str | None = None, changes: str | None = None) -> dic
 	}
 
 
-def _add_row(job: str, event: str, note: str | None = None, changes: str | None = None, **row):
-	"""Write an approval event to a job's audit trail without saving the job, and return it."""
-	last = frappe.get_all(
-		JOB_APPROVAL_LOG,
-		filters={"parent": job, "parenttype": JOB_OPENING, "parentfield": APPROVAL_LOG_FIELD},
-		fields=[{"MAX": "idx", "as": "idx"}],
+def _add_row(job: str, event: str, **values) -> None:
+	frappe.get_doc({"doctype": JOB_APPROVAL_LOG, "job": job, **_row(event), **values}).insert(
+		ignore_permissions=True
 	)
-	doc = frappe.get_doc(
-		{
-			"doctype": JOB_APPROVAL_LOG,
-			"parent": job,
-			"parenttype": JOB_OPENING,
-			"parentfield": APPROVAL_LOG_FIELD,
-			"idx": cint(last[0].idx if last else 0) + 1,
-			**_row(event, note, changes),
-			**row,
-		}
-	)
-	doc.db_insert()
-	return doc
-
-
-def _add_event(job: str, event: str) -> None:
-	"""An approval event with no other change to the job (the still-needed reminder and its
-	confirmation). The job's Modified moves too, so a copy of the job loaded earlier (a Desk
-	form) is refused on save instead of saving its older table over the new row."""
-	_add_row(job, event)
-	frappe.db.set_value(JOB_OPENING, job, "modified", now_datetime(), update_modified=False)
 
 
 def _changed(field: str, old, new) -> bool:
@@ -437,7 +395,7 @@ def confirm_still_needed(doc) -> None:
 		)
 	if doc.status != JOB_OPENING_OPEN:
 		frappe.throw(_("Only an open job can be confirmed as still needed."))
-	_add_event(doc.name, EVENT_STILL_NEEDED)
+	_add_row(doc.name, EVENT_STILL_NEEDED)
 	doc.add_comment(WORKFLOW_COMMENT, _("Confirmed still needed"))
 
 
@@ -563,7 +521,7 @@ def send_review_reminders() -> None:
 		)
 		if current < getdate(add_months(since, months)):
 			continue
-		_add_event(job.name, EVENT_REMINDED)
+		_add_row(job.name, EVENT_REMINDED)
 		_notify(
 			users,
 			job,

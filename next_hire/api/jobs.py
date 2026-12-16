@@ -18,7 +18,6 @@ from next_hire import job_approval
 from next_hire.api.people import people_by_email
 from next_hire.constants import (
 	APPLICATION_FORM_FIELD,
-	APPROVAL_LOG_FIELD,
 	DESIGNATION,
 	EMPLOYEE,
 	EMPLOYEE_ACTIVE,
@@ -754,12 +753,7 @@ def _changes(doc, limit: int) -> list[dict]:
 					"to": frappe.format_value(new, df, doc) if new not in (None, "") else None,
 				}
 			)
-		tables = {
-			row[0]
-			for key in ("added", "removed", "row_changed")
-			for row in data.get(key) or []
-			if row and row[0] != APPROVAL_LOG_FIELD
-		}
+		tables = {row[0] for key in ("added", "removed", "row_changed") for row in data.get(key) or [] if row}
 		for fieldname in sorted(tables):
 			df = meta.get_field(fieldname)
 			if df and doc.has_permlevel_access_to(fieldname, df, "read"):

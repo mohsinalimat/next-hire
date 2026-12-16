@@ -15,7 +15,6 @@ from frappe.permissions import add_permission, update_permission_property
 from frappe.utils import getdate
 
 from next_hire.constants import (
-	APPROVAL_LOG_FIELD,
 	DESIGNATION_SKILL,
 	EVENT,
 	EVENT_PARTICIPANTS,
@@ -43,7 +42,6 @@ PRIVATE_JOB_FIELDS = (
 	"custom_nh_stages",
 	"custom_nh_reminder_email_template",
 	HIRING_MANAGERS_FIELD,
-	APPROVAL_LOG_FIELD,
 )
 # Roles that get level 1 on Job Opening, and whether they may write it.
 JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True, "Interviewer": False}
@@ -257,7 +255,7 @@ def _mark_search_index(doctype: str, fieldname: str):
 
 # Custom fields an earlier version added and no longer uses. Removed on migrate.
 REMOVED_FIELDS = {
-	JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager"],
+	JOB_OPENING: ["custom_nh_stage_team", "custom_nh_hiring_manager", "custom_nh_approval_log"],
 	JOB_APPLICANT: ["custom_nh_linkedin", "custom_nh_assignment"],
 	INTERVIEW_TYPE: ["custom_nh_note_on_no"],
 }

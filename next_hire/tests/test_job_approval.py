@@ -10,7 +10,7 @@ from frappe.tests import IntegrationTestCase
 
 from next_hire import job_approval
 from next_hire.constants import (
-	APPROVAL_LOG_FIELD,
+	JOB_APPROVAL_LOG,
 	JOB_OPENING,
 	JOB_OPENING_APPROVED,
 	JOB_OPENING_CLOSED,
@@ -37,14 +37,18 @@ def _job(old: str, /, rows: list[dict] = (), **values):
 	and `values` changed after."""
 	job = frappe.new_doc(JOB_OPENING)
 	job.update({"name": "job-approval-test", "job_title": "Approval Test", "owner": CREATOR, "status": old})
-	for row in rows:
-		job.append(APPROVAL_LOG_FIELD, row)
+	job.test_rows = [frappe._dict(row) for row in rows]
 	job._doc_before_save = frappe.copy_doc(job)
 	job._doc_before_save.name = job.name
 	job.update(values)
 	job.flags.ignore_permissions = True
 	job.is_new = lambda: False
 	return job
+
+
+def _trail():
+	"""Read a test job's audit trail from `_job`'s rows, not the database."""
+	return patch.object(job_approval, "log_rows", side_effect=lambda job: getattr(job, "test_rows", []))
 
 
 @contextmanager
@@ -57,6 +61,7 @@ def _as(user: str, approver: bool, blockers: list[str] | None = None):
 			patch.object(job_approval, "enabled", return_value=True),
 			patch.object(job_approval, "is_approver", return_value=approver),
 			patch.object(job_approval, "blockers", return_value=blockers or []),
+			_trail(),
 		):
 			yield
 	finally:
@@ -282,19 +287,21 @@ class TestAuditTrail(IntegrationTestCase):
 			_row("Sent back", APPROVER, datetime(2026, 12, 7, 11), "Lower the pay"),
 			_row("Requested", CREATOR, datetime(2026, 12, 7, 12)),
 		]
-		state = job_approval._state(_job(JOB_OPENING_DRAFT, rows=rows))
+		with _trail():
+			state = job_approval._state(_job(JOB_OPENING_DRAFT, rows=rows))
+			rejected = job_approval._state(_job(JOB_OPENING_CLOSED, rows=[*rows, _row("Rejected", APPROVER)]))
 		self.assertEqual((state.asked_by, state.decision), (CREATOR, None))
 		self.assertEqual(state.previous_send_back.note, "Lower the pay")
-		rejected = job_approval._state(_job(JOB_OPENING_CLOSED, rows=[*rows, _row("Rejected", APPROVER)]))
 		self.assertTrue(rejected.rejected)
 		self.assertIsNone(rejected.previous_send_back)
 
 	def test_the_history_is_newest_first_and_names_a_self_approval(self):
 		rows = [_row("Requested", APPROVER), _row("Approved", APPROVER), _row("Opened", APPROVER)]
-		history = job_approval.history(_job(JOB_OPENING_OPEN, rows=rows))
+		with _trail():
+			history = job_approval.history(_job(JOB_OPENING_OPEN, rows=rows))
 		self.assertEqual([entry["title"] for entry in history], ["Opened", "Self-approved", "Requested"])
 
-	def test_a_row_is_added_without_saving_the_job(self):
+	def test_a_row_is_added_to_the_jobs_trail(self):
 		job = frappe.db.get_value(JOB_OPENING, {}, ["name", "owner"], as_dict=True)
 		if not job:
 			self.skipTest("No Job Opening on this site")
@@ -306,7 +313,7 @@ class TestAuditTrail(IntegrationTestCase):
 
 
 class TestSaveLog(IntegrationTestCase):
-	def test_the_events_of_a_save_are_written_to_the_jobs_table(self):
+	def test_the_events_of_a_save_are_written_after_it(self):
 		job = frappe.db.get_value(JOB_OPENING, {}, ["name", "owner"], as_dict=True)
 		if not job:
 			self.skipTest("No Job Opening on this site")
@@ -316,26 +323,13 @@ class TestSaveLog(IntegrationTestCase):
 		self.assertEqual(job_approval.history(job)[0]["note"], "Filled")
 		self.assertEqual(doc.flags.approval_rows, [])
 
-
-class TestRowsSurviveSaves(IntegrationTestCase):
-	def job(self):
-		name = frappe.db.get_value(JOB_OPENING, {"status": JOB_OPENING_OPEN}, "name")
-		if not name:
-			self.skipTest("No open Job Opening on this site")
-		return frappe.get_doc(JOB_OPENING, name)
-
-	def test_a_later_save_of_the_same_document_keeps_the_written_rows(self):
-		doc = self.job()
-		job_approval._log(doc, job_approval.EVENT_CLOSED, "First")
-		job_approval.save_log(doc)
-		doc.save(ignore_permissions=True)
-		self.assertEqual(job_approval.history(frappe._dict(name=doc.name))[0]["note"], "First")
-
-	def test_a_copy_loaded_before_a_reminder_cannot_save_over_it(self):
-		stale = self.job()
-		job_approval._add_event(stale.name, job_approval.EVENT_REMINDED)
-		with self.assertRaises(frappe.TimestampMismatchError):
-			stale.save(ignore_permissions=True)
+	def test_a_job_is_deleted_with_its_trail(self):
+		job = frappe.db.get_value(JOB_OPENING, {}, "name")
+		if not job:
+			self.skipTest("No Job Opening on this site")
+		job_approval._add_row(job, job_approval.EVENT_STILL_NEEDED)
+		job_approval.delete_log(frappe._dict(name=job))
+		self.assertFalse(frappe.db.exists(JOB_APPROVAL_LOG, {"job": job}))
 
 
 class TestActivity(IntegrationTestCase):
