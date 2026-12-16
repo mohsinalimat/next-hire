@@ -283,21 +283,19 @@ def _check_move(doc, old: str, new: str) -> None:
 
 
 def _guarded_changes(doc, before) -> list[str]:
-	meta = frappe.get_meta(JOB_OPENING)
 	return [
-		_(meta.get_label(field))
+		_(doc.meta.get_label(field))
 		for field in GUARDED_FIELDS
-		if meta.has_field(field) and _changed(field, before.get(field), doc.get(field))
+		if doc.meta.has_field(field) and _changed(field, before.get(field), doc.get(field))
 	]
 
 
 def _change_lines(doc, before) -> str:
 	"""The guarded fields that changed, one per line: "Vacancies: 4 → 3"."""
-	meta = frappe.get_meta(JOB_OPENING)
 	lines = []
 	for field in GUARDED_FIELDS:
-		if meta.has_field(field) and _changed(field, before.get(field), doc.get(field)):
-			df = meta.get_field(field)
+		if doc.meta.has_field(field) and _changed(field, before.get(field), doc.get(field)):
+			df = doc.meta.get_field(field)
 			old, new = (
 				frappe.format_value(value, df, doc) or _("none")
 				for value in (before.get(field), doc.get(field))
