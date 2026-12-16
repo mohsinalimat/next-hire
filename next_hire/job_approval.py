@@ -25,12 +25,12 @@ from frappe import _
 from frappe.desk.doctype.notification_log.notification_log import enqueue_create_notification
 from frappe.model.document import Document
 from frappe.utils import add_days, add_months, cint, flt, get_fullname, get_url, getdate, now_datetime, today
+from frappe.utils.user import get_users_with_role
 
 from next_hire.constants import (
 	APP_NAME,
 	APPROVAL_LOG_FIELD,
 	COMMENT,
-	HAS_ROLE,
 	HR_MANAGER,
 	JOB_APPLICANT,
 	JOB_APPLICANT_HIRED,
@@ -43,8 +43,6 @@ from next_hire.constants import (
 	NOTIFICATION_ALERT,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
-	SYSTEM_USER,
-	USER,
 	VERSION,
 )
 from next_hire.integrations.frappe_appointment import without_default_port
@@ -467,27 +465,11 @@ def notify_on_update(doc, method=None) -> None:
 
 
 def _notify_approvers(doc, subject: str | None = None) -> None:
-	_notify(approver_emails(), doc, subject or _("{sender} asks you to approve the job {job}"))
+	_notify(approvers(), doc, subject or _("{sender} asks you to approve the job {job}"))
 
 
-def approver_emails() -> list[str]:
-	"""Enabled desk users with the HR Manager role."""
-	user, has_role = frappe.qb.DocType(USER), frappe.qb.DocType(HAS_ROLE)
-	rows = (
-		frappe.qb.from_(user)
-		.join(has_role)
-		.on((has_role.parent == user.name) & (has_role.parenttype == USER))
-		.select(user.email)
-		.distinct()
-		.where(
-			(has_role.role == approver_role())
-			& (user.enabled == 1)
-			& (user.user_type == SYSTEM_USER)
-			& (user.name != ADMINISTRATOR)
-		)
-		.run(pluck=True)
-	)
-	return [email for email in rows if email]
+def approvers() -> list[str]:
+	return get_users_with_role(approver_role())
 
 
 def _notify(
@@ -526,7 +508,7 @@ def send_approval_reminders() -> None:
 		return
 	after = max(cint(settings.job_approval_reminder_days), 1)
 	current = getdate(today())
-	approvers = approver_emails()
+	users = approvers()
 	jobs = frappe.get_all(
 		JOB_OPENING,
 		filters={"status": JOB_OPENING_DRAFT},
@@ -545,7 +527,7 @@ def send_approval_reminders() -> None:
 		waited = _working_days(since, current, holidays)
 		if waited >= after:
 			_notify(
-				approvers,
+				users,
 				job,
 				_("The job {job} still needs your approval"),
 				sender=ADMINISTRATOR,
@@ -561,7 +543,7 @@ def send_review_reminders() -> None:
 		return
 	months = max(cint(settings.job_review_months), 1)
 	current = getdate(today())
-	approvers = approver_emails()
+	users = approvers()
 	jobs = frappe.get_all(
 		JOB_OPENING,
 		filters={"status": JOB_OPENING_OPEN},
@@ -583,7 +565,7 @@ def send_review_reminders() -> None:
 			continue
 		_add_event(job.name, EVENT_REMINDED)
 		_notify(
-			approvers,
+			users,
 			job,
 			_("Please confirm whether the job {job} is still needed"),
 			sender=ADMINISTRATOR,
