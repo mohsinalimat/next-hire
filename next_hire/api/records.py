@@ -334,7 +334,7 @@ def cancel_record(doctype: str, name: str) -> None:
 def amend_record(doctype: str, name: str) -> str:
 	"""Desk's Amend: a draft copy of a cancelled record that replaces it, named after it
 	(`<name>-1`). It is changed and submitted like any draft. It needs the amend and
-	create permissions; a record is amended once."""
+	create permissions; a record is amended once"""
 	_check_doctype(doctype)
 	frappe.has_permission(doctype, "amend", throw=True)
 	doc = frappe.get_doc(doctype, name)

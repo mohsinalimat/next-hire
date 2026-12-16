@@ -46,15 +46,7 @@ PRIVATE_JOB_FIELDS = (
 # Roles that get level 1 on Job Opening, and whether they may write it.
 JOB_LEVEL_1_ROLES = {"System Manager": True, "HR Manager": True, "HR User": True, "Interviewer": False}
 
-
-# Indexes for the filters of Next Hire's pages, on HRMS tables that grow with the
-# applicants. Fields HRMS indexes already (Job Applicant job_title) are not repeated.
 INDEXES = {
-	# Candidates per job and status: the Jobs table, the stage counts and the subtitles.
-	# New and last application per job: the Jobs table and its Last updated sort.
-	# The candidate picker matches the start of a name.
-	# The talent pool leaves out referrals that already have an application.
-	# Other applications of the same email (the Candidate page), and duplicates per job on add.
 	JOB_APPLICANT: [
 		("email_id", "job_title"),
 		("job_title", "status"),
@@ -62,10 +54,8 @@ INDEXES = {
 		("applicant_name",),
 		("employee_referral",),
 	],
-	# Next steps, interview counts per job, and the schedule by date.
 	INTERVIEW: [("job_applicant",), ("job_opening",), ("scheduled_on",)],
 	INTERVIEW_FEEDBACK: [("interview",), ("job_applicant",)],
-	# The Calendar finds each interview's Event, and the Events and invites in a range.
 	EVENT: [("reference_doctype", "reference_docname"), ("starts_on",)],
 	EVENT_PARTICIPANTS: [("email",)],
 }
@@ -77,14 +67,9 @@ def after_install():
 	make_permissions()
 	make_indexes()
 	store_settings_defaults()
-	# Patches are marked done on install without running: the candidate's emails need this one.
 	from next_hire.patches import set_candidate_email_templates
 
 	set_candidate_email_templates.execute()
-	# An install marks every patch as done without running it, so the jobs a site
-	# already has get their required skills here (the patch does it on existing installs),
-	# and the active candidates of the open jobs are matched against them. The rest wait
-	# for a change, or for a manual `resume.enqueue_rematch_all`.
 	fill_required_skills()
 	from next_hire.resume import enqueue_rematch_active
 
@@ -193,35 +178,16 @@ PROPERTY_SETTERS = (
 		"\n".join((JOB_OPENING_DRAFT, JOB_OPENING_APPROVED, JOB_OPENING_OPEN, JOB_OPENING_CLOSED)),
 		"Text",
 	),
-	# Draft comes first in the options, and HRMS gives the status no default, so a job made
-	# outside Next Hire (Desk, a Job Requisition) would start as Draft even with approval off.
 	(JOB_OPENING, "status", "default", JOB_OPENING_OPEN, "Text"),
-	# HRMS fills Vacancies only from a Job Requisition and hides it without one. A job
-	# without a requisition needs its seats too: the field is editable and always shown,
-	# and a requisition still fills it when it is empty.
 	(JOB_OPENING, "vacancies", "read_only", "0", "Check"),
 	(JOB_OPENING, "vacancies", "depends_on", "", "Data"),
 	(JOB_OPENING, "vacancies", "fetch_if_empty", "1", "Check"),
-	# HRMS fills the Staffing Plan from the company and designation. The job form lets
-	# HR pick another submitted plan of the company; Next Hire checks it (pipeline.py).
 	(JOB_OPENING, "staffing_plan", "read_only", "0", "Check"),
-	# Source Name is the employee who referred the candidate. Without this, an HR user whose
-	# Employee User Permission applies to all doctypes (the HRMS default) cannot open any
-	# candidate referred by someone else. Access stays with Job Applicant's own permissions.
 	(JOB_APPLICANT, "source_name", "ignore_user_permissions", "1", "Check"),
-	# A stage's Interview is made when the candidate enters the stage, before anyone picks
-	# a time (or while a booking link waits for the candidate). Every save of it, by Next
-	# Hire, Desk, frappe_appointment or an HRMS hook, must work without a date and time.
 	*((INTERVIEW, field, "reqd", "0", "Check") for field in INTERVIEW_TIME_FIELDS),
 )
 
-
-# Doctype properties Next Hire changes: (doctype, property, value, type).
-DOCTYPE_PROPERTY_SETTERS = (
-	# The Job page's timeline shows each change of a job (job approval), and Opened On reads
-	# when a job last opened from the same Version rows.
-	(JOB_OPENING, "track_changes", "1", "Check"),
-)
+DOCTYPE_PROPERTY_SETTERS = ((JOB_OPENING, "track_changes", "1", "Check"),)
 
 
 def make_property_setters():
