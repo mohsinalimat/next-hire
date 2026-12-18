@@ -3,11 +3,11 @@
 from hrms.hr.doctype.job_opening.job_opening import JobOpening
 from hrms.hr.doctype.staffing_plan.staffing_plan import get_active_staffing_plan_details
 
-from next_hire import job_approval
-from next_hire.constants import JOB_OPENING_CLOSED
+from next_hire.utils import job_approval
+from next_hire.utils.constants import JOB_OPENING_CLOSED
 
 
-class NextHireJobOpening(JobOpening):
+class OverrideJobOpening(JobOpening):
 	def validate_current_vacancies(self):
 		"""HRMS refuses any save of a job, whatever field changed, once its designation's
 		employees and open jobs reach the plan's positions: it counts jobs, not seats, against

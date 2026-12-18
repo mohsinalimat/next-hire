@@ -8,8 +8,8 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from next_hire import job_approval
-from next_hire.constants import (
+from next_hire.utils import job_approval
+from next_hire.utils.constants import (
 	JOB_APPROVAL_LOG,
 	JOB_OPENING,
 	JOB_OPENING_APPROVED,
@@ -478,9 +478,9 @@ class TestDefaultStatus(IntegrationTestCase):
 
 class TestSeatLimitOverride(IntegrationTestCase):
 	def test_hrms_refusal_is_left_out_while_approval_is_on(self):
-		from next_hire.overrides.job_opening import JobOpening, NextHireJobOpening
+		from next_hire.overrides.job_opening import JobOpening, OverrideJobOpening
 
-		job = NextHireJobOpening(
+		job = OverrideJobOpening(
 			{"doctype": JOB_OPENING, "status": JOB_OPENING_OPEN, "staffing_plan": "Plan"}
 		)
 		with (
@@ -492,7 +492,7 @@ class TestSeatLimitOverride(IntegrationTestCase):
 	def test_hrms_still_links_the_active_plan(self):
 		from next_hire.overrides import job_opening
 
-		job = job_opening.NextHireJobOpening(
+		job = job_opening.OverrideJobOpening(
 			{"doctype": JOB_OPENING, "status": JOB_OPENING_DRAFT, "company": "C", "designation": "Engineer"}
 		)
 		plans = [frappe._dict(name="Plan 2027", vacancies=3)]
@@ -504,9 +504,9 @@ class TestSeatLimitOverride(IntegrationTestCase):
 		self.assertEqual((job.staffing_plan, job.planned_vacancies), ("Plan 2027", 3))
 
 	def test_off_keeps_hrms(self):
-		from next_hire.overrides.job_opening import JobOpening, NextHireJobOpening
+		from next_hire.overrides.job_opening import JobOpening, OverrideJobOpening
 
-		job = NextHireJobOpening(
+		job = OverrideJobOpening(
 			{"doctype": JOB_OPENING, "status": JOB_OPENING_OPEN, "staffing_plan": "Plan"}
 		)
 		with (

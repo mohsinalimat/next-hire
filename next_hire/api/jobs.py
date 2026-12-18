@@ -14,9 +14,33 @@ from frappe.query_builder import functions as fn
 from frappe.utils import cint, flt, getdate, now_datetime, today
 from frappe.utils.html_utils import sanitize_html
 
-from next_hire import job_approval
 from next_hire.api.people import people_by_email
-from next_hire.constants import (
+from next_hire.utils import (
+	COUNT,
+	MAX_LIST_ROWS,
+	NOT_CANCELLED,
+	SUBMITTED,
+	active_statuses,
+	applicant_statuses,
+	as_list,
+	check_read,
+	count,
+	designations_of,
+	field_filters,
+	in_open_jobs,
+	job_approval,
+	like_pattern,
+	list_count,
+	number_format,
+	opened_on,
+	page_size,
+	paged,
+	plain_text,
+	posted_on,
+	renamed_job,
+	user_info,
+)
+from next_hire.utils.constants import (
 	APPLICATION_FORM_FIELD,
 	DESIGNATION,
 	EMPLOYEE,
@@ -44,33 +68,9 @@ from next_hire.constants import (
 	USER,
 	VERSION,
 )
-from next_hire.matching import designation_skills, job_skills
-from next_hire.pipeline import STAGE_COLUMNS, split_emails
-from next_hire.settings import careers_job_url, closed_statuses, fresh_since, get_settings
-from next_hire.utils import (
-	COUNT,
-	MAX_LIST_ROWS,
-	NOT_CANCELLED,
-	SUBMITTED,
-	active_statuses,
-	applicant_statuses,
-	as_list,
-	check_read,
-	count,
-	designations_of,
-	field_filters,
-	in_open_jobs,
-	like_pattern,
-	list_count,
-	number_format,
-	opened_on,
-	page_size,
-	paged,
-	plain_text,
-	posted_on,
-	renamed_job,
-	user_info,
-)
+from next_hire.utils.matching import designation_skills, job_skills
+from next_hire.utils.pipeline import STAGE_COLUMNS, job_stages, split_emails
+from next_hire.utils.settings import careers_job_url, closed_statuses, fresh_since, get_settings
 
 STATES = {
 	"open": [["status", "=", JOB_OPENING_OPEN]],
@@ -1381,3 +1381,19 @@ def _departments() -> list[str]:
 		)
 		if name
 	)
+
+
+@frappe.whitelist(methods=["GET"])
+@frappe.validate_and_sanitize_search_inputs
+def search_job_stages(doctype, txt, searchfield, start, page_len, filters):
+	"""The stages of one job, in its order, for the Stage field on Job Applicant in Desk."""
+	# Job Opening often has Guest read; its stages are on level 1.
+	frappe.has_permission(JOB_APPLICANT, "read", throw=True)
+	job = (filters or {}).get("job")
+	if not job:
+		return []
+	frappe.has_permission(JOB_OPENING, "read", doc=job, throw=True)
+	text = (txt or "").lower()
+	matches = [row.stage for row in job_stages(job) if text in row.stage.lower()]
+	start, page_len = cint(start), cint(page_len) or 20
+	return [[stage] for stage in matches[start : start + page_len]]
