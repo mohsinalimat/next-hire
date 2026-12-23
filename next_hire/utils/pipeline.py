@@ -6,8 +6,6 @@ and `next_hire_email_context` hooks.
 """
 
 import re
-from collections import defaultdict
-from datetime import timedelta
 
 import frappe
 from frappe import _
@@ -22,9 +20,8 @@ from frappe.utils import (
 	validate_email_address,
 )
 
-from next_hire.utils import applicant_jobs, retry_on_conflict
+from next_hire.utils import applicant_jobs, job_approval, retry_on_conflict
 from next_hire.utils.constants import (
-	COMMUNICATION,
 	DOCSTATUS_CANCELLED,
 	DOCSTATUS_SUBMITTED,
 	EMAIL_TEMPLATE,
@@ -39,7 +36,6 @@ from next_hire.utils.constants import (
 	JOB_OPENING_CLOSED,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
-	REJECTION_REASON,
 	REQUIRED_SKILLS_FIELD,
 	STAFFING_PLAN,
 	STAFFING_PLAN_DETAIL,
@@ -119,18 +115,37 @@ def validate_job_opening(doc, method=None) -> None:
 	validate_removed_stages(doc)
 	validate_staffing_plan(doc)
 	validate_application_form(doc)
+	validate_pay_range(doc, "lower_range", "upper_range")
+
+
+def validate_pay_range(doc, lower: str, upper: str, where: str | None = None) -> None:
+	"""The low end of a pay range is not above its high end, when both are set."""
+	low, high = flt(doc.get(lower)), flt(doc.get(upper))
+	if low and high and low > high:
+		message = _("{0} cannot be above {1}.").format(
+			_(doc.meta.get_label(lower)), _(doc.meta.get_label(upper))
+		)
+		frappe.throw(f"{where}: {message}" if where else message, title=_("Check the pay range"))
 
 
 def set_opened_on(doc) -> None:
 	"""Opened On: when the job last opened, from which days open count. A new job opens
 	on its posted date (or today); a job set back to Open opens again today, or on its old
 	date when Undo reopens it."""
-	if not doc.meta.has_field("custom_nh_opened_on") or doc.status != JOB_OPENING_OPEN:
+	if not doc.meta.has_field("custom_nh_opened_on"):
+		return
+	if doc.status == JOB_OPENING_CLOSED and not doc.is_new() and doc.has_value_changed("status"):
+		if doc.get_doc_before_save().status in job_approval.WAITING and job_approval.never_opened(doc):
+			doc.custom_nh_opened_on = None
+		return
+	if doc.status != JOB_OPENING_OPEN:
 		return
 	if doc.is_new():
 		doc.custom_nh_opened_on = doc.custom_nh_opened_on or doc.posted_on or today()
 	elif doc.has_value_changed("status") and (
-		not doc.custom_nh_opened_on or doc.get_doc_before_save().status == JOB_OPENING_CLOSED
+		not doc.custom_nh_opened_on
+		or doc.get_doc_before_save().status == JOB_OPENING_CLOSED
+		or job_approval.never_opened(doc)
 	):
 		# A job approved again after a change of seats or pay keeps its opening (job approval
 		# clears it on reopen).

@@ -158,6 +158,9 @@ doc_events = {
 		"on_update_after_submit": "next_hire.doc_events.job_opening.on_update_after_submit",
 		"on_trash": "next_hire.doc_events.job_opening.on_trash",
 	},
+	"Staffing Plan": {
+		"validate": "next_hire.doc_events.staffing_plan.validate",
+	},
 	"Job Applicant": {
 		"after_insert": "next_hire.doc_events.job_applicant.after_insert",
 		"validate": "next_hire.doc_events.job_applicant.validate",
