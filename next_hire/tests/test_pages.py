@@ -237,12 +237,14 @@ class TestPageHelpers(IntegrationTestCase):
 			posted_on=None,
 			creation=datetime(2026, 9, 1),
 			closed_on=date(2026, 9, 11),
+			custom_nh_opened_on=date(2026, 9, 1),
 		)
 		self.assertEqual(jobs._state(open_job), "open")
 		self.assertEqual(jobs._state(frappe._dict(status="Open", publish=0)), "open")
 		self.assertEqual(jobs._state(closed), "closed")
 		self.assertEqual(jobs._days_open(open_job, current), 10)
 		self.assertEqual(jobs._days_open(closed, current), 10)
+		self.assertEqual(jobs._days_open(frappe._dict(closed, custom_nh_opened_on=None), current), 0)
 
 	def test_filter_conditions(self):
 		filters = candidates._filters(
