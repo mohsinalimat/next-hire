@@ -1,4 +1,6 @@
-"""In-app notifications: Uses Frappe's Notification Log, filtered to Next Hire's notifications. Hiring-record @mentions link to their Next Hire pages. Future Next Hire notifications set their own `app` and `link`"""
+"""In-app notifications: Notification Log rows whose `app` is Next Hire. A mention on a hiring
+record gets the app and its page link here; exports set their own.
+"""
 
 from urllib.parse import quote
 
@@ -19,7 +21,8 @@ PAGE_PATHS = {JOB_APPLICANT: "candidates", JOB_OPENING: "jobs"}
 
 
 def set_page_link(doc, method=None) -> None:
-	"""Notification Log `validate`: route hiring-record mentions to Next Hire and candidate/job mentions to their pages instead of Desk forms. Run on every save to override links reset by other apps, leave other notifications unchanged"""
+	"""Runs after Frappe's own `before_insert`, which sets `app` to hrms and `link` to the Desk
+	form."""
 	if doc.type != NOTIFICATION_MENTION or doc.document_type not in HIRING_DOCTYPES:
 		return
 	doc.app = APP_NAME
