@@ -410,6 +410,7 @@ def _field(df, doc) -> dict:
 	# The field a saved record is named after (an Interview Question's text) cannot change:
 	# the name stays, and past records link to it.
 	description = _(df.description) if df.description else None
+	names_record = frappe.get_meta(df.parent).autoname == f"field:{df.fieldname}"
 	if doc is not None and not doc.is_new() and doc.meta.autoname == f"field:{df.fieldname}":
 		read_only = True
 		description = _("A saved record is named after this field, so it cannot change.")
@@ -420,7 +421,7 @@ def _field(df, doc) -> dict:
 		"options": [option for option in (df.options or "").split("\n") if option]
 		if df.fieldtype == "Select"
 		else df.options,
-		"reqd": bool(df.reqd),
+		"reqd": bool(df.reqd) or names_record,
 		"read_only": read_only,
 		"description": description,
 		"depends_on": df.depends_on or None,
