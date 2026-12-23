@@ -174,7 +174,7 @@ doc_events = {
 		"after_insert": "next_hire.doc_events.employee.after_insert",
 	},
 	"Notification Log": {
-		"before_insert": "next_hire.doc_events.notification_log.before_insert",
+		"validate": "next_hire.doc_events.notification_log.validate",
 	},
 	"Event": {
 		"after_insert": "next_hire.doc_events.event.after_insert",
