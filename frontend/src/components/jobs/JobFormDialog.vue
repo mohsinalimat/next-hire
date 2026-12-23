@@ -47,6 +47,7 @@ import {
 	type StageRow,
 	questionProblem,
 } from "../../data/jobForm";
+import { plural } from "../../data/format";
 import { jobRoute } from "../../data/jobs";
 import { showError } from "../../data/notify";
 import { keepEdits } from "../../data/records";
@@ -299,7 +300,9 @@ async function pickDesignation(name: string | null) {
 		if (pick !== picks || values.value?.designation !== name) return;
 		const current = requiredSkills.value;
 		if (!current.length || sameSkills(current, oldSkills)) requiredSkills.value = skills;
-		else if (!sameSkills(current, skills)) pendingSkills.value = { designation: name, skills };
+		// A designation without skills keeps the job's own: nothing to offer.
+		else if (skills.length && !sameSkills(current, skills))
+			pendingSkills.value = { designation: name, skills };
 	} catch (error) {
 		if (pick === picks) showError(error, "Could not load the designation's skills");
 	} finally {
@@ -647,7 +650,7 @@ async function save() {
 						>
 							<span class="min-w-0 flex-1">
 								Replace this job's skills with the
-								{{ pendingSkills.skills.length }} skills of
+								{{ plural(pendingSkills.skills.length, "skill") }} of
 								{{ pendingSkills.designation }}?
 							</span>
 							<Button label="Keep skills" @click="pendingSkills = null" />
@@ -926,7 +929,8 @@ async function save() {
 					>
 						<span class="min-w-0 flex-1">
 							Replace this job's stages with the
-							{{ pendingTemplate.rows.length }} stages of {{ pendingTemplate.name }}?
+							{{ plural(pendingTemplate.rows.length, "stage") }} of
+							{{ pendingTemplate.name }}?
 						</span>
 						<Button label="Keep stages" @click="pendingTemplate = null" />
 						<Button variant="solid" label="Replace" @click="replaceStages" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { JOB_DELETE_NOTE, placeLabel, setJobsState } from "../../data/jobs";
+import { JOB_DELETE_NOTE, placeLabel, setJobsState, type JobDates } from "../../data/jobs";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -163,10 +163,11 @@ async function copyReferralLink() {
 // Close or reopen the job, with Undo, as the bulk action on Jobs. Closing asks first.
 const changingState = ref(false);
 const confirmingClose = ref(false);
-async function setState(state: JobStateName, undo = false) {
+async function setState(state: JobStateName, undo = false, restore?: JobDates) {
 	changingState.value = true;
 	try {
-		const changed = (await setJobsState([jobName.value], state)).length;
+		const { changed: names, dates } = await setJobsState([jobName.value], state, restore);
+		const changed = names.length;
 		confirmingClose.value = false;
 		if (!changed) return;
 		const reopened = job.data?.approval?.enabled
@@ -177,7 +178,7 @@ async function setState(state: JobStateName, undo = false) {
 		if (undo) toast.success("Undone");
 		else
 			toast.success(done, {
-				action: { label: "Undo", onClick: () => setState(back, true) },
+				action: { label: "Undo", onClick: () => setState(back, true, dates) },
 			});
 		refreshAll();
 	} finally {

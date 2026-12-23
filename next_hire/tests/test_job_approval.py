@@ -8,7 +8,9 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from next_hire.utils import job_approval
+from next_hire.api import jobs
+from next_hire.tests.utils import make_job
+from next_hire.utils import job_approval, pipeline
 from next_hire.utils.constants import (
 	JOB_APPROVAL_LOG,
 	JOB_OPENING,
@@ -357,6 +359,32 @@ class TestActivity(IntegrationTestCase):
 			activity = get_job_activity(job)
 		self.assertFalse(activity["tracks_changes"])
 		self.assertNotIn("change", {item["kind"] for item in activity["items"]})
+
+
+class TestReopen(IntegrationTestCase):
+	def test_a_reapproved_job_keeps_its_opening(self):
+		job = _job(JOB_OPENING_APPROVED, status=JOB_OPENING_OPEN, custom_nh_opened_on=date(2026, 12, 1))
+		pipeline.set_opened_on(job)
+		self.assertEqual(job.custom_nh_opened_on, date(2026, 12, 1))
+
+	def test_undo_of_a_close_reopens_on_the_old_date(self):
+		job = _job(JOB_OPENING_CLOSED, status=JOB_OPENING_OPEN)
+		job.flags.opened_on = "2026-12-01"
+		pipeline.set_opened_on(job)
+		self.assertEqual(job.custom_nh_opened_on, "2026-12-01")
+
+	def test_a_bulk_reopen_with_approval_goes_to_draft(self):
+		job = make_job()
+		closed = jobs.set_state([job], "closed")
+		with (
+			patch.object(job_approval, "enabled", return_value=True),
+			patch.object(job_approval, "is_approver", return_value=True),
+		):
+			reopened = jobs.set_state([job], "open", restore=closed["dates"])
+		self.assertEqual(reopened["changed"], [job])
+		doc = frappe.get_doc(JOB_OPENING, job)
+		self.assertEqual(doc.status, JOB_OPENING_DRAFT)
+		self.assertIsNone(doc.custom_nh_opened_on)
 
 
 class TestReminders(IntegrationTestCase):

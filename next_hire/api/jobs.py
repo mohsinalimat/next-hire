@@ -79,6 +79,7 @@ STATES = {
 	"approved": [["status", "=", JOB_OPENING_APPROVED]],
 }
 STATE_STATUS = {"open": JOB_OPENING_OPEN, "closed": JOB_OPENING_CLOSED}
+UNDO_DATE_FIELDS = ("closes_on", "custom_nh_opened_on")
 SORTS = ("days_open", "newest", "title", "openings", "priority", "last_updated")
 ORDERS = {"asc": Order.asc, "desc": Order.desc}
 # Priority sorts by rank, not by name. A job without a priority ranks lowest.
@@ -236,12 +237,14 @@ def get_jobs_count(
 
 
 @frappe.whitelist(methods=["POST"])
-def set_state(names: str | list, state: str) -> dict:
+def set_state(names: str | list, state: str, restore: str | dict | None = None) -> dict:
 	"""Open or close several jobs, for the bulk action on the Jobs page.
 
 	Each job is saved as a document, so its write permission, validation and hooks
-	apply. A job that fails is reported and the others are still saved.
+	apply. A job that fails is reported and the others are still saved. `dates` holds
+	the dates of each closed job; Undo sends them back as `restore` to reopen it as it was.
 	"""
+	restore = (frappe.parse_json(restore) if isinstance(restore, str) else restore) or {}
 	if state not in STATE_STATUS:
 		frappe.throw(_("Unknown job state: {0}").format(state))
 	names = frappe.parse_json(names) if isinstance(names, str) else names
@@ -250,7 +253,7 @@ def set_state(names: str | list, state: str) -> dict:
 		frappe.throw(_("Change at most {0} jobs at a time").format(MAX_BULK_JOBS))
 
 	approval = job_approval.enabled()
-	changed, failed = [], []
+	changed, failed, dates = [], [], {}
 	for name in names:
 		try:
 			doc = frappe.get_doc(JOB_OPENING, name)
@@ -261,13 +264,19 @@ def set_state(names: str | list, state: str) -> dict:
 			# A job already in the state is not counted, so Undo leaves it as it was.
 			if doc.status == status:
 				continue
+			before = {field: str(doc.get(field)) if doc.get(field) else None for field in UNDO_DATE_FIELDS}
 			doc.status = status
+			if status == JOB_OPENING_OPEN and isinstance(kept := restore.get(name), dict):
+				doc.closes_on = kept.get("closes_on")
+				doc.flags.opened_on = kept.get("custom_nh_opened_on")
 			doc.save()
 			changed.append(name)
+			if status == JOB_OPENING_CLOSED:
+				dates[name] = before
 		except Exception as error:
 			frappe.clear_last_message()
 			failed.append({"name": name, "error": str(error) or type(error).__name__})
-	return {"changed": changed, "failed": failed}
+	return {"changed": changed, "failed": failed, "dates": dates}
 
 
 DETAIL_FIELDS = [

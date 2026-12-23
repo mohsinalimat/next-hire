@@ -13,7 +13,7 @@ import { textOrNull, useSettingsForm, wholeNumber } from "./settingsForm";
 const props = defineProps<{ settings: Settings }>();
 const emit = defineEmits<{ saved: [] }>();
 
-const { form, changed, saving, reset, save } = useSettingsForm(
+const { form, changed, saving, error, reset, save } = useSettingsForm(
 	() => props.settings,
 	({ settings }) => ({
 		default_pipeline_template: settings.default_pipeline_template,
@@ -267,6 +267,7 @@ function saveJobs() {
 		:editable="settings.can_write"
 		:changed="changed"
 		:saving="saving"
+		:error="error"
 		@cancel="reset"
 		@save="saveJobs"
 	/>
