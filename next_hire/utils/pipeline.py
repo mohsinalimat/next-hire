@@ -128,7 +128,7 @@ def set_opened_on(doc) -> None:
 	if doc.is_new():
 		doc.custom_nh_opened_on = doc.custom_nh_opened_on or doc.posted_on or today()
 	elif doc.has_value_changed("status"):
-		doc.custom_nh_opened_on = today()
+		doc.custom_nh_opened_on = doc.flags.opened_on or today()
 
 
 def fill_required_skills(doc) -> None:
@@ -377,9 +377,18 @@ def validate_applicant(doc, method=None) -> None:
 		start_assignment(doc)
 
 
+# Maximum Currency field value (12 digits)
+MAX_AMOUNT = 999_999_999_999
+
+
 def validate_salary_range(doc) -> None:
-	"""The expected salary's maximum is at least its minimum, when both are set."""
+	"""The expected salary fits its column, and its maximum is at least its minimum, when both are set."""
 	lower, upper = flt(doc.get("lower_range")), flt(doc.get("upper_range"))
+	if max(abs(lower), abs(upper)) > MAX_AMOUNT:
+		frappe.throw(
+			_("The expected salary can be at most {0}").format(f"{MAX_AMOUNT:,}"),
+			title=_("Invalid salary range"),
+		)
 	if lower and upper and upper < lower:
 		frappe.throw(
 			_("The maximum expected salary ({0}) must be at least the minimum ({1})").format(
@@ -437,12 +446,13 @@ def start_assignment(doc) -> None:
 def set_default_rejection_reason(doc) -> None:
 	"""A candidate rejected without a reason (an automated job, Desk, another app) gets
 	Next Hire Settings' Default Rejection Reason, when one is set. The Reject dialog
-	starts with it and sends the reason the person kept or picked."""
-	if (
-		doc.status == JOB_APPLICANT_REJECTED
-		and doc.has_value_changed("status")
-		and not doc.get("custom_nh_rejection_reason")
-	):
+	starts with it and sends the reason the person kept or picked. A candidate who leaves
+	Rejected loses the reason, so an old one is not read as current."""
+	if not doc.has_value_changed("status") or not doc.meta.has_field("custom_nh_rejection_reason"):
+		return
+	if doc.status != JOB_APPLICANT_REJECTED:
+		doc.custom_nh_rejection_reason = None
+	elif not doc.get("custom_nh_rejection_reason"):
 		doc.custom_nh_rejection_reason = get_settings().get("default_rejection_reason") or None
 
 

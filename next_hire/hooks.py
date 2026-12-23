@@ -245,7 +245,7 @@ next_hire_match_providers = ["next_hire.utils.matching.skill_match", "next_hire.
 # Testing
 # -------
 
-# before_tests = "next_hire.install.before_tests"
+before_tests = "next_hire.tests.utils.before_tests"
 
 # Extend DocType Class
 # ------------------------------
