@@ -147,6 +147,8 @@ has_permission = {
 	"Status Log": "next_hire.permissions.applicant_log_has_permission",
 }
 
+override_doctype_class = {"Job Opening": "next_hire.overrides.job_opening.OverrideJobOpening"}
+
 doc_events = {
 	"Job Opening": {
 		"before_insert": "next_hire.doc_events.job_opening.before_insert",
@@ -154,6 +156,7 @@ doc_events = {
 		"before_update_after_submit": "next_hire.doc_events.job_opening.before_update_after_submit",
 		"on_update": "next_hire.doc_events.job_opening.on_update",
 		"on_update_after_submit": "next_hire.doc_events.job_opening.on_update_after_submit",
+		"on_trash": "next_hire.doc_events.job_opening.on_trash",
 	},
 	"Job Applicant": {
 		"after_insert": "next_hire.doc_events.job_applicant.after_insert",
@@ -193,6 +196,10 @@ scheduler_events = {
 	"cron": {
 		"*/10 * * * *": ["next_hire.tasks.invite_replies.sync_upcoming"],
 		"0 4 * * *": ["next_hire.tasks.assignments.reject_missed_assignments"],
+		"30 9 * * *": [
+			"next_hire.tasks.job_approval.send_approval_reminders",
+			"next_hire.tasks.job_approval.send_review_reminders",
+		],
 	},
 }
 

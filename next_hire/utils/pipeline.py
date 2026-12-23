@@ -36,6 +36,7 @@ from next_hire.utils.constants import (
 	JOB_APPLICANT,
 	JOB_APPLICANT_REJECTED,
 	JOB_OPENING,
+	JOB_OPENING_CLOSED,
 	JOB_OPENING_OPEN,
 	JOB_OPENING_STAGE,
 	REJECTION_REASON,
@@ -122,12 +123,17 @@ def validate_job_opening(doc, method=None) -> None:
 
 def set_opened_on(doc) -> None:
 	"""Opened On: when the job last opened, from which days open count. A new job opens
-	on its posted date (or today); a job set back to Open opens again today."""
+	on its posted date (or today); a job set back to Open opens again today, or on its old
+	date when Undo reopens it."""
 	if not doc.meta.has_field("custom_nh_opened_on") or doc.status != JOB_OPENING_OPEN:
 		return
 	if doc.is_new():
 		doc.custom_nh_opened_on = doc.custom_nh_opened_on or doc.posted_on or today()
-	elif doc.has_value_changed("status"):
+	elif doc.has_value_changed("status") and (
+		not doc.custom_nh_opened_on or doc.get_doc_before_save().status == JOB_OPENING_CLOSED
+	):
+		# A job approved again after a change of seats or pay keeps its opening (job approval
+		# clears it on reopen).
 		doc.custom_nh_opened_on = doc.flags.opened_on or today()
 
 
