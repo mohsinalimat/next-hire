@@ -4,12 +4,12 @@ Route `/jobs/:name`, where `name` is the Job Opening name. Rules for every page 
 
 ## What it shows
 
-- Header: Careers page link, Edit, a "..." menu (Close or Reopen, Copy my referral link, Delete) and Add candidate.
+- Header: Careers link, Edit, menu (Open, Reopen, Close, Copy referral link, Delete) and Add candidate. Close applies to any non-Closed job. Open applies to Draft, Approved or Closed jobs when approval is off; with approval on, Closed jobs can be reopened to Draft, while Draft and Approved jobs use the approval banner. Undo restores the previous state, except closing with approval on returns to Draft. Bulk Open/Close follows the same `canMove` rules
 - Tabs (`?tab=`):
   - Candidates (default): summary tiles, then the job's candidates as a board or list by status. It uses the same components and endpoints as the Candidates page.
   - Hiring plan: openings and dates, role and budget, hiring team, stages and time limits, required skills.
   - Posting: the description, the assignment, the application form questions and, with job approval, the Timeline card (the latest approval round and who acts next).
-  - Activity (`?activity=`): the job's creation, approval events and saved edits.
+  - Activity (`?activity=`): the job's creation, approval events and saved edits. Field values come from the Version rows only; an approval event shows its note ("Changed Upper Range"), not the values. The Edit form sends only the fields the user changed.
 - With job approval on: an approval banner on a Draft or Approved job (waiting, sent back, approved, with Approve, Send back and Reject for approvers), and a Still needed banner on an open job after the review reminder.
 - Edit opens the shared job form (`components/jobs/JobFormDialog.vue`). `?edit=<tab>` opens it on a tab.
 - If a save renames the job, the page moves to the new name and keeps the query string.
