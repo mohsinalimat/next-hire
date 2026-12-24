@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { JOB_DELETE_NOTE, placeLabel, setJobsState, type JobDates } from "../../data/jobs";
+import {
+	JOB_DELETE_NOTE,
+	canMove,
+	placeLabel,
+	setJobsState,
+	type JobDates,
+} from "../../data/jobs";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -136,6 +142,8 @@ const opened = computed(() => {
 		return { date: `Created ${shortDate(data.posted_on)}`, days: "Not open yet" };
 	if (data.approval?.rejected)
 		return { date: `Created ${shortDate(data.posted_on)}`, days: "Rejected, never opened" };
+	if (!data.opened_on)
+		return { date: `Created ${shortDate(data.posted_on)}`, days: "Never opened" };
 	const days = `${data.days_open} ${data.days_open === 1 ? "day" : "days"} open`;
 	return { date: `Opened ${shortDate(data.opened_on)}`, days };
 });
@@ -159,12 +167,21 @@ async function copyReferralLink() {
 	if (await copyText(url.toString())) toast.success("Your referral link is copied");
 	else showError(`Could not copy. The link is ${url}`, "Could not copy");
 }
+const approvalOn = computed(() => Boolean(job.data?.approval?.enabled));
+const canMoveTo = (to: JobStateName) =>
+	canEdit &&
+	Boolean(job.data) &&
+	canMove(job.data?.state ?? JobState.OPEN, to, approvalOn.value);
+const canOpen = computed(() => canMoveTo(JobState.OPEN));
+const canClose = computed(() => canMoveTo(JobState.CLOSED));
+const openable = computed(() => canOpen.value && !approvalOn.value);
 
 // Close or reopen the job, with Undo, as the bulk action on Jobs. Closing asks first.
 const changingState = ref(false);
 const confirmingClose = ref(false);
 async function setState(state: JobStateName, undo = false, restore?: JobDates) {
 	changingState.value = true;
+	const opening = openable.value;
 	try {
 		const { changed: names, dates } = await setJobsState([jobName.value], state, restore);
 		const changed = names.length;
@@ -173,7 +190,7 @@ async function setState(state: JobStateName, undo = false, restore?: JobDates) {
 		const reopened = job.data?.approval?.enabled
 			? "Job reopened as Draft. It needs approval to open."
 			: "Job reopened";
-		const done = state === JobState.OPEN ? reopened : "Job closed";
+		const done = state === JobState.OPEN ? (opening ? "Job opened" : reopened) : "Job closed";
 		const back = state === JobState.OPEN ? JobState.CLOSED : JobState.OPEN;
 		if (undo) toast.success("Undone");
 		else
@@ -213,19 +230,22 @@ const headerActions = computed(() => {
 
 const moreActions = computed(() => [
 	...headerActions.value,
-	...(canEdit && job.data
+	...(canOpen.value
 		? [
-				job.data.state === JobState.CLOSED
-					? {
-							label: "Reopen job",
-							icon: "lucide-circle-play",
-							onClick: () => setState(JobState.OPEN),
-					  }
-					: {
-							label: "Close job",
-							icon: "lucide-circle-stop",
-							onClick: () => (confirmingClose.value = true),
-					  },
+				{
+					label: openable.value ? "Open job" : "Reopen job",
+					icon: "lucide-circle-play",
+					onClick: () => setState(JobState.OPEN),
+				},
+		  ]
+		: []),
+	...(canClose.value
+		? [
+				{
+					label: "Close job",
+					icon: "lucide-circle-stop",
+					onClick: () => (confirmingClose.value = true),
+				},
 		  ]
 		: []),
 	...(careers.value?.referral_parameter
@@ -274,6 +294,14 @@ const moreActions = computed(() => [
 				icon-left="lucide-pencil"
 				label="Edit"
 				@click="edit()"
+			/>
+			<Button
+				v-if="openable && !isNarrow"
+				variant="solid"
+				icon-left="lucide-circle-play"
+				label="Open job"
+				:loading="changingState"
+				@click="setState(JobState.OPEN)"
 			/>
 			<AddCandidateMenu
 				v-if="canAddCandidate"

@@ -242,7 +242,8 @@ def set_state(names: str | list, state: str, restore: str | dict | None = None) 
 
 	Each job is saved as a document, so its write permission, validation and hooks
 	apply. A job that fails is reported and the others are still saved. `dates` holds
-	the dates of each closed job; Undo sends them back as `restore` to reopen it as it was.
+	the dates of each closed job, and the status and dates each opened or reopened job had;
+	Undo sends them back as `restore` to put the job as it was.
 	"""
 	restore = (frappe.parse_json(restore) if isinstance(restore, str) else restore) or {}
 	if state not in STATE_STATUS:
@@ -258,6 +259,7 @@ def set_state(names: str | list, state: str, restore: str | dict | None = None) 
 		try:
 			doc = frappe.get_doc(JOB_OPENING, name)
 			status = STATE_STATUS[state]
+			kept = restore.get(name) if isinstance(restore.get(name), dict) else None
 			if approval and status == JOB_OPENING_OPEN and doc.status == JOB_OPENING_CLOSED:
 				# With job approval a reopened job waits for approval again.
 				status = JOB_OPENING_DRAFT
@@ -265,14 +267,19 @@ def set_state(names: str | list, state: str, restore: str | dict | None = None) 
 			if doc.status == status:
 				continue
 			before = {field: str(doc.get(field)) if doc.get(field) else None for field in UNDO_DATE_FIELDS}
+			old, closed_on = doc.status, str(doc.closed_on) if doc.closed_on else None
+			if status == JOB_OPENING_CLOSED and kept and kept.get("status"):
+				if kept["status"] in job_approval.WAITING:
+					status = kept["status"]
+				doc.custom_nh_opened_on = kept.get("custom_nh_opened_on")
+				doc.closed_on = kept.get("closed_on")
 			doc.status = status
-			if status == JOB_OPENING_OPEN and isinstance(kept := restore.get(name), dict):
+			if status == JOB_OPENING_OPEN and kept:
 				doc.closes_on = kept.get("closes_on")
 				doc.flags.opened_on = kept.get("custom_nh_opened_on")
 			doc.save()
 			changed.append(name)
-			if status == JOB_OPENING_CLOSED:
-				dates[name] = before
+			dates[name] = {**before, "status": old, "closed_on": closed_on}
 		except Exception as error:
 			frappe.clear_last_message()
 			failed.append({"name": name, "error": str(error) or type(error).__name__})
@@ -332,7 +339,7 @@ def get_job(name: str) -> dict:
 		"hiring_managers": list(hiring_managers([name]).get(name, [])),
 		"required_skills": job_skills(name),
 		"posted_on": posted_on(job),
-		"opened_on": opened_on(job),
+		"opened_on": opened_on(job) if job.status == JOB_OPENING_OPEN or job.custom_nh_opened_on else None,
 		"days_open": job.days_open,
 		"vacancies": cint(job.vacancies),
 		"salary_format": number_format(job.currency),
@@ -701,7 +708,6 @@ def get_job_activity(name: str, kind: str | None = None, limit: int = 50) -> dic
 				"event": entry["event"],
 				"title": entry["title"],
 				"note": entry["note"],
-				"changes": entry["changes"],
 			}
 			for entry in job_approval.history(doc)[:limit]
 		]
@@ -717,6 +723,21 @@ def get_job_activity(name: str, kind: str | None = None, limit: int = 50) -> dic
 		"people": user_info(item["by"] for item in items),
 		"tracks_changes": tracks_changes,
 	}
+
+
+def _replaced_alike(data: dict, fieldname: str) -> bool:
+	"""Rows of a form table removed and added again with the same values: no change. Saves
+	before the form kept unchanged rows replaced them all."""
+	if fieldname not in TABLES or any(row[0] == fieldname for row in data.get("row_changed") or []):
+		return False
+	removed, added = (
+		sorted(
+			(row[1] for row in data.get(key) or [] if row[0] == fieldname),
+			key=lambda row: row.get("idx") or 0,
+		)
+		for key in ("removed", "added")
+	)
+	return _cells(removed, TABLES[fieldname]) == _cells(added, TABLES[fieldname])
 
 
 def _changes(doc, limit: int) -> list[dict]:
@@ -743,18 +764,28 @@ def _changes(doc, limit: int) -> list[dict]:
 			fields.append(
 				{
 					"label": _(df.label),
-					"from": frappe.format_value(old, df, doc) if old not in (None, "") else None,
-					"to": frappe.format_value(new, df, doc) if new not in (None, "") else None,
+					"from": _version_value(old, df, doc),
+					"to": _version_value(new, df, doc),
 				}
 			)
 		tables = {row[0] for key in ("added", "removed", "row_changed") for row in data.get(key) or [] if row}
 		for fieldname in sorted(tables):
 			df = meta.get_field(fieldname)
+			if _replaced_alike(data, fieldname):
+				continue
 			if df and doc.has_permlevel_access_to(fieldname, df, "read"):
 				fields.append({"label": _(df.label), "from": None, "to": None})
 		if fields:
 			items.append({"kind": "change", "on": str(save.creation), "by": save.owner, "fields": fields})
 	return items
+
+
+def _version_value(value, df, doc) -> str | None:
+	"""A value of a Version row as shown. Frappe stores most values already formatted
+	("₹ 1,50,000"); formatting such a string again reads it as 0."""
+	if value in (None, ""):
+		return None
+	return value if isinstance(value, str) else frappe.format_value(value, df, doc)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -972,6 +1003,9 @@ def _set_values(doc, values: dict) -> None:
 		if fieldname == "status" and approval:
 			# With job approval the status changes through the approval actions only.
 			continue
+		if value in (None, "") and doc.get(fieldname) in (None, ""):
+			# None to "" would read as an edit in the job's Activity.
+			continue
 		if fieldname in TABLES:
 			columns = TABLES[fieldname]
 			# A row without its first column (the stage, the user, the skill) is an empty
@@ -980,9 +1014,14 @@ def _set_values(doc, values: dict) -> None:
 			if fieldname == STAGES_FIELD:
 				for row in rows:
 					_time_limit(row.get("time_limit"), row.get("stage"))
-			doc.set(fieldname, [{column: plain_text(row.get(column)) for column in columns} for row in rows])
+			rows = [{column: plain_text(row.get(column)) for column in columns} for row in rows]
+			if _cells(rows, columns) != _cells(doc.get(fieldname), columns):
+				# Replaced rows read as removed and added in the job's Activity.
+				doc.set(fieldname, rows)
 		elif fieldname in HTML_FIELDS and value:
-			doc.set(fieldname, _normal_spaces(value))
+			# The form loads it sanitized (`get_job_form`): that is no change either.
+			if value not in (doc.get(fieldname), sanitize_html(doc.get(fieldname) or "")):
+				doc.set(fieldname, _normal_spaces(value))
 		elif df.fieldtype in PLAIN_TEXT_TYPES:
 			doc.set(fieldname, plain_text(value))
 		else:
@@ -991,6 +1030,11 @@ def _set_values(doc, values: dict) -> None:
 				# vacancies against them before Next Hire's validation reads the new plan.
 				doc.planned_vacancies = None
 			doc.set(fieldname, value)
+
+
+def _cells(rows: list, columns: tuple) -> list[dict]:
+	"""Table rows to compare. Empty, None and 0 mean the same (a stage without a time limit)."""
+	return [{column: row.get(column) or None for column in columns} for row in rows]
 
 
 def _normal_spaces(html: str) -> str:
@@ -1223,6 +1267,7 @@ def _page(filters: list, sort: str, order, current, limit: int, offset: int) -> 
 		# Open jobs always come first. Closed jobs follow, by the days they were open.
 		end = (
 			Case()
+			.when(job.status.isin(job_approval.WAITING) | job.custom_nh_opened_on.isnull(), fn.Date(opened))
 			.when(job.status == JOB_OPENING_CLOSED, fn.Date(fn.Coalesce(job.closed_on, job.modified)))
 			.else_(str(current))
 		)
@@ -1270,7 +1315,11 @@ def _person(user: str | None) -> dict | None:
 
 def _days_open(job: frappe._dict, current) -> int:
 	"""Days from when the job last opened (`opened_on`) to today, or to the closed date
-	for a closed job."""
+	for a closed job. A job that never opened (Draft, Approved, or Closed without Opened On): 0."""
+	if job.status in job_approval.WAITING or (
+		job.status == JOB_OPENING_CLOSED and not job.get("custom_nh_opened_on")
+	):
+		return 0
 	posted = getdate(opened_on(job))
 	end = current
 	if job.status == JOB_OPENING_CLOSED:
