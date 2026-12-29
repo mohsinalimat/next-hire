@@ -285,10 +285,28 @@ class TestBusyTimes(IntegrationTestCase):
 		self.assertEqual(
 			self.blocks(user),
 			[
-				{"date": "2031-03-03", "from": "10:00", "to": "10:30"},
-				{"date": "2031-03-10", "from": "10:00", "to": "10:30"},
+				{"date": "2031-03-03", "from": "10:00", "to": "10:30", "title": "Busy"},
+				{"date": "2031-03-10", "from": "10:00", "to": "10:30", "title": "Busy"},
 			],
 		)
+
+	def test_another_persons_private_event_shows_only_busy(self):
+		user = unique("nh-busy") + "@example.com"
+		busy_event(user, "2031-03-05 10:00:00", "2031-03-05 11:00:00", subject="Doctor")
+		self.assertEqual([block["title"] for block in self.blocks(user)], ["Busy"])
+
+	def test_a_public_event_shows_its_subject(self):
+		user = unique("nh-busy") + "@example.com"
+		busy_event(
+			user, "2031-03-05 10:00:00", "2031-03-05 11:00:00", subject="Townhall", event_type="Public"
+		)
+		self.assertEqual([block["title"] for block in self.blocks(user)], ["Townhall"])
+
+	def test_your_own_private_event_shows_its_subject(self):
+		user = make_user(f"nh-busy-{frappe.generate_hash(length=6)}@example.com", ["Interviewer"])
+		busy_event(user, "2031-03-05 10:00:00", "2031-03-05 11:00:00", subject="Doctor")
+		with set_user(user):
+			self.assertEqual([block["title"] for block in self.blocks(user)], ["Doctor"])
 
 	def test_a_repeat_stops_at_its_end(self):
 		row = frappe._dict(
