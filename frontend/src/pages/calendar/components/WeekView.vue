@@ -4,7 +4,7 @@ import { Tooltip } from "frappe-ui";
 import { parseDate, siteToday, timeRange } from "../../../data/format";
 import { typeColor } from "../../../data/typeColors";
 import { minutes, nowMinutes, placeEvents } from "../utils/dates";
-import { clock } from "../utils/slots";
+import { clock, useScheduleHours } from "../utils/slots";
 import type { CalendarEvent } from "../utils/api";
 
 /** A busy time while scheduling: whose (`key`, `who`), when, what (`titles`) and its colors. */
@@ -44,8 +44,6 @@ const emit = defineEmits<{
 	pickTime: [slot: { day: string; start: number; end: number }];
 }>();
 
-const FIRST_HOUR = 8;
-const LAST_HOUR = 19;
 const HOUR_PX = 48;
 // Shorter than this, an event shows its title only.
 const LONG_EVENT_MINUTES = 45;
@@ -62,9 +60,10 @@ const byDay = computed(() => {
 	return map;
 });
 
+const scheduleHours = useScheduleHours();
 const hours = computed(() => {
-	let first = FIRST_HOUR;
-	let last = LAST_HOUR;
+	let first = Math.floor(scheduleHours.value.start / 60);
+	let last = Math.ceil(scheduleHours.value.end / 60);
 	for (const event of props.events) {
 		if (!event.from_time) continue;
 		first = Math.min(first, Math.floor(minutes(event.from_time) / 60));

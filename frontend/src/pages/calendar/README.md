@@ -5,6 +5,7 @@ Route `/calendar`. Interviews in Day, Week, Month and Agenda views, with schedul
 ## What it shows
 
 - Views: `WeekView` (Day and Week), `MonthView`, `AgendaView`. The view, date, filters, search and open interview stay in the URL.
+- The Day and Week grid spans the interview hours of Settings > Interviews (Day starts to Day ends), widened for an interview outside them; its body scrolls when the hours do not fit.
 - Left column (`CalendarSidebar`): month calendar, rounds with counts, and Needs your action.
 - Side panel (`EventPanel`): the interview, its panel with replies and feedback, and actions (Join, Submit feedback, Reschedule, Remind, Email, Cancel).
 - Schedule interview (`NewEventPanel`): opens from the header, by dragging on the grid, or from `?new=1&applicant=<name>`. It shows free times (`SlotPicker`) and the busy times of the picked people on the grid.
