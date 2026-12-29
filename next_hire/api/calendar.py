@@ -586,7 +586,7 @@ def _panel_interviews(users: list[str], period: Period, exclude: str | None) -> 
 
 def _event_blocks(users: list[str], period: Period, exclude: str | None):
 	"""(user, block) for each day an open Event of theirs covers: owned, joined, or pulled from their
-	Google Calendar. Interview Events are left out, as the interview is counted already."""
+	Google Calendar. Interview Events are left out, as the interview is counted already. All-day Events are free, as in Google: they are mostly working locations, birthdays and reminders."""
 	emails = dict(
 		frappe.get_all(USER, filters={"name": ["in", users]}, fields=["email", "name"], as_list=True)
 	)
@@ -609,11 +609,11 @@ def _event_blocks(users: list[str], period: Period, exclude: str | None):
 		# Google's deleted events are Closed.
 		& (event.status == EVENT_OPEN)
 		& (event.reference_doctype.isnull() | (event.reference_doctype != INTERVIEW))
+		& (event.all_day == 0)
 	)
 	columns = [
 		event.starts_on,
 		event.ends_on,
-		event.all_day,
 		event.repeat_this_event,
 		event.repeat_on,
 		event.repeat_till,
@@ -649,7 +649,7 @@ def _event_blocks(users: list[str], period: Period, exclude: str | None):
 		if user not in users:
 			continue
 		for starts, ends in _spans(row, period):
-			for block in _day_blocks(row.all_day, starts, ends, period):
+			for block in _day_blocks(starts, ends, period):
 				yield user, block
 
 
@@ -657,9 +657,6 @@ def _spans(row, period: Period):
 	"""Each (start, end) of the Event, repeats included, that may touch `period`."""
 	starts = get_datetime(row.starts_on)
 	ends = get_datetime(row.ends_on) if row.ends_on else starts + timedelta(hours=1)
-	if row.all_day and ends > starts and ends.time() == time.min:
-		# Google's all-day end is the next day, not part of the event.
-		ends -= timedelta(days=1)
 	if not (row.repeat_this_event and row.repeat_on):
 		yield starts, ends
 		return
@@ -687,15 +684,12 @@ def _repeats_on(repeat_on: str, day: date, starts: datetime, weekdays: set[int])
 	return day.day == starts.day and months_apart % months == 0
 
 
-def _day_blocks(all_day, starts: datetime, ends: datetime, period: Period):
+def _day_blocks(starts: datetime, ends: datetime, period: Period):
 	day = max(starts.date(), period.start)
 	while day <= min(ends.date(), period.end):
-		if all_day:
-			yield {"date": str(day), "from": "00:00", "to": "23:59"}
-		else:
-			first = starts.time() if day == starts.date() else time.min
-			last = ends.time() if day == ends.date() else time.max
-			yield {"date": str(day), "from": first.strftime("%H:%M"), "to": last.strftime("%H:%M")}
+		first = starts.time() if day == starts.date() else time.min
+		last = ends.time() if day == ends.date() else time.max
+		yield {"date": str(day), "from": first.strftime("%H:%M"), "to": last.strftime("%H:%M")}
 		day += timedelta(days=1)
 
 

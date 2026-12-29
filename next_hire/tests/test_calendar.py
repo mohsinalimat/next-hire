@@ -320,11 +320,20 @@ class TestBusyTimes(IntegrationTestCase):
 		# An unknown repeat counts only its own date, here before the period.
 		self.assertEqual(days("Fortnightly"), [])
 
-	def test_an_all_day_event_ends_on_its_last_day(self):
+	def test_all_day_events_are_free(self):
 		user = unique("nh-busy") + "@example.com"
-		# Google's all-day end is the next day at midnight.
+		# A Google working location: all day, every weekday, with no end.
+		busy_event(
+			user,
+			"2031-03-03 00:00:00",
+			"2031-03-04 00:00:00",
+			all_day=1,
+			repeat_this_event=1,
+			repeat_on="Weekly",
+			monday=1,
+		)
 		busy_event(user, "2031-03-05 00:00:00", "2031-03-06 00:00:00", all_day=1)
-		self.assertEqual([block["date"] for block in self.blocks(user)], ["2031-03-05"])
+		self.assertEqual(self.blocks(user), [])
 
 	def test_closed_events_are_not_busy(self):
 		user = unique("nh-busy") + "@example.com"
