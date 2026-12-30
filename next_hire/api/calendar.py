@@ -52,6 +52,7 @@ from next_hire.utils.constants import (
 	EVENT_DECLINED,
 	EVENT_OPEN,
 	EVENT_PARTICIPANTS,
+	EVENT_PUBLIC,
 	HR_SETTINGS,
 	INTERVIEW,
 	INTERVIEW_CANCELLED,
@@ -519,7 +520,9 @@ def get_busy(
 	users: str | list, from_date: str, to_date: str, applicant: str | None = None, exclude: str | None = None
 ) -> dict:
 	"""When people are busy, to suggest free times: busy times per user (`busy`), approved leave
-	days (`away`), the candidate's interviews and who has Google connected.
+	days (`away`), the candidate's interviews and who has Google connected. Each block has a
+	`title`: an Event's subject when it is the user's own or Public, else "Busy"; "Interview"
+	for an interview.
 
 	`exclude` is the interview being moved. Only times are returned, so interviews and Events are
 	read without permissions.
@@ -533,14 +536,14 @@ def get_busy(
 	busy = {user: [] for user in users}
 	if users:
 		for row in _panel_interviews(users, period, exclude):
-			busy[row.interviewer].append(_block(row.scheduled_on, row.from_time, row.to_time))
+			busy[row.interviewer].append(_block(row.scheduled_on, row.from_time, row.to_time, _("Interview")))
 		for user, block in _event_blocks(users, period, exclude):
 			busy[user].append(block)
 	candidate = []
 	# A panel member who cannot read the candidate still sees the panel's busy times.
 	if applicant and frappe.has_permission(JOB_APPLICANT, "read", doc=applicant):
 		candidate = [
-			_block(row.scheduled_on, row.from_time, row.to_time)
+			_block(row.scheduled_on, row.from_time, row.to_time, _("Interview"))
 			for row in frappe.get_all(
 				INTERVIEW,
 				fields=["scheduled_on", "from_time", "to_time"],
@@ -612,6 +615,8 @@ def _event_blocks(users: list[str], period: Period, exclude: str | None):
 		& (event.all_day == 0)
 	)
 	columns = [
+		event.subject,
+		event.event_type,
 		event.starts_on,
 		event.ends_on,
 		event.repeat_this_event,
@@ -648,9 +653,11 @@ def _event_blocks(users: list[str], period: Period, exclude: str | None):
 		user = emails.get(row.user, row.user)
 		if user not in users:
 			continue
+		# Another person's private Event shows only that they are busy.
+		title = row.subject if user == frappe.session.user or row.event_type == EVENT_PUBLIC else _("Busy")
 		for starts, ends in _spans(row, period):
 			for block in _day_blocks(starts, ends, period):
-				yield user, block
+				yield user, {**block, "title": title}
 
 
 def _spans(row, period: Period):
@@ -720,12 +727,12 @@ def _leave_days(users: list[str], period: Period) -> dict[str, list[str]]:
 	return away
 
 
-def _block(day, from_time, to_time) -> dict | None:
+def _block(day, from_time, to_time, title: str | None = None) -> dict | None:
 	start = as_time(from_time)
 	if not day or not start:
 		return None
 	end = as_time(to_time) or (datetime.combine(date.min, start) + timedelta(hours=1)).time()
-	return {"date": str(day), "from": start.strftime("%H:%M"), "to": end.strftime("%H:%M")}
+	return {"date": str(day), "from": start.strftime("%H:%M"), "to": end.strftime("%H:%M"), "title": title}
 
 
 @frappe.whitelist(methods=["GET"])
